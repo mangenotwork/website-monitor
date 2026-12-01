@@ -1,0 +1,8 @@
+# 统一换行符
+#
+# 仓库在 Windows 上 checkout 时默认会把文本文件转成 CRLF，
+# 容器里的 shell 脚本如果带 \r，shebang 会变成 "/bin/sh\r"，直接无法执行。
+# Dockerfile 同理（续行符 \ 后面多一个 \r 也会解析失败）。
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf

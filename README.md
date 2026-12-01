@@ -13,6 +13,21 @@
 ## 注意
 监测只作为客观巡查网站的稳定性，内置各种探测工具，渗透工具请勿在生产环境使用。
 
+## Docker 部署
+`master` 与 `monitor` 都提供了镜像构建与 compose 编排，一条命令起一套环境：
+
+```bash
+docker compose up -d --build
+# 管理端 http://<宿主机IP>:18888 ，默认账号 admin / 123
+```
+
+- 只构建镜像：`docker build --target master -t website-monitor/master:latest .`（`--target monitor` 同理）
+- 数据（BoltDB + 监测日志）落在命名卷 `master-data`，容器重建、镜像升级都不丢
+- 配置默认由环境变量注入，也可以挂载 `conf/app.yaml` 完全接管
+- 探针可多副本、可跨主机：`docker compose up -d --scale monitor=3`
+
+完整说明（环境变量、多地域探针、端口、权限、升级、排错）见 [DOCKER.md](./DOCKER.md)。
+
 ## Master
 - 提供Web管理界面
 - 管理监测器

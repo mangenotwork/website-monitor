@@ -30,6 +30,7 @@ func NoticeDelWebsite(c *udp.Client, data []byte) {
 func NoticeUpdateWebsiteAllUrl(c *udp.Client, data []byte) {
 	log.Info("更新监测网站url")
 	log.Info("获取参数: ", string(data))
+	business.SetWebsiteUrlData(string(data))
 }
 
 func NoticeUpdateWebsitePoint(c *udp.Client, data []byte) {

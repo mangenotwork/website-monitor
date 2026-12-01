@@ -24,3 +24,9 @@ go.work
 *.lock
 *.log
 log
+
+# 探针连不上 master 时落盘的积压数据
+*.udb
+
+# docker 部署：本地变量文件里可能有密码，不要提交
+.env

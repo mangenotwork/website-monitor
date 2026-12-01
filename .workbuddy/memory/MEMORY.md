@@ -7,8 +7,9 @@
 - master 与 monitor 之间是**双通道**：UDP 做通知/拉取/上报，HTTP `/data/*` 做配置下发；`/data` 组无鉴权。
 
 ## 代码分层
-- master: `routers`(路由+JWT/CSRF 中间件) → `handler`(参数解析与输出) → `dao`(BoltDB 封装 + 采集工具) → `entity`；`business`(定时扫描 Collect、告警规则)；`udpServer`(接收 monitor 上报)。
+- master: `routers`(路由+JWT/CSRF 中间件) → `handler`(参数解析与输出) → `dao`(BoltDB 封装 + 采集工具) → `entity`；`business`(定时扫描 Collect、告警规则)；`udpServer`(接收 monitor 上报)；`builtin`(master 内置监测器)。
 - monitor: `business`(内存 sync.Map 存网站/URL/监测点 + 每秒 tick 计频监测) → `handler`(UDP 通知/Get 回调)。
+- master 通过 `replace website-monitor/monitor => ../monitor` 复用 monitor 的 `business`/`handler`；构建 master 需要同级 monitor 目录。`builtinMonitor` 默认 true，内置探针 clientName=`builtin`、日志名=`内置探针`；外部探针在线时通过 `monitorBusiness.MonitorEnabled` 自动暂停，全部离线后接管。
 
 ## 已知关键问题（迭代优先候选）
 1. `dao/db.go` 每次 Get/Set/Delete 都 `bolt.Open` + `Close`，且 `GetDBConn()` 复用并关闭共享 `DB.Conn`，并发下有文件锁阻塞与竞态风险。
@@ -43,6 +44,7 @@
 - 站点列表报警数用 `GetAllWebsiteAlertCounts()` 一次读全表，不要退回每站点一次 DB 读。
 - monitor 的 `request()` **不要改回 gathertool**：它读 Body 时会忽略 `io.ErrUnexpectedEOF`，截断响应会被误判为正常；回归测试见 `monitor/business/request_test.go`。
 - 站点配置变更（Edit）必须 `NoticeUpdateWebsite(hostID)` 通知探针重拉，否则探针内存里的 `WebsiteSlowResponseTime` 等仍是旧值；`Edit` 已加，写表错误也不要再被覆盖。
+- 扫描 URL 必须用 `url.ResolveReference` 解析（协议相对 `//host`、根相对 `/path`、相对路径），不能直接拼 `host + href`；历史 `site//otherHost/path` 由 `CleanWebsiteUrls`/`CleanAllWebsiteUrls` 清洗。随机 URI 池排除首页与 `BadLink`。
 - 慢响应报警消息格式：`响应时间超过设置的报警时间(%dms)，响应时间:%dms`，阈值直接写在消息里。
 
 ## 前端架构（2026-11-26 UI 改版后）

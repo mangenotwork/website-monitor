@@ -36,6 +36,10 @@ const (
 
 var GlobalName = "监视器"
 
+// MonitorEnabled 是否执行监测。
+// 外部探针默认 true；master 内置探针用它实现“没有外部探针在线时才接管监测”。
+var MonitorEnabled = func() bool { return true }
+
 func Initialize(client *udp.Client) {
 
 	// 监测器获取ip地址信息
@@ -50,6 +54,10 @@ func Initialize(client *udp.Client) {
 		for {
 			select {
 			case <-timer.C:
+				if !MonitorEnabled() {
+					timer.Reset(time.Second * 1)
+					continue
+				}
 				AllWebsiteData.Range(func(key, value any) bool {
 					website := value.(*WebsiteItem)
 					website.Conn = client
@@ -95,6 +103,12 @@ Business
 */
 
 func Business(item *WebsiteItem) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("监测异常: ", r)
+		}
+	}()
+
 	item.RateItem--
 	if item.RateItem <= 0 {
 		// 计算频率复位
@@ -157,7 +171,7 @@ var (
 	GetAllWebsiteAPI    = "/data/all/website"
 	GetWebsitePointAPI  = func(id string) string { return fmt.Sprintf("/data/website/point/%s", id) }
 	GetWebsiteAPI       = func(id string) string { return fmt.Sprintf("/data/website/%s", id) }
-	GetWebsiteAllUrlAPI = func(id string) string { return fmt.Sprintf("/data/allurl/%s", id) }
+	GetWebsiteAllUrlAPI = func(id string) string { return fmt.Sprintf("/data/allUrl/%s", id) }
 )
 
 func GetWebsiteAll() {
@@ -249,6 +263,10 @@ var MyIP *IPInfo
 var MyIPOnce sync.Once
 
 func GetMyIP() *IPInfo {
+	// master 内置监测器会预置本机地址，避免启动时请求外部 IP 接口
+	if MyIP != nil {
+		return MyIP
+	}
 	MyIPOnce.Do(func() {
 		MyIP = getIPAddr()
 	})
