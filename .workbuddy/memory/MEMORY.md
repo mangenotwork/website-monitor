@@ -55,4 +55,8 @@
 - KPI 卡片：四个 `.stat` 是 `<a>`，分别指向 `/sites`、`/sites?seg=monitoring`、`/sites?seg=alert`、`/alert?seg=unread`；两个列表页从 URL 读取 `seg` 并做白名单校验。
 - 注意：Bootstrap 的 `.alert` 会污染自定义 `.status.alert`（padding/margin 撑高行），状态修饰类统一用 `danger`，不要用 `alert`。
 - 注意：Vue 3 in-DOM 模板会压缩静态换行，静态代码块用 `<br>`；抽屉变量名必须与页面 data 对齐（统一 `site` / `alertDetail`）。
+- 全局计数：`/api/nav/counts` 返回 `sites/unread/probeOnline/probeTotal`，`public.js` 在 DOMContentLoaded 统一初始化侧栏/顶栏徽标；新增页面不要各自重复实现。
+- `public.js`：`UI.copy` 有 HTTP 内网 `execCommand` 兜底；抽屉有 focus trap 与关闭焦点恢复；Bootstrap 弹窗打开时 ESC/Tab 不操作底层抽屉；`/` 快捷键在抽屉/弹窗内禁用。
+- 站点/报警语义：“监测中”已统一改为“正常”（state=1）；报警“超时”分段实际包含慢响应，标签为“超时/慢响应”。
+- 请求器历史通过 `/api/requester/history/open/:reqId` 重新加入标签；`closeTab` 关闭当前标签会自动切相邻标签。
 

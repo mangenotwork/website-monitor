@@ -60,18 +60,9 @@
                     </div>
                 </div>
 
-                <details class="adv">
-                    <summary>采集与告警<span class="tag neutral">可选</span></summary>
-                    <div class="form-grid" style="margin-top:12px">
-                        <div class="field">
-                            <label>扫描深度</label>
-                            <input type="number" class="input" v-model="webSite.next2Param.uriDepth" min="1">
-                        </div>
-                        <div class="field">
-                            <label>扫描频率</label>
-                            <input type="number" class="input" v-model="webSite.next2Param.scanRate" min="1">
-                            <div class="hint">单位小时。</div>
-                        </div>
+                <div class="form-section">
+                    <div class="st">报警设置</div>
+                    <div class="form-grid">
                         <div class="field">
                             <label>慢响应阈值</label>
                             <input type="number" class="input" v-model="webSite.next3Param.websiteSlowResponseTime">
@@ -86,6 +77,25 @@
                             <input type="number" class="input" v-model="webSite.next3Param.SSLCertificateExpire" min="1">
                             <div class="hint">单位天。</div>
                         </div>
+                    </div>
+                    <div class="note" style="margin-top:10px">
+                        <svg class="icon sm"><use href="#i-alert"/></svg>
+                        <span>状态码 400 / 404 / 5xx 默认触发报警；连续慢响应达到次数后才发送通知。</span>
+                    </div>
+                </div>
+
+                <details class="adv">
+                    <summary>采集设置<span class="tag neutral">可选</span></summary>
+                    <div class="form-grid" style="margin-top:12px">
+                        <div class="field">
+                            <label>扫描深度</label>
+                            <input type="number" class="input" v-model="webSite.next2Param.uriDepth" min="1">
+                        </div>
+                        <div class="field">
+                            <label>扫描频率</label>
+                            <input type="number" class="input" v-model="webSite.next2Param.scanRate" min="1">
+                            <div class="hint">单位小时。</div>
+                        </div>
                         <div class="field">
                             <label>扫描项</label>
                             <div class="check-row" style="margin-top:4px">
@@ -99,7 +109,9 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>
-                <button type="button" class="btn primary" @click="webSite.addSubmit">创建监测</button>
+                <button type="button" class="btn primary" :disabled="webSite.busy" @click="webSite.addSubmit">
+                    {{ webSite.busy ? '创建中…' : '创建监测' }}
+                </button>
             </div>
         </div>
     </div>

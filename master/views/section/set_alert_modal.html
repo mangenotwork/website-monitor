@@ -101,7 +101,9 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>
-                <button type="button" class="btn primary" @click="editWebsiteConfSubmit()">保存设置</button>
+                <button type="button" class="btn primary" :disabled="editWebsiteConf.busy" @click="editWebsiteConfSubmit()">
+                    {{ editWebsiteConf.busy ? '保存中…' : '保存设置' }}
+                </button>
             </div>
         </div>
     </div>

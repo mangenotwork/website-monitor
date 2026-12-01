@@ -16,6 +16,7 @@ const app = createApp({
             busy: false,
             editWebsiteConf: {
                 hostId: "",
+                busy: false,
                 confApi: function () { return "/api/website/conf/" + this.hostId; },
                 editApi: function () { return "/api/website/edit/" + this.hostId; },
                 base: {},
@@ -23,6 +24,13 @@ const app = createApp({
                 scanCheckUp: {},
             },
         }
+    },
+
+    watch: {
+        kw: function () {
+            this.selected = [];
+            this.resetTableScroll();
+        },
     },
 
     computed: {
@@ -65,10 +73,17 @@ const app = createApp({
     methods: {
         setSeg: function (seg) {
             this.seg = seg;
+            this.selected = [];
+            this.resetTableScroll();
             const u = new URL(location.href);
             if (seg === "all") u.searchParams.delete("seg");
             else u.searchParams.set("seg", seg);
             try { history.replaceState(null, "", u); } catch (e) { }
+        },
+
+        resetTableScroll: function () {
+            const el = this.$refs.tableWrap;
+            if (el) el.scrollTop = 0;
         },
 
         statusText: function (item) {
@@ -108,20 +123,32 @@ const app = createApp({
         bulkDelete: function () {
             const self = this;
             const ids = this.selected.slice();
-            if (ids.length === 0) return;
+            if (ids.length === 0 || this.busy) return;
+
             UI.confirm("批量删除监测", "将删除选中的 " + ids.length + " 个站点及其全部监测配置，此操作不可撤销。", async function () {
                 self.busy = true;
-                for (let i = 0; i < ids.length; i++) {
-                    try { await fetch("/api/website/delete/" + ids[i]); } catch (e) { }
-                }
-                self.busy = false;
-                UI.toast("已删除 " + ids.length + " 个站点");
-                setTimeout(function () { location.reload(); }, 500);
-            }, true);
-        },
+                let ok = 0;
+                let fail = 0;
 
-        bulkPause: function () {
-            UI.toast("批量暂停需要后端提供暂停接口，暂未开放");
+                for (let i = 0; i < ids.length; i++) {
+                    try {
+                        const resp = await fetch("/api/website/delete/" + ids[i]);
+                        const data = await resp.json();
+                        if (data.code === 0) ok++;
+                        else fail++;
+                    } catch (e) {
+                        fail++;
+                    }
+                }
+
+                self.busy = false;
+                self.selected = [];
+
+                if (fail === 0) UI.toast("已删除 " + ok + " 个站点");
+                else UI.toast("删除完成：成功 " + ok + " 个，失败 " + fail + " 个");
+
+                if (ok > 0) setTimeout(function () { location.reload(); }, 600);
+            }, true);
         },
 
         exportCsv: function () {
@@ -154,11 +181,15 @@ const app = createApp({
                 t.editWebsiteConf.alarmRule = data.data.alarmRule;
                 t.editWebsiteConf.scanCheckUp = data.data.scanCheckUp;
                 bootstrap.Modal.getOrCreateInstance(document.getElementById("setAlertModal")).show();
+            }, function () {
+                UI.toast("获取配置失败，请稍后重试");
             });
         },
 
         editWebsiteConfSubmit: function () {
             const t = this;
+            if (t.editWebsiteConf.busy) return;
+
             const param = {
                 host: t.editWebsiteConf.base.host,
                 notes: t.editWebsiteConf.base.notes,
@@ -176,13 +207,18 @@ const app = createApp({
                 websiteSlowResponseCount: Number(t.editWebsiteConf.alarmRule.websiteSlowResponseCount),
                 SSLCertificateExpire: Number(t.editWebsiteConf.alarmRule.SSLCertificateExpire),
             };
+            t.editWebsiteConf.busy = true;
             common.AjaxPost(t.editWebsiteConf.editApi(), param, function (data) {
+                t.editWebsiteConf.busy = false;
                 UI.toast(data.msg || "");
                 if (data.code === 0) {
                     bootstrap.Modal.getOrCreateInstance(document.getElementById("setAlertModal")).hide();
                     t.webSite.getList();
                     if (t.site.info) t.site.loadInfo();
                 }
+            }, function () {
+                t.editWebsiteConf.busy = false;
+                UI.toast("保存失败，请检查网络后重试");
             });
         },
 

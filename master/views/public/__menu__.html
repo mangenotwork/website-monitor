@@ -1,14 +1,14 @@
 <nav class="nav">
     <div class="nav-group">
         <div class="nav-label">监测</div>
-        <a class="nav-item {[ if eq .nav "home" ]}on{[ end ]}" href="/home">
+        <a class="nav-item {[ if eq .nav "home" ]}on{[ end ]}" href="/home" title="面板">
             <svg class="icon"><use href="#i-grid"/></svg><span>面板</span>
         </a>
-        <a class="nav-item {[ if eq .nav "sites" ]}on{[ end ]}" href="/sites">
+        <a class="nav-item {[ if eq .nav "sites" ]}on{[ end ]}" href="/sites" title="站点">
             <svg class="icon"><use href="#i-globe"/></svg><span>站点</span>
             <em class="nav-count" id="navSiteCount" style="display:none"></em>
         </a>
-        <a class="nav-item {[ if eq .nav "alert" ]}on{[ end ]}" href="/alert">
+        <a class="nav-item {[ if eq .nav "alert" ]}on{[ end ]}" href="/alert" title="报警">
             <svg class="icon"><use href="#i-bell"/></svg><span>报警</span>
             <em class="nav-count danger" id="navAlertCount" style="display:none"></em>
         </a>
@@ -16,26 +16,26 @@
 
     <div class="nav-group">
         <div class="nav-label">调试</div>
-        <a class="nav-item {[ if eq .nav "requester" ]}on{[ end ]}" href="/requester">
+        <a class="nav-item {[ if eq .nav "requester" ]}on{[ end ]}" href="/requester" title="请求器">
             <svg class="icon"><use href="#i-send"/></svg><span>请求器</span>
         </a>
-        <a class="nav-item {[ if eq .nav "api-test" ]}on{[ end ]}" href="/test/api">
+        <a class="nav-item {[ if eq .nav "api-test" ]}on{[ end ]}" href="/test/api" title="接口测试">
             <svg class="icon"><use href="#i-flask"/></svg><span>接口测试</span>
         </a>
-        <a class="nav-item {[ if eq .nav "stress-test" ]}on{[ end ]}" href="/test/stress">
+        <a class="nav-item {[ if eq .nav "stress-test" ]}on{[ end ]}" href="/test/stress" title="压力测试">
             <svg class="icon"><use href="#i-activity"/></svg><span>压力测试</span>
         </a>
-        <a class="nav-item {[ if eq .nav "penetration-test" ]}on{[ end ]}" href="/test/penetration">
+        <a class="nav-item {[ if eq .nav "penetration-test" ]}on{[ end ]}" href="/test/penetration" title="渗透测试">
             <svg class="icon"><use href="#i-shield"/></svg><span>渗透测试</span>
         </a>
     </div>
 
     <div class="nav-group">
         <div class="nav-label">工具</div>
-        <a class="nav-item {[ if eq .nav "tool" ]}on{[ end ]}" href="/tool">
+        <a class="nav-item {[ if eq .nav "tool" ]}on{[ end ]}" href="/tool" title="在线工具">
             <svg class="icon"><use href="#i-zap"/></svg><span>在线工具</span>
         </a>
-        <a class="nav-item {[ if eq .nav "monitor" ]}on{[ end ]}" href="/monitor">
+        <a class="nav-item {[ if eq .nav "monitor" ]}on{[ end ]}" href="/monitor" title="探针">
             <svg class="icon"><use href="#i-server"/></svg><span>探针</span>
         </a>
     </div>

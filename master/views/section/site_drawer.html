@@ -82,8 +82,8 @@
             <template v-if="site.info">
                 <div class="section-title">
                     基础信息
-                    <span class="panel-link" @click="site.refreshInfo()">
-                        <svg class="icon sm"><use href="#i-refresh"/></svg>重新采集
+                    <span class="panel-link" :class="{muted: site.refreshingInfo}" @click="site.refreshInfo()">
+                        <svg class="icon sm"><use href="#i-refresh"/></svg>{{ site.refreshingInfo ? '采集中…' : '重新采集' }}
                     </span>
                 </div>
                 <div class="kv-grid">

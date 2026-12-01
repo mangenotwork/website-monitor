@@ -7,14 +7,15 @@
         <div class="page-head">
             <div>
                 <h1>面板</h1>
-                <p><b>{{ siteMonitoring }}</b> 个站点监测中 · <b>{{ unreadAlerts }}</b> 条未读报警 · 每 30 秒自动刷新</p>
+                <p><b>{{ siteMonitoring }}</b> 个站点正常 · <b>{{ unreadAlerts }}</b> 条未读报警 · 每 30 秒自动刷新</p>
             </div>
             <div class="page-actions">
-                <button type="button" class="btn icon ghost" @click="refreshAll" title="刷新">
-                    <svg class="icon"><use href="#i-refresh"/></svg>
+                <button type="button" class="btn icon ghost" @click="refreshAll" title="刷新" :disabled="refreshing">
+                    <svg class="icon" :class="{spin: refreshing}"><use href="#i-refresh"/></svg>
                 </button>
-                <button type="button" class="btn primary" data-bs-toggle="modal" data-bs-target="#addHostModal">
-                    <svg class="icon sm"><use href="#i-plus"/></svg>创建监测
+                <button type="button" class="btn primary" data-bs-toggle="modal" data-bs-target="#addHostModal"
+                        :disabled="webSite.busy">
+                    <svg class="icon sm"><use href="#i-plus"/></svg>{{ webSite.busy ? '创建中…' : '创建监测' }}
                 </button>
             </div>
         </div>
@@ -26,10 +27,10 @@
                 <div class="stat-sub">共 {{ siteTotal }} 个 · {{ siteWaiting }} 个等待探针</div>
                 <svg class="icon sm stat-go"><use href="#i-chevron-r"/></svg>
             </a>
-            <a class="stat" href="/sites?seg=monitoring" title="查看监测中的站点">
-                <div class="stat-label">监测中</div>
+            <a class="stat" href="/sites?seg=monitoring" title="查看状态正常的站点">
+                <div class="stat-label">正常</div>
                 <div class="stat-value">{{ siteMonitoring }}</div>
-                <div class="stat-sub">占比 {{ monitorRate }}%</div>
+                <div class="stat-sub">正常率 {{ monitorRate }}%</div>
                 <svg class="icon sm stat-go"><use href="#i-chevron-r"/></svg>
             </a>
             <a class="stat" href="/sites?seg=alert" title="查看有报警的站点">
@@ -98,7 +99,16 @@
                                 </div>
                             </td>
                         </tr>
-                        <tr v-if="webSite.list.length === 0">
+                        <tr v-if="webSite.listLoading && webSite.list.length === 0">
+                            <td colspan="7" style="cursor:default">
+                                <div class="empty">
+                                    <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                    <h4>正在加载站点…</h4>
+                                    <p>正在读取监测配置，请稍候</p>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr v-else-if="webSite.list.length === 0">
                             <td colspan="7" style="cursor:default">
                                 <div class="empty">
                                     <div class="ico"><svg class="icon"><use href="#i-globe"/></svg></div>

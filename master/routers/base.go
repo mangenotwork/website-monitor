@@ -65,6 +65,7 @@ func Page() {
 func API() {
 	api := Router.Group("/api").Use(AuthAPI())
 	api.GET("/out", handler.Out)
+	api.GET("/nav/counts", ginHelper.Handle(handler.NavCounts)) // 全局导航计数
 
 	// website
 	api.POST("/website/add", ginHelper.Handle(handler.WebsiteAdd))                       // 创建网站监测
@@ -127,6 +128,7 @@ func API() {
 	api.GET("/requester/data/:reqId", ginHelper.Handle(handler.RequesterGetData))                 // 获取指定请求数据
 	api.GET("/requester/list", ginHelper.Handle(handler.RequesterList))                           // 请求调试列表
 	api.GET("/requester/history/list", ginHelper.Handle(handler.RequesterHistoryList))            // 请求调试历史列表
+	api.GET("/requester/history/open/:reqId", ginHelper.Handle(handler.RequesterHistoryOpen))     // 历史请求重新打开为标签
 	api.GET("/requester/history/delete/:reqId", ginHelper.Handle(handler.RequesterHistoryDelete)) // 请求调试历史删除
 	api.GET("/requester/history/creat", ginHelper.Handle(handler.RequesterHistoryDelete))         // TODO 请求调试历史删除
 	api.GET("/requester/dir/creat", ginHelper.Handle(handler.RequesterDirCreat))                  // TODO 请求目录-创建

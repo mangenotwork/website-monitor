@@ -25,6 +25,7 @@ type AlertEr interface {
 	GetAllWebsiteAlertCounts() (map[string]int, error)               // 一次读取所有站点的报警数量
 	Read(id string) error                                            // 消息标记为已读
 	ReadAll() error                                                  // 全部标记为已读
+	UnreadCount() (int, error)                                       // 未读报警总数
 	Del(id string) error                                             // 删除报警信息
 	Clear(hostId string) error                                       // 清空网站的报警信息
 	ClearAll() error                                                 // 清空所有报警信息
@@ -300,6 +301,28 @@ func (a *alertDao) Read(id string) error {
 	alert.Read = 1 // 0:未读  1:已读
 
 	return a.update(alert)
+}
+
+// UnreadCount 未读报警总数，只扫一遍表，不构造分页/站点统计
+func (a *alertDao) UnreadCount() (int, error) {
+	count := 0
+	err := DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(AlertTable))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			alert := &entity.AlertData{}
+			if err := json.Unmarshal(v, alert); err != nil {
+				return nil // 跳过脏数据
+			}
+			if alert.Read == 0 {
+				count++
+			}
+			return nil
+		})
+	})
+	return count, err
 }
 
 // ReadAll 一次性把所有未读报警标记为已读。

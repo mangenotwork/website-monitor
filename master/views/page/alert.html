@@ -10,8 +10,8 @@
                 <p>共 <b>{{ counts.all }}</b> 条 · 未读 <b>{{ unread }}</b> 条 · 涉及 {{ hostCount }} 个站点</p>
             </div>
             <div class="page-actions">
-                <button type="button" class="btn secondary" @click="markAllRead">
-                    <svg class="icon sm"><use href="#i-check"/></svg>全部已读
+                <button type="button" class="btn secondary" @click="markAllRead" :disabled="marking">
+                    <svg class="icon sm"><use href="#i-check"/></svg>{{ marking ? '处理中…' : '全部已读' }}
                 </button>
             </div>
         </div>
@@ -20,7 +20,7 @@
             <div class="segmented">
                 <button type="button" :class="{on: seg === 'all'}" @click="setSeg('all')">全部<span class="count">{{ counts.all }}</span></button>
                 <button type="button" :class="{on: seg === 'unread'}" @click="setSeg('unread')">未读<span class="count">{{ counts.unread }}</span></button>
-                <button type="button" :class="{on: seg === 'timeout'}" @click="setSeg('timeout')">超时<span class="count">{{ counts.timeout }}</span></button>
+                <button type="button" :class="{on: seg === 'timeout'}" @click="setSeg('timeout')">超时/慢响应<span class="count">{{ counts.timeout }}</span></button>
                 <button type="button" :class="{on: seg === 'code'}" @click="setSeg('code')">状态码<span class="count">{{ counts.code }}</span></button>
             </div>
 
@@ -31,6 +31,8 @@
 
             <div class="spacer"></div>
 
+            <span class="hint" v-if="seg !== 'all' || hostFilter || kw">筛选出 {{ alerts.total }} 条</span>
+
             <div class="search-box" style="width:240px">
                 <svg class="icon"><use href="#i-search"/></svg>
                 <input v-model="kw" placeholder="搜索站点、URI、报警内容">
@@ -38,7 +40,7 @@
         </div>
 
         <div class="panel">
-            <div class="table-wrap scroll-y" @scroll="onScroll">
+            <div class="table-wrap scroll-y" ref="scrollWrap" @scroll="onScroll">
                 <table class="tbl">
                     <thead>
                     <tr>

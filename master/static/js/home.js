@@ -19,12 +19,14 @@ const app = createApp({
             },
             editWebsiteConf: {
                 hostId: "",
+                busy: false,
                 confApi: function () { return "/api/website/conf/" + this.hostId; },
                 editApi: function () { return "/api/website/edit/" + this.hostId; },
                 base: {},
                 alarmRule: {},
                 scanCheckUp: {},
             },
+            refreshing: false,
         }
     },
 
@@ -75,34 +77,49 @@ const app = createApp({
     },
 
     methods: {
-        getList: function () {
-            this.webSite.getList();
+        getList: function (cb) {
+            this.webSite.getList(cb);
         },
 
-        getAlertList: function () {
+        getAlertList: function (cb) {
             const t = this;
             common.AjaxGet(t.alertList.api, function (data) {
-                if (data.code !== 0) return;
-                t.alertList.list = (data.data && data.data.list) ? data.data.list : [];
-                t.alertList.unread = (data.data && data.data.unread) || 0;
-                UI.setAlertBadge(t.unreadAlerts);
-            });
+                if (data.code === 0) {
+                    t.alertList.list = (data.data && data.data.list) ? data.data.list : [];
+                    t.alertList.unread = (data.data && data.data.unread) || 0;
+                    UI.setAlertBadge(t.unreadAlerts);
+                }
+                if (cb) cb();
+            }, function () { if (cb) cb(); });
         },
 
-        getMonitorList: function () {
+        getMonitorList: function (cb) {
             const t = this;
             common.AjaxGet(t.monitor.api, function (data) {
-                if (data.code !== 0) return;
-                t.monitor.list = data.data || [];
-                UI.setProbeStatus(t.probeOnline, t.probeTotal);
-            });
+                if (data.code === 0) {
+                    t.monitor.list = data.data || [];
+                    UI.setProbeStatus(t.probeOnline, t.probeTotal);
+                }
+                if (cb) cb();
+            }, function () { if (cb) cb(); });
         },
 
         refreshAll: function () {
-            this.getList();
-            this.getAlertList();
-            this.getMonitorList();
-            UI.toast("已刷新");
+            const t = this;
+            if (t.refreshing) return;
+
+            t.refreshing = true;
+            let left = 3;
+            const done = function () {
+                left--;
+                if (left > 0) return;
+                t.refreshing = false;
+                UI.toast('已刷新');
+            };
+
+            t.getList(done);
+            t.getAlertList(done);
+            t.getMonitorList(done);
         },
 
         openSite: function (item) {
@@ -132,11 +149,15 @@ const app = createApp({
                 t.editWebsiteConf.alarmRule = data.data.alarmRule;
                 t.editWebsiteConf.scanCheckUp = data.data.scanCheckUp;
                 bootstrap.Modal.getOrCreateInstance(document.getElementById("setAlertModal")).show();
+            }, function () {
+                UI.toast("获取配置失败，请稍后重试");
             });
         },
 
         editWebsiteConfSubmit: function () {
             const t = this;
+            if (t.editWebsiteConf.busy) return;
+
             const param = {
                 host: t.editWebsiteConf.base.host,
                 notes: t.editWebsiteConf.base.notes,
@@ -154,13 +175,18 @@ const app = createApp({
                 websiteSlowResponseCount: Number(t.editWebsiteConf.alarmRule.websiteSlowResponseCount),
                 SSLCertificateExpire: Number(t.editWebsiteConf.alarmRule.SSLCertificateExpire),
             };
+            t.editWebsiteConf.busy = true;
             common.AjaxPost(t.editWebsiteConf.editApi(), param, function (data) {
+                t.editWebsiteConf.busy = false;
                 UI.toast(data.msg || "");
                 if (data.code === 0) {
                     bootstrap.Modal.getOrCreateInstance(document.getElementById("setAlertModal")).hide();
                     t.getList();
                     if (t.site.info) t.site.loadInfo();
                 }
+            }, function () {
+                t.editWebsiteConf.busy = false;
+                UI.toast("保存失败，请检查网络后重试");
             });
         },
 

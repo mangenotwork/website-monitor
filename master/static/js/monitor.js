@@ -9,6 +9,7 @@ const app = createApp({
                 api: "/api/monitor/list?detail=1",
                 list: [],
             },
+            loading: false,
         }
     },
 
@@ -29,18 +30,37 @@ const app = createApp({
     },
 
     methods: {
-        getList: function () {
+        getList: function (cb) {
             const t = this;
+            t.loading = true;
             common.AjaxGet(t.monitor.api, function (data) {
-                if (data.code !== 0) return;
-                t.monitor.list = data.data || [];
-                UI.setProbeStatus(t.online, t.total);
+                t.loading = false;
+                if (data.code === 0) {
+                    t.monitor.list = data.data || [];
+                    UI.setProbeStatus(t.online, t.total);
+                }
+                if (cb) cb();
+            }, function () {
+                t.loading = false;
+                UI.toast("探针状态加载失败");
+                if (cb) cb();
             });
         },
 
         refresh: function () {
-            this.getList();
-            UI.toast("已刷新探针状态");
+            if (this.loading) return;
+            const t = this;
+            t.getList(function () { UI.toast("已刷新探针状态"); });
+        },
+
+        installConf: function () {
+            const host = location.hostname || "127.0.0.1";
+            const http = location.origin || ("http://" + host + ":18888");
+            return "master: " + host + ":18889\n" +
+                "masterHTTP: " + http + "\n" +
+                "clientName: node2\n" +
+                "connCode: qwert\n" +
+                "connSecret: abc123!@";
         },
 
         hostName: function (item) {

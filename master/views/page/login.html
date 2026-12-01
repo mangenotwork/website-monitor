@@ -13,9 +13,10 @@
 
     <form class="login-box" action="/login" method="post">
         {[ .csrf ]}
+        {[ if .err ]}<div class="login-error">{[ .err ]}</div>{[ end ]}
         <div class="field">
             <label for="user">账号</label>
-            <input class="input" type="text" id="user" name="user" autocomplete="username" autofocus>
+            <input class="input" type="text" id="user" name="user" autocomplete="username" autofocus value="{[ if .user ]}{[ .user ]}{[ end ]}">
         </div>
         <div class="field">
             <label for="password">密码</label>

@@ -41,9 +41,10 @@ func Login(c *gin.Context) {
 
 	}
 
-	c.HTML(200, "err.html", ginH(gin.H{
-		"err":       "账号或密码错误",
-		"returnUrl": "/",
+	c.HTML(200, "login.html", ginH(gin.H{
+		"csrf": ginHelper.FormSetCSRF(c.Request),
+		"err":  "账号或密码错误",
+		"user": user,
 	}))
 
 	return

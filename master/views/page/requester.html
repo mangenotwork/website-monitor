@@ -27,14 +27,15 @@
                 <div class="panel-body">
                     <input class="input" v-model="historyKw" placeholder="过滤历史" style="height:26px;margin-bottom:4px">
                     <div class="req-group">最近请求</div>
-                    <div class="req-item" v-for="item in historyFiltered" :key="item.id">
+                    <div class="req-item" v-for="item in historyFiltered" :key="item.id" @click="openHistory(item)">
                         <span class="m" :class="{post: item.method === 'POST' || item.method === 'PUT'}">{{ item.method }}</span>
                         <span class="n" :title="item.name">{{ item.name }}</span>
                         <button type="button" class="mini always del" @click.stop="deleteHistory(item.id)" title="删除">
                             <svg class="icon sm"><use href="#i-trash"/></svg>
                         </button>
                     </div>
-                    <div v-if="historyFiltered.length === 0" class="hint" style="padding:8px">暂无历史请求</div>
+                    <div v-if="historyLoading" class="hint" style="padding:8px">正在加载…</div>
+                    <div v-else-if="historyFiltered.length === 0" class="hint" style="padding:8px">暂无历史请求</div>
                 </div>
                 <button type="button" class="panel-foot" @click="createTab">
                     <svg class="icon sm"><use href="#i-plus"/></svg>新建请求
@@ -86,7 +87,9 @@
                             <option value="HEAD">HEAD</option>
                         </select>
                         <input type="text" class="input req-url" v-model="param.url" placeholder="https://api.example.com/v1/resource">
-                        <button type="button" class="btn primary" @click="execute">发送</button>
+                        <button type="button" class="btn primary" @click="execute" :disabled="sending">
+                            {{ sending ? '发送中…' : '发送' }}
+                        </button>
                     </div>
 
                     <div class="tabs">

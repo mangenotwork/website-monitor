@@ -23,6 +23,7 @@ const app = createApp({
                 hasMore: true,
                 loading: false,
             },
+            marking: false,
             seg: segs.indexOf(segParam) !== -1 ? segParam : "all",
             kw: "",
             hostFilter: params.get("host") || "",
@@ -63,6 +64,9 @@ const app = createApp({
                 t.alerts.page = 1;
                 t.alerts.hasMore = true;
                 t.alerts.loading = false;
+
+                const wrap = t.$refs.scrollWrap;
+                if (wrap) wrap.scrollTop = 0;
             } else if (t.alerts.loading || !t.alerts.hasMore) {
                 return;
             }
@@ -92,6 +96,10 @@ const app = createApp({
                 t.alerts.hasMore = !!d.hasMore;
                 if (t.alerts.hasMore) t.alerts.page += 1;
                 UI.setAlertBadge(t.alerts.unread);
+            }, function () {
+                if (seq !== t.reqSeq) return;
+                t.alerts.loading = false;
+                UI.toast("报警加载失败，请稍后重试");
             });
         },
 
@@ -175,11 +183,18 @@ const app = createApp({
 
         markAllRead: function () {
             const self = this;
+            if (this.marking) return;
             if (this.alerts.unread === 0) { UI.toast("没有未读报警"); return; }
-            UI.confirm("全部标记为已读", "共 " + this.alerts.unread + " 条未读报警，将全部标记为已读。", function () {
+
+            UI.confirm("全部标记为已读", "将把全部站点的 " + this.alerts.unread + " 条未读报警标记为已读（不受当前筛选影响）。", function () {
+                self.marking = true;
                 common.AjaxGet("/api/alert/all/read", function (data) {
+                    self.marking = false;
                     UI.toast(data.msg || "已全部标记为已读");
                     self.getList(true);
+                }, function () {
+                    self.marking = false;
+                    UI.toast("操作失败，请检查网络后重试");
                 });
             });
         },

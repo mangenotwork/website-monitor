@@ -26,6 +26,8 @@ const app = createApp({
                 api: "/api/requester/history/list",
                 list: [],
             },
+            historyLoading: false,
+            sending: false,
             nowReqList: {
                 api: "/api/requester/list",
                 list: [],
@@ -47,12 +49,18 @@ const app = createApp({
     destroyed:function () {
     },
     methods: {
-        getHistory: function () {
+        getHistory: function (cb) {
             let t = this;
+            t.historyLoading = true;
             common.AjaxGet(t.history.api, function (data) {
-               if (data.code === 0) {
-                   t.history.list = data.data;
-               }
+                t.historyLoading = false;
+                if (data.code === 0) {
+                    t.history.list = data.data || [];
+                }
+                if (cb) cb();
+            }, function () {
+                t.historyLoading = false;
+                if (cb) cb();
             });
         },
         getNowReqList: function () {
@@ -82,16 +90,26 @@ const app = createApp({
         closeTab: function (id) {
             let t = this;
             common.AjaxGet(t.closeTabApi(id), function (data){
-                if (data.code === 0) {
-                    for (let i = 0; i < t.nowReqList.list.length; i++) {
-                        if (t.nowReqList.list[i].id === id) {
-                            t.nowReqList.list.splice(i, 1);
-                            break;
-                        }
-                    }
-                    if (t.nowReqList.list.length === 0) {
-                        t.getNowReqList();
-                    }
+                if (data.code !== 0) { UI.toast(data.msg || "关闭标签失败"); return; }
+
+                const wasActive = t.param.reqId === id;
+                let idx = -1;
+                for (let i = 0; i < t.nowReqList.list.length; i++) {
+                    if (t.nowReqList.list[i].id === id) { idx = i; break; }
+                }
+                if (idx !== -1) t.nowReqList.list.splice(idx, 1);
+
+                if (t.nowReqList.list.length === 0) {
+                    t.getNowReqList();
+                    return;
+                }
+                if (idx === -1) {
+                    if (wasActive) t.getNowReqList();
+                    return;
+                }
+                if (wasActive) {
+                    const next = t.nowReqList.list[Math.min(idx, t.nowReqList.list.length - 1)];
+                    t.openTab(next.id);
                 }
             });
         },
@@ -126,11 +144,15 @@ const app = createApp({
         },
         deleteHistory: function (id) {
             let t = this;
-            common.AjaxGet(this.deleteHistoryApi(id), function (data){
-                if (data.code === 0) {
-                    t.getHistory();
-                }
-            });
+            UI.confirm("删除历史请求", "删除后不可恢复，确定删除这条历史记录？", function () {
+                common.AjaxGet(t.deleteHistoryApi(id), function (data){
+                    if (data.code === 0) {
+                        t.getHistory();
+                    } else {
+                        UI.toast(data.msg || "删除失败");
+                    }
+                });
+            }, true);
         },
         closeSet: function () {
             console.log("closeSet");
@@ -254,14 +276,34 @@ const app = createApp({
             let t = this;
             $("#dirModal").modal("show");
         },
+        // 把历史请求重新加入标签并打开
+        openHistory: function (item) {
+            const t = this;
+            if (!item || !item.id) return;
+            common.AjaxGet("/api/requester/history/open/" + item.id, function (data) {
+                if (data.code !== 0) { UI.toast(data.msg || "打开历史请求失败"); return; }
+                t.getNowReqList();
+                t.getHistory();
+            }, function () {
+                UI.toast("打开历史请求失败");
+            });
+        },
+
         // 发送
         execute: function () {
             let t = this;
-            if (!t.param.url) {
+            if (t.sending) return;
+
+            const url = (t.param.url || "").trim();
+            if (!url) {
                 common.ToastShow("请输入请求地址");
                 return;
             }
+            t.param.url = url;
+
+            t.sending = true;
             common.AjaxPost("/api/requester/execute", t.param, function (data){
+                t.sending = false;
                 if (data.code === 0 ){
                     t.resp = data.data;
                     t.getNowReqList();
@@ -269,6 +311,9 @@ const app = createApp({
                 } else {
                     common.ToastShow(data.msg || "请求失败");
                 }
+            }, function () {
+                t.sending = false;
+                common.ToastShow("请求失败，请检查网络后重试");
             });
         },
 

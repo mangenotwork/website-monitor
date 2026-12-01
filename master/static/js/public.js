@@ -7,21 +7,27 @@
    ========================================================================== */
 
 class Utils {
-    AjaxGet(url, func) {
+    AjaxGet(url, func, errFunc) {
         $.ajax({
             type: "get", url: url, data: "", dataType: 'json', async: true,
             success: function (data) { func(data); },
-            error: function (xhr, textStatus) { console.log(xhr, textStatus); }
+            error: function (xhr, textStatus) {
+                console.log(xhr, textStatus);
+                if (errFunc) errFunc(xhr, textStatus);
+            }
         });
     }
 
-    AjaxPost(url, param, func) {
+    AjaxPost(url, param, func, errFunc) {
         $.ajax({
             type: "post", url: url,
             data: param === "" ? "" : JSON.stringify(param),
             dataType: 'json', async: true,
             success: function (data) { func(data); },
-            error: function (xhr, textStatus) { console.log(xhr, textStatus); }
+            error: function (xhr, textStatus) {
+                console.log(xhr, textStatus);
+                if (errFunc) errFunc(xhr, textStatus);
+            }
         });
     }
 
@@ -34,6 +40,8 @@ class Utils {
 
 const UI = {
     toastTimer: null,
+    lastFocus: null,
+    confirmLastFocus: null,
 
     toast(msg) {
         const t = document.getElementById('liveToast');
@@ -46,10 +54,40 @@ const UI = {
     },
 
     copy(text) {
-        if (navigator.clipboard) {
-            navigator.clipboard.writeText(text).catch(function () { });
+        const s = text == null ? '' : String(text);
+        if (!s) { this.toast('没有可复制的内容'); return; }
+
+        const done = function () {
+            UI.toast(s.length > 60 ? '已复制' : '已复制 ' + s);
+        };
+
+        if (window.isSecureContext && navigator.clipboard) {
+            navigator.clipboard.writeText(s).then(done).catch(function () {
+                UI.copyFallback(s, done);
+            });
+            return;
         }
-        this.toast('已复制 ' + text);
+        this.copyFallback(s, done);
+    },
+
+    // HTTP 内网地址没有 navigator.clipboard，退回到 textarea + execCommand
+    copyFallback(text, done) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { }
+        document.body.removeChild(ta);
+
+        if (ok) done();
+        else this.toast('复制失败，请手动选择文本');
     },
 
     setAccent(name) {
@@ -103,20 +141,35 @@ const UI = {
     },
 
     openDrawer(id) {
+        const trigger = document.activeElement;
         this.closeDrawers();
+
         const el = document.getElementById(id);
         if (!el) return;
+
         el.classList.add('open');
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+
         const mask = document.getElementById('uiMask');
         if (mask) mask.classList.add('open');
         document.body.style.overflow = 'hidden';
+
+        this.lastFocus = trigger;
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
     },
 
     closeDrawers() {
+        const back = this.lastFocus;
+        this.lastFocus = null;
+
         document.querySelectorAll('.drawer').forEach(function (d) { d.classList.remove('open'); });
         const mask = document.getElementById('uiMask');
         if (mask) mask.classList.remove('open');
         document.body.style.overflow = '';
+
+        if (back && typeof back.focus === 'function' && document.body.contains(back)) {
+            try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); }
+        }
     },
 
     confirm(title, desc, onOk, danger) {
@@ -128,16 +181,25 @@ const UI = {
         ok.className = 'btn primary';
         ok.style.background = danger ? 'var(--danger)' : '';
         ok.textContent = danger ? '确认删除' : '确认';
+        this.confirmLastFocus = document.activeElement;
         ok.onclick = function () {
             UI.closeConfirm();
             onOk();
         };
         mask.classList.add('open');
+        setTimeout(function () { ok.focus(); }, 0);
     },
 
     closeConfirm() {
+        const back = this.confirmLastFocus;
+        this.confirmLastFocus = null;
+
         const mask = document.getElementById('uiConfirmMask');
         if (mask) mask.classList.remove('open');
+
+        if (back && typeof back.focus === 'function' && document.body.contains(back)) {
+            try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); }
+        }
     },
 
     fmtTime(ts) {
@@ -183,10 +245,50 @@ window.UI = UI;
 /* -------------------------------------------------------------------------- */
 
 document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { UI.closeDrawers(); UI.closeConfirm(); }
-    if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) {
+    if (e.key === 'Escape') {
+        // Bootstrap 弹窗在上层时，交给弹窗自己处理，避免把底层抽屉关掉
+        if (document.querySelector('.modal.show')) return;
+
+        const confirmMask = document.getElementById('uiConfirmMask');
+        if (confirmMask && confirmMask.classList.contains('open')) {
+            UI.closeConfirm();
+            return;
+        }
+        UI.closeDrawers();
+        return;
+    }
+
+    if (e.key === '/' && !document.querySelector('.drawer.open') && !document.querySelector('.modal.show') &&
+        !/input|textarea|select/i.test((document.activeElement && document.activeElement.tagName) || '')) {
         const input = document.querySelector('.top-search input');
         if (input) { e.preventDefault(); input.focus(); }
+        return;
+    }
+
+    if (e.key === 'Tab') {
+        if (document.querySelector('.modal.show')) return;
+
+        const drawer = document.querySelector('.drawer.open');
+        if (!drawer) return;
+
+        const items = drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        if (items.length === 0) { e.preventDefault(); drawer.focus(); return; }
+
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (document.activeElement === drawer) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        } else if (!drawer.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+        } else if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+        }
     }
 });
 
@@ -196,6 +298,15 @@ document.addEventListener('DOMContentLoaded', function () {
         b.classList.toggle('on', b.getAttribute('data-accent') === accent);
     });
     UI.setDensity(document.documentElement.getAttribute('data-density') || 'cozy');
+
+    // 所有页面统一初始化侧栏/顶栏徽标，避免只有首页/站点页才有数字
+    new Utils().AjaxGet('/api/nav/counts', function (data) {
+        if (data.code !== 0 || !data.data) return;
+        const d = data.data;
+        UI.setSiteCount(d.sites || 0);
+        UI.setAlertBadge(d.unread || 0);
+        UI.setProbeStatus(d.probeOnline || 0, d.probeTotal || 0);
+    });
 });
 
 /* -------------------------------------------------------------------------- */
@@ -230,7 +341,7 @@ function loadECharts() {
 function newSiteDetail() {
     return {
         hostId: '', host: '', tab: 'overview',
-        info: null, infoLoading: false,
+        info: null, infoLoading: false, refreshingInfo: false,
         points: [], pointLoading: false, newPoint: '',
         urls: null, urlLoading: false, urlFilter: '',
         logs: [], logDays: [], logDay: '', logLoading: false,
@@ -249,7 +360,12 @@ function newSiteDetail() {
             this.logDay = '';
             this.chartData = [];
             this.stat = { count: 0, avg: 0, p95: 0, max: 0 };
+            this.refreshingInfo = false;
             UI.openDrawer('siteDrawer');
+
+            const body = document.querySelector('#siteDrawer .drawer-body');
+            if (body) body.scrollTop = 0;
+
             this.loadInfo();
             this.loadChart();
         },
@@ -283,16 +399,26 @@ function newSiteDetail() {
 
         refreshInfo: function () {
             const self = this;
-            if (!this.hostId || !this.info) return;
+            if (!this.hostId || !this.info || this.refreshingInfo) return;
+
+            this.refreshingInfo = true;
             UI.toast('正在重新采集站点信息，请稍候…');
             new Utils().AjaxGet('/api/website/info/refresh?host=' + encodeURIComponent(this.host) + '&id=' + this.hostId, function (data) {
+                self.refreshingInfo = false;
                 if (data.code === 0) { self.loadInfo(); UI.toast('采集完成'); }
                 else { UI.toast(data.msg || '采集失败'); }
+            }, function () {
+                self.refreshingInfo = false;
+                UI.toast('采集失败，请检查网络后重试');
             });
         },
 
         switchTab: function (tab) {
             this.tab = tab;
+
+            const body = document.querySelector('#siteDrawer .drawer-body');
+            if (body) body.scrollTop = 0;
+
             if (tab === 'points') this.loadPoints();
             if (tab === 'urls') this.loadUrls();
             if (tab === 'logs') this.loadLogs();
@@ -368,6 +494,7 @@ function newSiteDetail() {
         changeLogDay: function (day) {
             this.logDay = day;
             this.loadLogs();
+            this.loadChart();
         },
 
         dnsText: function () {
@@ -418,7 +545,7 @@ function newSiteDetail() {
             this.chartLoading = true;
             new Utils().AjaxGet('/api/website/log/list/' + this.hostId, function (data) {
                 if (data.code === 0) self.logDays = data.data || [];
-                self.logDay = self.logDays[0] || '';
+                self.logDay = self.logDay || self.logDays[0] || '';
                 const day = self.logDay;
                 new Utils().AjaxGet('/api/website/chart/' + self.hostId + '?day=' + day + '&uri=Health', function (res) {
                     self.chartLoading = false;
@@ -684,6 +811,8 @@ let AddWebSite = {
     apiGet: "/api/website/list",
     param: {},
     list: [],
+    listLoading: false,
+    busy: false,
     next1Param: {
         hostProtocol: "https://",
         hostUrl: "",
@@ -708,11 +837,25 @@ let AddWebSite = {
     },
 
     addSubmit: function () {
+        if (this.busy) return;
+
         const p1 = this.next1Param;
         const p2 = this.next2Param;
         const p3 = this.next3Param;
 
-        if (!p1.hostUrl) { UI.toast('请输入站点地址'); return; }
+        // 用户经常直接粘贴完整 URL，先拆掉协议，避免拼成 https://https://...
+        let raw = (p1.hostUrl || '').trim();
+        if (!raw) { UI.toast('请输入站点地址'); return; }
+
+        const scheme = raw.match(/^(https?):\/\//i);
+        if (scheme) {
+            p1.hostProtocol = scheme[1].toLowerCase() + '://';
+            raw = raw.slice(scheme[0].length);
+        }
+        raw = raw.replace(/^\/+/, '');
+        if (!raw || /\s/.test(raw)) { UI.toast('站点地址格式不正确'); return; }
+        p1.hostUrl = raw;
+
         if (!p1.monitorRate || Number(p1.monitorRate) < 5) { UI.toast('监测频率不能小于 5 秒'); return; }
         if (!p1.contrastUrl) { UI.toast('对照组地址不能为空'); return; }
         if (!p1.ping) { UI.toast('Ping 地址不能为空'); return; }
@@ -721,7 +864,7 @@ let AddWebSite = {
         if (Number(p3.SSLCertificateExpire) < 1) { UI.toast('证书阈值不能小于 1 天'); return; }
 
         this.param = {
-            host: p1.hostProtocol + p1.hostUrl,
+            host: p1.hostProtocol + raw,
             notes: p1.notes,
             monitorRate: Number(p1.monitorRate),
             contrastUrl: p1.contrastUrl,
@@ -738,7 +881,9 @@ let AddWebSite = {
             SSLCertificateExpire: Number(p3.SSLCertificateExpire),
         };
 
+        this.busy = true;
         new Utils().AjaxPost(this.api, this.param, function (data) {
+            AddWebSite.busy = false;
             UI.toast(data.msg || '');
             if (data.code === 0) {
                 const el = document.getElementById('addHostModal');
@@ -747,18 +892,28 @@ let AddWebSite = {
                 AddWebSite.next1Param.notes = '';
                 setTimeout(function () { location.reload(); }, 500);
             }
+        }, function () {
+            AddWebSite.busy = false;
+            UI.toast('创建失败，请检查网络后重试');
         });
     },
 
-    getList: function () {
+    getList: function (cb) {
         const self = this;
+        this.listLoading = true;
         new Utils().AjaxGet(this.apiGet, function (data) {
+            self.listLoading = false;
             if (data.code === 0) {
-                self.list = data.data;
-                UI.setSiteCount(data.data.length);
+                self.list = data.data || [];
+                UI.setSiteCount(self.list.length);
             } else {
                 UI.toast(data.msg || '');
             }
+            if (cb) cb();
+        }, function () {
+            self.listLoading = false;
+            UI.toast('站点列表加载失败');
+            if (cb) cb();
         });
     }
 };

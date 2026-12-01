@@ -7,14 +7,15 @@
         <div class="page-head">
             <div>
                 <h1>站点</h1>
-                <p>共 <b>{{ counts.all }}</b> 个站点 · {{ counts.monitoring }} 个监测中 · {{ counts.alert }} 个报警 · {{ counts.waiting }} 个等待探针</p>
+                <p>共 <b>{{ counts.all }}</b> 个站点 · {{ counts.monitoring }} 个正常 · {{ counts.alert }} 个报警 · {{ counts.waiting }} 个等待探针</p>
             </div>
             <div class="page-actions">
                 <button type="button" class="btn secondary" @click="exportCsv">
                     <svg class="icon sm"><use href="#i-download"/></svg>导出
                 </button>
-                <button type="button" class="btn primary" data-bs-toggle="modal" data-bs-target="#addHostModal">
-                    <svg class="icon sm"><use href="#i-plus"/></svg>创建监测
+                <button type="button" class="btn primary" data-bs-toggle="modal" data-bs-target="#addHostModal"
+                        :disabled="webSite.busy">
+                    <svg class="icon sm"><use href="#i-plus"/></svg>{{ webSite.busy ? '创建中…' : '创建监测' }}
                 </button>
             </div>
         </div>
@@ -26,7 +27,7 @@
             </div>
             <div class="segmented">
                 <button type="button" :class="{on: seg === 'all'}" @click="setSeg('all')">全部<span class="count">{{ counts.all }}</span></button>
-                <button type="button" :class="{on: seg === 'monitoring'}" @click="setSeg('monitoring')">监测中<span class="count">{{ counts.monitoring }}</span></button>
+                <button type="button" :class="{on: seg === 'monitoring'}" @click="setSeg('monitoring')">正常<span class="count">{{ counts.monitoring }}</span></button>
                 <button type="button" :class="{on: seg === 'alert'}" @click="setSeg('alert')">报警<span class="count">{{ counts.alert }}</span></button>
                 <button type="button" :class="{on: seg === 'waiting'}" @click="setSeg('waiting')">等待<span class="count">{{ counts.waiting }}</span></button>
             </div>
@@ -37,13 +38,12 @@
         <div class="bulkbar" :class="{show: selectedCount > 0}">
             <span>已选择 <b>{{ selectedCount }}</b> 个站点</span>
             <div class="spacer"></div>
-            <button type="button" class="btn xs secondary" @click="bulkPause">暂停监测</button>
             <button type="button" class="btn xs danger" @click="bulkDelete" :disabled="busy">删除</button>
-            <button type="button" class="btn xs ghost" @click="clearSel">取消</button>
+            <button type="button" class="btn xs ghost" @click="clearSel" :disabled="busy">取消</button>
         </div>
 
         <div class="panel">
-            <div class="table-wrap scroll-y">
+            <div class="table-wrap scroll-y" ref="tableWrap">
                 <table class="tbl">
                     <thead>
                     <tr>
@@ -97,7 +97,16 @@
                             </div>
                         </td>
                     </tr>
-                    <tr v-if="filtered.length === 0">
+                    <tr v-if="webSite.listLoading && webSite.list.length === 0">
+                        <td colspan="8" style="cursor:default">
+                            <div class="empty">
+                                <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                <h4>正在加载站点…</h4>
+                                <p>正在读取监测配置，请稍候</p>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr v-else-if="filtered.length === 0">
                         <td colspan="8" style="cursor:default">
                             <div class="empty">
                                 <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>

@@ -190,6 +190,42 @@ func WebsiteList(c *ginHelper.GinCtx) {
 	return
 }
 
+type NavCountsOut struct {
+	Sites       int `json:"sites"`
+	Unread      int `json:"unread"`
+	ProbeOnline int `json:"probeOnline"`
+	ProbeTotal  int `json:"probeTotal"`
+}
+
+// NavCounts 顶栏/侧栏的全局计数，供所有页面统一初始化徽标
+func NavCounts(c *ginHelper.GinCtx) {
+	sites, _, err := dao.NewWebsite().SelectList()
+	if err != nil {
+		log.Error("获取站点数量失败: ", err)
+	}
+
+	unread, err := dao.NewAlert().UnreadCount()
+	if err != nil {
+		log.Error("获取未读报警数失败: ", err)
+	}
+
+	probes := dao.GetClientList()
+	online := 0
+	for _, p := range probes {
+		if p.Online {
+			online++
+		}
+	}
+
+	c.APIOutPut(&NavCountsOut{
+		Sites:       len(sites),
+		Unread:      unread,
+		ProbeOnline: online,
+		ProbeTotal:  len(probes),
+	}, "")
+	return
+}
+
 type WebsiteConfOut struct {
 	Base        *entity.Website            `json:"base"`
 	AlarmRule   *entity.WebsiteAlarmRule   `json:"alarmRule"`
@@ -1014,6 +1050,37 @@ func RequesterHistoryList(c *ginHelper.GinCtx) {
 	}
 
 	c.APIOutPut(list, "成功")
+	return
+}
+
+// RequesterHistoryOpen 把历史请求重新加入标签页，供前端恢复编辑
+func RequesterHistoryOpen(c *ginHelper.GinCtx) {
+	reqId := c.Param("reqId")
+	obj := dao.NewRequestTool()
+
+	data, err := obj.GetAtID(reqId)
+	if err != nil {
+		c.APIOutPutError(nil, err.Error())
+		return
+	}
+	if data.ID == "" {
+		c.APIOutPutError(nil, "请求不存在")
+		return
+	}
+
+	err = obj.SetRequestNowList(&entity.RequestNowList{
+		Id:     data.ID,
+		Method: data.Method,
+		Url:    data.Url,
+		Name:   data.Name,
+		Time:   time.Now().Unix(),
+	})
+	if err != nil {
+		c.APIOutPutError(nil, err.Error())
+		return
+	}
+
+	c.APIOutPut("", "已打开")
 	return
 }
 
