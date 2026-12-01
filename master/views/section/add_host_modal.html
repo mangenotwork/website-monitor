@@ -109,7 +109,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>
-                <button type="button" class="btn primary" :disabled="webSite.busy" @click="webSite.addSubmit">
+                <button type="button" class="btn primary" :disabled="webSite.busy" @click="webSite.addSubmit()">
                     {{ webSite.busy ? '创建中…' : '创建监测' }}
                 </button>
             </div>

@@ -806,7 +806,7 @@ let Mail = {
 
 /* -------------------------------------------------------------------------- */
 
-let AddWebSite = {
+let AddWebSite = Vue.reactive({
     api: "/api/website/add",
     apiGet: "/api/website/list",
     param: {},
@@ -837,11 +837,12 @@ let AddWebSite = {
     },
 
     addSubmit: function () {
-        if (this.busy) return;
+        const self = AddWebSite;
+        if (self.busy) return;
 
-        const p1 = this.next1Param;
-        const p2 = this.next2Param;
-        const p3 = this.next3Param;
+        const p1 = self.next1Param;
+        const p2 = self.next2Param;
+        const p3 = self.next3Param;
 
         // 用户经常直接粘贴完整 URL，先拆掉协议，避免拼成 https://https://...
         let raw = (p1.hostUrl || '').trim();
@@ -863,7 +864,7 @@ let AddWebSite = {
         if (Number(p3.websiteSlowResponseCount) < 1) { UI.toast('连续次数不能小于 1'); return; }
         if (Number(p3.SSLCertificateExpire) < 1) { UI.toast('证书阈值不能小于 1 天'); return; }
 
-        this.param = {
+        self.param = {
             host: p1.hostProtocol + raw,
             notes: p1.notes,
             monitorRate: Number(p1.monitorRate),
@@ -881,19 +882,19 @@ let AddWebSite = {
             SSLCertificateExpire: Number(p3.SSLCertificateExpire),
         };
 
-        this.busy = true;
-        new Utils().AjaxPost(this.api, this.param, function (data) {
-            AddWebSite.busy = false;
+        self.busy = true;
+        new Utils().AjaxPost(self.api, self.param, function (data) {
+            self.busy = false;
             UI.toast(data.msg || '');
             if (data.code === 0) {
                 const el = document.getElementById('addHostModal');
                 if (el) bootstrap.Modal.getOrCreateInstance(el).hide();
-                AddWebSite.next1Param.hostUrl = '';
-                AddWebSite.next1Param.notes = '';
+                self.next1Param.hostUrl = '';
+                self.next1Param.notes = '';
                 setTimeout(function () { location.reload(); }, 500);
             }
         }, function () {
-            AddWebSite.busy = false;
+            self.busy = false;
             UI.toast('创建失败，请检查网络后重试');
         });
     },
@@ -916,4 +917,4 @@ let AddWebSite = {
             if (cb) cb();
         });
     }
-};
+});
