@@ -1,73 +1,215 @@
 # website-monitor
-网站监测平台。支持分布式监控与测试web项目,拥有接口测试,压力测试,渗透测试,请求调试功能,内置dns查询,证书查询,Whois查询,Ping,扫描等工具
 
-![](./_doc/_img/wm_home.png)
+自托管的网站监测平台：**一个 master 管理端 + 多个 monitor 探针**，从不同机器/地域对站点做黑盒拨测，
+把响应时间、状态码、证书、DNS 等结果按天留存并可视化，异常时通过邮件报警；同时内置一整套常用的网站诊断工具。
 
-![](./_doc/_img/wm_m.png)
+![管理面板：KPI、站点列表、最新报警与探针在线情况](./_doc/_img/wm_home.png)
 
-![](./_doc/_img/wm_tool.png)
+![探针页：节点在线状态、公网 IP 与属地、系统信息](./_doc/_img/wm_m.png)
 
-## 告知:  从20261126开始，AI介入迭代开发
-后续的迭代由人来制定和设计架构，AI负责执行，协同突破难题，对这个项目感兴趣的朋友可以提PR也可以提需求
+![在线工具：TDK、DNS、证书、Whois、备案、Ping](./_doc/_img/wm_tool.png)
 
-## 注意
-监测只作为客观巡查网站的稳定性，内置各种探测工具，渗透工具请勿在生产环境使用。
+> 当前版本 `v0.0.4`。监测只作为客观巡查网站稳定性的手段，请勿把内置探测/渗透类工具用于未授权的目标。
 
-## Docker 部署
-`master` 与 `monitor` 都提供了镜像构建与 compose 编排，一条命令起一套环境：
+## 它解决什么问题
+
+| 常见痛点 | 这里的做法 |
+| --- | --- |
+| 只有本机视角，SaaS 拨测节点不能自选运营商/内网 | 探针是一个独立二进制，想装在哪台机器、哪个地域都行，一台 master 带多个节点 |
+| 探针自己网络抖动，误报成站点故障 | 每轮监测前先 `Ping` + 请求对照组，超过阈值就跳过后一轮，不产生报警 |
+| 只看得到当前状态，出问题后没法回溯 | 采样按天写成日志文件，配合时/天/周/月/年聚合图表定位 |
+| 报警要靠人盯 | 状态码、超时、慢响应、证书到期、死链、TDK 缺失、外链变化都可以邮件通知 |
+| 排障要开一堆网站查 DNS/证书/Whois/备案 | 8 个内置在线工具 + 请求器，一个页面查完 |
+| 数据在别人手里，导出困难 | BoltDB 单文件 + 纯文本日志，随时打包备份/迁移，可用 Docker 部署 |
+
+## 功能一览
+
+**已实现**
+
+| 能力 | 说明 |
+| --- | --- |
+| 站点监测 | 监测频率（≥5s）、对照组 + Ping 网络校核、Health（根 URI）/ Random（随机采集 URI）/ Point（监测点轮询） |
+| 探针管理 | 多节点、在线状态与心跳（5s）、公网 IP 与属地、系统信息；**内置探针**在没有外部探针时自动接管 |
+| 报警 | 状态码 400/404/5xx、请求失败、慢响应（连续 N 次）、证书到期、死链、TDK 为空、外链变化；邮件通知、已读/删除/筛选/搜索 |
+| 图表与日志 | 响应时间按 时/天/周/月/年 与自定义区间聚合；按天日志、按监测类型筛选、原始文件下载 |
+| 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案、Whois |
+| 在线工具 | TDK 与图标、站点信息、IP 属地、DNS 查询、在线 Ping、Whois、ICP 备案、SSL 证书 |
+| 请求器 | 接口 GET 调试（状态码/耗时/响应头/响应体）、请求历史 |
+| 部署 | 源码运行、Docker / docker compose（详见 [DOCKER.md](./DOCKER.md)） |
+
+**规划中**：接口测试、压力测试、渗透测试、运维面板（页面上是占位，见 [TODOLIST.md](./TODOLIST.md)）。
+
+## 架构
+
+```
+                        UDP 18889：心跳 / 配置通知 / 监测结果上报
+   ┌──────────────┐   ────────────────────────────────────►   ┌────────────────────────┐
+   │   monitor    │                                             │         master         │
+   │   探针 × N   │   ◄────────────────────────────────────   │  Web 管理端  :18888    │
+   │              │     HTTP 18888：拉取站点配置 /data/*      │  BoltDB + 日志文件     │
+   └──────┬───────┘                                             │  内置探针（可选）      │
+          │                                                     └────────────────────────┘
+          │ HTTP / ICMP 拨测
+          ▼
+   ┌──────────────┐
+   │   目标站点   │
+   └──────────────┘
+```
+
+- **master**：Web 管理界面、站点/规则/报警/请求器数据存储、监测结果落盘与聚合、报警分析、邮件通知、内置探针。
+- **monitor**：按 master 下发的配置在本地执行监测（HTTP + ICMP），把结果通过 UDP 上报；部署在多个地域/运营商就是多地域监测。
+- **内置探针**：master 内部以 `clientName=builtin` 起一个探针，外部探针全部离线时自动接管，避免单机部署时没有数据。
+- 两个应用是两个独立 Go module，master 通过 `replace website-monitor/monitor => ../monitor` 复用 monitor 的监测逻辑，因此**构建 master 需要同仓库的 monitor 目录**。
+
+## 快速开始
+
+**环境要求**：
+
+- 能出网：master 与探针都要能访问被监测站点（80/443）以及 DNS（53）、Whois（43）等端口；
+- 端口：`18888/tcp` 供浏览器访问，`18889/udp` 供探针连接，两者都要能从客户端/探针访问到；
+- 权限：探针做 ICMP 探测需要原始套接字（Linux 上以 root 运行，或放开 ping socket）；磁盘只需写 `data.db` 与日志目录。
+
+### 方式一：Docker（推荐）
 
 ```bash
 docker compose up -d --build
 # 管理端 http://<宿主机IP>:18888 ，默认账号 admin / 123
 ```
 
-- 只构建镜像：`docker build --target master -t website-monitor/master:latest .`（`--target monitor` 同理）
-- 数据（BoltDB + 监测日志）落在命名卷 `master-data`，容器重建、镜像升级都不丢
-- 配置默认由环境变量注入，也可以挂载 `conf/app.yaml` 完全接管
-- 探针可多副本、可跨主机：`docker compose up -d --scale monitor=3`
+- 一条命令同时启动 master 与 monitor，数据（`data.db` 与监测日志）在命名卷 `master-data` 中，容器重建不丢。
+- 账号密码、通信口令、端口用环境变量注入；探针可多副本、可跨主机：
 
-完整说明（环境变量、多地域探针、端口、权限、升级、排错）见 [DOCKER.md](./DOCKER.md)。
+  ```bash
+  docker compose up -d --scale monitor=3
+  ```
 
-## Master
-- 提供Web管理界面
-- 管理监测器
-- 存储监测数据
-- 分析监测数据，监测报警
-- 网站信息采集 todo
+- 端口映射、多地域探针、挂载自定义配置、升级与排错，见 [DOCKER.md](./DOCKER.md)。
 
+### 方式二：源码运行
 
-## Monitor
-- 接受通知执行监测任务
-- 上报监测数据
-- 接受通知执行工具任务 todo
-- 具有伸缩性 todo
-- 压力测试节点 todo
-- 渗透测试节点 todo
+需要 Go 1.19+（开发与验证使用 1.25），两个 module 分别构建：
 
+```bash
+# master：Web 管理端 + UDP 服务端
+cd master
+go build -o master .
+./master
 
-## 场景
-- Master 一对多 Monitor
-- 分布式监测
-- Monitor可部署在多个地域或多个运营商节点上实现对站点多地域监测
-- Master可通知多个Monitor发起大量请求可对网站实现压力测试场景
-- 自定义请求逻辑实现接口测试
-- 其他工具，如DNS查询等等
-- 渗透测试，如Sql注入排查，Xss注入排查
-- Uri采集，外链采集等网站探索功能
+# monitor：探针，可放到其它机器
+cd monitor
+go build -o monitor .
+./monitor
+```
 
+默认监听 `18888/tcp`（HTTP）与 `18889/udp`（探针通信），账号、端口、通信口令都在
+[`master/conf/app.yaml`](./master/conf/app.yaml) 里；探针配置在 [`monitor/conf/app.yaml`](./monitor/conf/app.yaml)。
 
-## 监测
-所有监测都是基于黑盒的
+### 接入探针
 
+在探针机器上把地址指向 master，然后直接启动：
 
-## 优势
-- 网站监测报警
-- 使用上手快
-- 功能覆盖面广
-- 工具实用性高
-- 能实现性能测试，渗透测试
+```yaml
+# monitor/conf/app.yaml
+master: <master-ip>:18889        # UDP：通知与上报
+masterHTTP: http://<master-ip>:18888  # HTTP：拉取站点配置
+clientName: node1                # ≤7 个字符，多节点唯一
+connCode: qwert                  # 必须与 master 一致
+connSecret: abc123!@             # 必须与 master 一致
+```
 
+```bash
+./monitor
+```
 
-### 渗透
-- CGI扫描
-- 
+启动后自动注册并拉取站点列表，无需在 master 上操作；「探针」页可以看到在线状态、公网 IP、属地与系统信息。
+**注意**：`18889/udp` 要能从探针访问到 master（安全组/防火墙放行），UDP 不能走 HTTP 反向代理。
+
+## 使用流程
+
+1. **登录** → 「面板」：监测站点数、正常数、报警站点数、未读报警，以及站点/报警/探针三块概览。
+2. **创建监测** → 「站点」→「创建监测」：填站点地址、监测频率、对照组与 Ping 阈值、慢响应阈值、证书到期天数；创建前会校验状态码，创建后立即采集一次站点信息并下发给在线探针。
+3. **确认探针** → 什么都不做也可以（内置探针接管）；要真实多地域数据就按上面「接入探针」部署 monitor。
+4. **配置邮件** → 左下角「邮件与通知」：SMTP 服务器、端口、发件人、授权码、收件人（分号分隔），勾选「开启邮件通知」，可先「测试发送并保存」。
+5. **日常** → 「报警」处理异常；「站点」抽屉看响应曲线、监测点、采集 URL 与最近 300 条日志；「在线工具」做临时排查。
+
+页面与完整使用说明也在系统内的 **「使用说明」页（`/instructions`）**。
+
+## 配置
+
+`master/conf/app.yaml` 关键项：
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `httpServer.prod` | `18888` | Web 与接口端口 |
+| `udpServer.prod` | `18889` | 探针通信端口 |
+| `user` | `admin / 123` | 登录账号，可配多个；**上线前务必修改** |
+| `jwt.secret` / `jwt.expire` | `website-monitor` / `86400` | 登录态签名密钥与有效期（秒） |
+| `logPath` | `./log/` | 监测日志目录（按天切分，注意结尾斜杠） |
+| `connCode` / `connSecret` | `qwert` / `abc123!@` | 与探针的 UDP 通信口令，两端必须一致 |
+| `builtinMonitor` | `true` | 是否启用 master 内置探针 |
+
+`monitor/conf/app.yaml`：`master`、`masterHTTP`、`clientName`、`connCode`、`connSecret` 五项。
+Docker 部署时这些都可以用环境变量覆盖，变量表见 [DOCKER.md](./DOCKER.md#配置)。
+
+## 数据与存储
+
+```
+data.db                            # BoltDB：站点、报警规则、报警、请求器、邮件配置
+log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logPath 可配）
+```
+
+- BoltDB 是**单进程独占**文件锁：同一个 `data.db` 只能被一个 master 打开，不要起多个实例共用数据目录。
+- 备份：停掉 master 后打包 `data.db` 与 `log/` 即可；Docker 部署可直接
+  `docker compose exec master tar czf - -C /app/data . > wm-data.tar.gz`。
+- 日志目前不会自动清理，按需删除历史文件或加定时任务。
+
+## 目录结构
+
+```
+master/          # 管理端：routers → handler → dao → entity，business（采集）、udpServer、builtin（内置探针）
+monitor/         # 探针：business（监测循环）、handler（通知/查询回调）
+docker/          # 容器入口脚本
+Dockerfile       # 多阶段构建，master / monitor 两个 target
+docker-compose.yml
+DOCKER.md        # Docker 部署说明
+design/          # UI 设计稿
+_doc/            # 截图
+```
+
+## 常见问题
+
+- **探针一直离线 / 注册不上**：检查 master 的 `18889/udp` 是否可达、两端 `connCode/connSecret` 是否一致、`clientName` 是否 ≤7 字符且与其他节点重名。
+- **站点显示「等待探针」**：没有在线探针，或探针还没拉到配置；先到「探针」页确认节点在线。
+- **内置探针为什么不采样了**：只要有一个外部探针在线它就自动暂停，外部探针全部离线后 1 秒内自动接管；想彻底关闭就设 `builtinMonitor: false`。
+- **图表/响应时间是空的**：数据来自探针上报的日志，确认探针在运行、站点已产生 Health 日志、查询时间范围内有数据。
+- **数据在哪、怎么备份**：见上一节「数据与存储」。
+
+更多排错（端口、权限、时区、升级）见 [DOCKER.md](./DOCKER.md) 与系统内「使用说明」页。
+
+## 开发
+
+```bash
+# 在仓库根目录分别执行（master 依赖 monitor 的源码，必须同仓库）
+(cd master  && go build ./... && go vet ./... && go test ./...)
+(cd monitor && go build ./... && go vet ./... && go test ./...)
+```
+
+- Go 版本：`go.mod` 声明 1.19，实际使用 1.25 工具链验证。
+- 前端是服务端模板（`master/views`，模板定界符 `{[ ]}`）+ 原生 JS + Vue 3，静态资源全部本地化，不依赖 CDN。
+- 样式唯一入口是 `master/static/css/theme.css`，新增页面请复用其中的设计 token 与组件类。
+- 改动后建议跑一遍 `go vet ./...`，并确认 `/instructions`、`/home` 等页面能正常渲染。
+
+## 安全与注意
+
+- 默认账号密码、`jwt.secret`、`connCode/connSecret` 都是示例值，**上线前必须修改**。
+- 供探针拉取配置的 `/data/*` 接口没有鉴权，请把 master 部署在内网，或用反向代理限制来源。
+- 内置的渗透/扫描类工具仅用于**已获授权**的目标；生产环境请谨慎使用在线 Ping、扫描等功能。
+- 监测是纯黑盒的：只从外部发请求、看响应，不会在目标站点安装任何组件。
+
+## 参与
+
+从 2026-11-26 起由人制定架构与需求、AI 执行实现。欢迎提 Issue / PR，需求可以看 [TODOLIST.md](./TODOLIST.md)。
+
+## License
+
+[MIT](./LICENSE)

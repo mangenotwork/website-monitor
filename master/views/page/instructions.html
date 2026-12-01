@@ -7,35 +7,158 @@
         <div class="page-head">
             <div>
                 <h1>使用说明</h1>
-                <p>从部署到报警的完整流程</p>
+                <p>项目介绍、部署方式与完整使用流程</p>
             </div>
         </div>
 
         <div class="dash-grid" style="grid-template-columns:minmax(0,1fr) 280px">
             <div class="side-stack">
-                <div class="panel" id="quickstart">
-                    <div class="panel-head"><div class="panel-title">快速开始</div><span class="tag neutral">3 步</span></div>
+
+                <!-- 1. 项目介绍 -->
+                <div class="panel" id="overview">
+                    <div class="panel-head"><div class="panel-title">这个项目是什么</div></div>
                     <div class="panel-body">
-                        <div class="section-title" style="margin-top:0">1. 启动 master</div>
-                        <div class="log" v-pre>cd master<br>./master</div>
-                        <div class="hint" style="margin-top:8px">默认监听 HTTP 18888、UDP 18889，账号密码与端口在 <span class="num">conf/app.yaml</span> 中配置。</div>
-
-                        <div class="section-title">2. 创建监测</div>
-                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.8">
-                            在「站点」页点击创建监测，填写站点地址、监测频率与报警阈值。创建后 master 会立即采集站点信息，并通知在线探针更新配置。
+                        <div style="font-size:13px;color:var(--text-2);line-height:1.9">
+                            一个可自托管的网站监测平台：<b>master</b> 负责管理、存储与报警，<b>monitor</b>
+                            探针部署在不同机器/地域上做<b>黑盒拨测</b>，把响应时间、状态码、证书、DNS 等结果回传，
+                            master 按天落库并生成图表与报警。除监测外还内置了一套常用的网站诊断工具。
                         </div>
 
-                        <div class="section-title">3. 部署探针</div>
-                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.8">
-                            在监测节点修改 <span class="num">monitor/conf/app.yaml</span>，把 master 与 masterHTTP 指向 master 地址，然后运行：
+                        <div class="kv-grid" style="margin-top:12px">
+                            <div class="kv"><span class="k">部署形态</span><span class="v">1 个 master + N 个 monitor</span></div>
+                            <div class="kv"><span class="k">通信通道</span><span class="v">UDP 18889 通知/上报 · HTTP 18888 拉配置</span></div>
+                            <div class="kv"><span class="k">存储</span><span class="v">BoltDB 单文件 + 按天切分的日志</span></div>
+                            <div class="kv"><span class="k">监测方式</span><span class="v">HTTP 黑盒请求 + ICMP</span></div>
+                            <div class="kv"><span class="k">内置探针</span><span class="v">没有外部探针时由 master 自己监测</span></div>
                         </div>
-                        <div class="log" v-pre style="margin-top:8px">./monitor -conf ./conf/app.yaml</div>
-                        <div class="hint" style="margin-top:8px">探针启动后会自动注册、拉取站点列表并开始按频率监测，无需在 master 上额外操作。</div>
+
+                        <div class="section-title">解决什么问题</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            · <b>只有本机视角</b>：SaaS 拨测节点不能自选运营商/内网，探针可以装在任何一台机器上；<br>
+                            · <b>误报太多</b>：每轮监测前先用 Ping + 对照组确认探针出口正常，不达标本轮直接跳过；<br>
+                            · <b>数据留不住</b>：采样按天写成日志文件，配合时/天/周/月/年聚合图表回溯；<br>
+                            · <b>排障要换好几个网站</b>：DNS、证书、Whois、备案、IP 属地、Ping、TDK 一键查；<br>
+                            · <b>报警要人盯</b>：状态码、慢响应、证书到期、死链、TDK 缺失、外链变化都可以发邮件。
+                        </div>
+
+                        <div class="note" style="margin-top:12px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>当前版本已实现：站点监测、探针管理、报警与邮件、在线工具、请求器（GET 调试）。接口测试、压力测试、渗透测试、运维面板仍是占位页面。</span>
+                        </div>
                     </div>
                 </div>
 
-                <div class="panel" id="monitor">
-                    <div class="panel-head"><div class="panel-title">监测逻辑</div></div>
+                <!-- 2. 部署 -->
+                <div class="panel" id="deploy">
+                    <div class="panel-head">
+                        <div class="panel-title">部署与启动</div>
+                        <span class="tag neutral">2 种方式</span>
+                    </div>
+                    <div class="panel-body">
+                        <div class="section-title" style="margin-top:0">方式一：Docker（推荐）</div>
+                        <div class="log" v-pre>docker compose up -d --build<br># 管理端 http://&lt;宿主机IP&gt;:18888 ，默认账号 admin / 123</div>
+                        <div class="hint" style="margin-top:8px">
+                            一条命令同时起 master 与 monitor。数据（data.db 与日志）在命名卷 master-data 里，容器重建不丢；
+                            账号密码、通信口令、端口用环境变量注入；多探针直接
+                            <span class="num">docker compose up -d --scale monitor=3</span>。
+                            端口映射、多地域部署、升级与排错的完整说明见仓库根目录 <span class="num">DOCKER.md</span>。
+                        </div>
+
+                        <div class="section-title">方式二：源码运行</div>
+                        <div class="log" v-pre># master（Web 管理端 + UDP 服务端）<br>cd master && go build -o master . && ./master<br><br># monitor（探针，可放到其它机器）<br>cd monitor && go build -o monitor . && ./monitor</div>
+                        <div class="hint" style="margin-top:8px">
+                            Go 1.19+。master 通过 <span class="num">replace website-monitor/monitor =&gt; ../monitor</span>
+                            复用了 monitor 的代码（内置探针），所以两个目录必须在同一个仓库里，不能只拷贝 master。
+                        </div>
+
+                        <div class="section-title">启动后核对</div>
+                        <div class="kv-grid">
+                            <div class="kv"><span class="k">HTTP</span><span class="v">18888（页面与接口）</span></div>
+                            <div class="kv"><span class="k">UDP</span><span class="v">18889（探针通信，需放行）</span></div>
+                            <div class="kv"><span class="k">账号</span><span class="v">conf/app.yaml 的 user</span></div>
+                            <div class="kv"><span class="k">数据</span><span class="v">data.db + logPath 目录</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. 使用步骤 -->
+                <div class="panel" id="steps">
+                    <div class="panel-head">
+                        <div class="panel-title">使用步骤</div>
+                        <span class="tag neutral">5 步</span>
+                    </div>
+                    <div class="panel-body">
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:2">
+                            <b>1. 启动 master 并登录</b> —— 打开 <span class="num">http://&lt;IP&gt;:18888</span>，用 app.yaml 里的账号登录，进入「面板」。<br>
+                            <b>2. 创建监测</b> —— 「站点」页 →「创建监测」，填站点地址、监测频率、慢响应阈值等；创建时会先校验站点状态码，然后立即采集一次站点信息（TDK、IP、证书、备案、Whois）。<br>
+                            <b>3. 选择探针</b> —— 什么都不做也可以：master 的内置探针会自动接管监测。要真实的多地域数据，就到目标机器部署 monitor 并指向 master（见下）。<br>
+                            <b>4. 配置报警邮件</b> —— 左下角「邮件与通知」填 SMTP 服务器、端口、发件人、授权码、收件人，勾选「开启邮件通知」，可先点「测试发送并保存」。<br>
+                            <b>5. 日常查看</b> —— 「面板」看整体状态，「报警」处理异常，「站点」抽屉看响应曲线/采集 URL/日志，「在线工具」做临时排查。
+                        </div>
+
+                        <div class="section-title">接入探针</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.8">
+                            在探针机器上修改 <span class="num">monitor/conf/app.yaml</span>，把地址指向 master：
+                        </div>
+                        <div class="log" v-pre style="margin-top:8px">master: &lt;master-ip&gt;:18889<br>masterHTTP: http://&lt;master-ip&gt;:18888<br>clientName: node1<br>connCode: &lt;与 master 一致&gt;<br>connSecret: &lt;与 master 一致&gt;</div>
+                        <div class="hint" style="margin-top:8px">
+                            然后执行 <span class="num">./monitor</span>。启动后会自动注册并拉取站点列表，无需在 master 上操作；
+                            探针心跳 5s，「探针」页可看到在线状态、公网 IP、属地与系统信息。
+                        </div>
+                        <div class="note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-server"/></svg>
+                            <span>clientName 最多 7 个字符且在 master 上要唯一；多探针部署时 connCode / connSecret 必须与 master 的 app.yaml 完全一致；UDP 18889 要能从探针访问到 master。</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. 页面导览 -->
+                <div class="panel" id="pages">
+                    <div class="panel-head"><div class="panel-title">页面导览</div></div>
+                    <div class="panel-body flush">
+                        <div class="table-wrap">
+                            <table class="tbl">
+                                <thead>
+                                <tr><th style="width:108px">页面</th><th style="width:110px">路径</th><th>能做什么</th></tr>
+                                </thead>
+                                <tbody>
+                                <tr>
+                                    <td>面板</td><td class="num muted">/home</td>
+                                    <td>4 个 KPI（监测站点、正常、报警站点、未读报警）；站点列表、最新报警、探针在线情况</td>
+                                </tr>
+                                <tr>
+                                    <td>站点</td><td class="num muted">/sites</td>
+                                    <td>创建/删除监测、按状态筛选与搜索、批量删除、导出 CSV；点开站点抽屉看概览/监测点/采集 URL/日志</td>
+                                </tr>
+                                <tr>
+                                    <td>报警</td><td class="num muted">/alert</td>
+                                    <td>全部/未读/超时慢响应/状态码筛选，按站点过滤与搜索，全部已读，查看报警详情</td>
+                                </tr>
+                                <tr>
+                                    <td>探针</td><td class="num muted">/monitor</td>
+                                    <td>节点在线状态、公网 IP 与属地、系统信息、最近心跳；页面下方有接入配置模板可复制</td>
+                                </tr>
+                                <tr>
+                                    <td>请求器</td><td class="num muted">/requester</td>
+                                    <td>单个接口调试（当前 GET 可用）、查看响应与历史记录</td>
+                                </tr>
+                                <tr>
+                                    <td>在线工具</td><td class="num muted">/tool</td>
+                                    <td>TDK、站点信息、IP 属地、DNS、Ping、Whois、备案、SSL 证书共 8 个工具</td>
+                                </tr>
+                                <tr>
+                                    <td>接口/压力/渗透测试</td><td class="num muted">/test/*</td>
+                                    <td>占位页面，功能在开发中</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. 监测原理 -->
+                <div class="panel" id="logic">
+                    <div class="panel-head"><div class="panel-title">监测原理与数据流</div></div>
                     <div class="panel-body">
                         <div class="kv-grid">
                             <div class="kv"><span class="k">频率</span><span class="v">monitorRate 秒 / 轮</span></div>
@@ -45,58 +168,210 @@
                             <div class="kv"><span class="k">Point</span><span class="v">监测点轮询</span></div>
                             <div class="kv"><span class="k">结果上报</span><span class="v">UDP → 日志文件</span></div>
                         </div>
-                        <div class="note" style="margin-top:12px">
-                            <svg class="icon sm"><use href="#i-alert"/></svg>
-                            <span>每轮监测前先 Ping 与请求对照组：网络异常时本轮跳过，避免把探针网络问题误判成站点故障。</span>
-                        </div>
-                    </div>
-                </div>
 
-                <div class="panel" id="alert">
-                    <div class="panel-head"><div class="panel-title">报警与邮件</div></div>
-                    <div class="panel-body">
+                        <div class="section-title">一轮监测的顺序</div>
                         <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
-                            报警规则在站点设置中维护：<br>
-                            · 状态码 400 / 404 / 5xx 立即记录报警；<br>
-                            · 响应时间超过慢响应阈值时，连续 N 次才发送邮件；<br>
-                            · 证书剩余天数低于阈值时触发提醒；<br>
-                            · 死链、TDK 为空、外链变化在扫描任务中发现后记录。
+                            1. 该站点的监测周期到了（按 monitorRate 判断）；<br>
+                            2. 先 Ping 配置的地址，再请求对照组 URL，两者超过阈值就判定探针自身网络不稳，<b>本轮跳过</b>，不产生报警；<br>
+                            3. Health：请求站点根 URI，记录状态码与耗时；<br>
+                            4. Random：从采集到的 URL 池里随机取一个 URI（排除首页与已知死链）；<br>
+                            5. Point：依次轮询「监测点」里的 URL，每轮只测一个，避免对目标站点造成额外压力；<br>
+                            6. 结果通过 UDP 上报给 master，master 写入当天日志文件，并据此产生报警、聚合图表。
                         </div>
-                        <div class="section-title">邮件配置</div>
-                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.8">
-                            左下角「邮件与通知」填写 SMTP 服务器、发件人、授权码与收件人，可先发送测试邮件确认配置。
+
+                        <div class="section-title">内置探针与外部探针</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            master 内部会以 <span class="num">clientName=builtin</span> 启动一个探针（可在 app.yaml 用
+                            <span class="num">builtinMonitor: false</span> 关闭）。它和外部探针走同一套上报逻辑，日志里显示为「内置探针」。
+                            只要有一个外部探针在线，内置探针就会<b>自动暂停</b>；所有外部探针离线后 1 秒内自动接管，避免重复采样。
+                        </div>
+
+                        <div class="note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>所有监测都是黑盒的：只从外部发请求、看响应，不往站点里装任何东西。</span>
                         </div>
                     </div>
                 </div>
 
+                <!-- 6. 创建监测参数 -->
+                <div class="panel" id="create">
+                    <div class="panel-head"><div class="panel-title">创建监测时填什么</div></div>
+                    <div class="panel-body flush">
+                        <div class="table-wrap">
+                            <table class="tbl">
+                                <thead>
+                                <tr><th style="width:150px">参数</th><th style="width:100px">单位/范围</th><th>说明</th></tr>
+                                </thead>
+                                <tbody>
+                                <tr><td>站点地址</td><td>http(s)://</td><td>需要能从探针所在网络访问，创建前会自动校验状态码</td></tr>
+                                <tr><td>备注</td><td>—</td><td>用于列表区分，例如「主站 PC 端」</td></tr>
+                                <tr><td>监测频率</td><td>秒，≥5</td><td>多久监测一轮，越频繁越灵敏、消耗也越大</td></tr>
+                                <tr><td>对照组 URL / 阈值</td><td>毫秒</td><td>每轮先请求它确认探针出口正常，超过阈值则本轮不监测</td></tr>
+                                <tr><td>Ping 地址 / 阈值</td><td>毫秒</td><td>ICMP 校核，配合对照组双重判断，避免把网络问题当站点故障</td></tr>
+                                <tr><td>慢响应阈值</td><td>毫秒，≥100</td><td>响应时间超过即记为慢响应，写日志并进入报警统计</td></tr>
+                                <tr><td>连续几次慢发送通知</td><td>次，≥1</td><td>避免偶发抖动就发邮件，连续达到次数才通知</td></tr>
+                                <tr><td>证书到期阈值</td><td>天</td><td>证书剩余天数低于该值时提醒续期</td></tr>
+                                <tr><td>扫描深度</td><td>层</td><td>采集站点 URL 时的爬取深度，默认 2</td></tr>
+                                <tr><td>扫描频率</td><td>小时</td><td>多久重新采集一次站点 URL</td></tr>
+                                <tr><td>扫描项</td><td>开关</td><td>死链、TDK、外链变化，命中后在报警里体现</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 7. 报警与邮件 -->
+                <div class="panel" id="alert">
+                    <div class="panel-head"><div class="panel-title">报警规则与邮件</div></div>
+                    <div class="panel-body">
+                        <div class="table-wrap">
+                            <table class="tbl">
+                                <thead>
+                                <tr><th style="width:170px">触发条件</th><th style="width:90px">时机</th><th>说明</th></tr>
+                                </thead>
+                                <tbody>
+                                <tr><td>状态码 400 / 404 / 5xx</td><td>立即</td><td>请求返回异常状态码时记一条报警</td></tr>
+                                <tr><td>请求失败 / 超时</td><td>立即</td><td>连接失败、TLS 失败、读写超时等</td></tr>
+                                <tr><td>响应时间超过慢响应阈值</td><td>连续 N 次</td><td>达到「连续几次慢」才发邮件，消息里带阈值与实际耗时</td></tr>
+                                <tr><td>证书剩余天数低于阈值</td><td>采集时</td><td>扫描/采集站点信息时判断</td></tr>
+                                <tr><td>死链</td><td>扫描时</td><td>需在站点「采集设置」里开启「死链」</td></tr>
+                                <tr><td>TDK 为空</td><td>随机监测</td><td>页面没有 title / description / keywords 时触发</td></tr>
+                                <tr><td>外链变化</td><td>扫描时</td><td>与上次扫描对比，可发现被挂马/被劫持</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="section-title">邮件通知</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            左下角「邮件与通知」：填邮件服务器（如 smtp.qq.com）、端口（465 / 587 / 25）、发件人、SMTP 授权码、
+                            收件人（多个用分号 <span class="num">;</span> 隔开），勾选「开启邮件通知」保存。
+                            「测试发送并保存」会先发一封测试邮件，能收到再保存更稳妥。
+                        </div>
+
+                        <div class="section-title">处理报警</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            「报警」页可按未读/超时慢响应/状态码筛选，按站点过滤或搜索关键字；支持单条已读、全部已读、删除、清空。
+                            点开一条报警可以看对应的站点、URI、状态码与耗时，再跳转到站点抽屉看当天的完整日志。
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 8. 工具与请求器 -->
+                <div class="panel" id="tools">
+                    <div class="panel-head"><div class="panel-title">在线工具与请求器</div></div>
+                    <div class="table-wrap">
+                        <table class="tbl">
+                            <thead>
+                            <tr><th style="width:130px">工具</th><th style="width:130px">输入</th><th>得到什么</th></tr>
+                            </thead>
+                            <tbody>
+                            <tr><td>TDK 与图标</td><td>页面 URL</td><td>Title、Description、Keywords 与 favicon</td></tr>
+                            <tr><td>站点信息</td><td>域名</td><td>标题、DNS、IP 属地、证书、备案、Whois 一次采集</td></tr>
+                            <tr><td>IP 属地</td><td>IP</td><td>地理位置与运营商</td></tr>
+                            <tr><td>DNS 查询</td><td>域名</td><td>本地与公共 DNS 的解析结果、CNAME、耗时、是否 CDN</td></tr>
+                            <tr><td>在线 Ping</td><td>IP/域名</td><td>连续 4 次 ICMP 探测的耗时</td></tr>
+                            <tr><td>Whois</td><td>域名</td><td>注册信息与 IANA 根服务器响应</td></tr>
+                            <tr><td>ICP 备案</td><td>域名</td><td>备案主体、性质、备案号、审核日期</td></tr>
+                            <tr><td>SSL 证书</td><td>https:// URL</td><td>有效期、颁发者、公钥与签名算法、备用域名</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="panel-body" style="border-top:1px solid var(--border)">
+                        <div class="section-title" style="margin-top:0">请求器</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            用于临时调接口：新建标签页 → 选方法 → 填 URL 与 Query/Header → 发送，右侧看状态码、耗时、响应头与响应体；
+                            请求会自动进入「历史」，可以重新打开或删除。<br>
+                            当前版本方法仅 GET 真正执行，POST/PUT/DELETE 与请求体编辑、Cookie 管理、代码生成还在开发中。
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 9. 数据与日志 -->
+                <div class="panel" id="data">
+                    <div class="panel-head"><div class="panel-title">数据、日志与备份</div></div>
+                    <div class="panel-body">
+                        <div class="kv-grid">
+                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、邮件配置</span></div>
+                            <div class="kv"><span class="k">log/</span><span class="v">监测日志，按天切分</span></div>
+                            <div class="kv"><span class="k">日志文件</span><span class="v">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span></div>
+                            <div class="kv"><span class="k">日志目录</span><span class="v">conf/app.yaml 的 logPath</span></div>
+                        </div>
+
+                        <div class="section-title">查看与导出</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            站点抽屉「日志」默认展示最近 300 条，按天切换，可筛选监测类型（Health/Random/Point）；
+                            「图表」支持时/天/周/月/年与自定义时间范围，桶内取最大值以保留尖刺；
+                            完整的原始日志可通过日志页右上角下载。
+                        </div>
+
+                        <div class="section-title">备份</div>
+                        <div class="log" v-pre># 停掉 master 后直接备份文件即可（BoltDB 是单文件）<br>tar czf wm-backup-$(date +%Y%m%d).tar.gz data.db log/<br><br># Docker 部署<br>docker compose exec master tar czf - -C /app/data . &gt; wm-data-$(date +%Y%m%d).tar.gz</div>
+                        <div class="note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>同一个 data.db 只能被一个 master 进程打开（BoltDB 独占文件锁），不要在同一个数据目录上起多个实例。</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 10. 常见问题 -->
                 <div class="panel" id="faq">
                     <div class="panel-head"><div class="panel-title">常见问题</div></div>
                     <div class="panel-body">
                         <div class="section-title" style="margin-top:0">站点一直显示「等待探针」</div>
-                        <div class="hint" style="margin:0 0 12px">说明没有在线探针，或探针未拉到配置。先在「探针」页确认节点在线，再检查 master 的 UDP 18889 是否可达。</div>
+                        <div class="hint" style="margin:0 0 12px">说明没有在线探针或探针还没拉到配置。先到「探针」页确认节点在线；再检查 master 的 UDP 18889 是否可达、两端 connCode/connSecret 是否一致。</div>
 
-                        <div class="section-title">面板没有响应时间</div>
-                        <div class="hint" style="margin:0 0 12px">响应数据来自探针上报的日志。确认探针运行正常，且站点已产生 Health 类型日志后再查看站点详情。</div>
+                        <div class="section-title">面板没有响应时间 / 图表是空的</div>
+                        <div class="hint" style="margin:0 0 12px">响应数据来自探针上报的日志。确认探针在跑、站点已产生 Health 类型日志，并且查询的时间范围里有数据。</div>
 
-                        <div class="section-title">日志存在哪里</div>
-                        <div class="hint" style="margin:0 0 12px">master 的 <span class="num">conf/app.yaml</span> 中 <span class="num">logPath</span> 指定，按 <span class="num">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span> 切分。</div>
+                        <div class="section-title">内置探针为什么不监测了</div>
+                        <div class="hint" style="margin:0 0 12px">只要有一个外部探针在线，内置探针就会自动暂停，避免同一站点被重复采样；外部探针全部离线后它会自动接管。想彻底关掉就把 app.yaml 里的 builtinMonitor 设为 false。</div>
 
-                        <div class="section-title">修改了阈值但报警没变化</div>
-                        <div class="hint" style="margin:0">保存监测设置后会通知探针重新拉取配置；若探针离线，配置会在其恢复后生效。</div>
+                        <div class="section-title">日志存在哪里、会不会无限增长</div>
+                        <div class="hint" style="margin:0 0 12px">在 logPath 指定的目录，按 <span class="num">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span> 每天一个文件。目前不会自动清理，按需删除历史文件或挂定时任务清理。</div>
+
+                        <div class="section-title">改了阈值但报警没变化</div>
+                        <div class="hint" style="margin:0 0 12px">保存监测设置后会通过 UDP 通知在线探针重新拉取配置；探针离线时配置会等它恢复后生效。</div>
+
+                        <div class="section-title">探针注册不上 / 一直离线</div>
+                        <div class="hint" style="margin:0 0 12px">依次检查：master 的 UDP 18889 是否放行（安全组/防火墙）、app.yaml 里的 master 与 masterHTTP 是否能访问、clientName 是否超过 7 个字符或与已有节点重名、通信口令是否一致。</div>
+
+                        <div class="section-title">在线 Ping 没有数据</div>
+                        <div class="hint" style="margin:0 0 12px">ICMP 需要原始套接字权限。Docker 部署时容器以 root 运行并带 NET_RAW；如果是自己加的非 root 运行方式，ping 会失败但 HTTP 监测不受影响。</div>
+
+                        <div class="section-title">时间对不上</div>
+                        <div class="hint" style="margin:0">日志时间按进程所在机器的时区输出。Docker 部署用 TZ 环境变量控制（默认 Asia/Shanghai）；源码运行则跟随系统时区。</div>
                     </div>
                 </div>
+
             </div>
 
             <div class="side-stack">
                 <div class="panel">
                     <div class="panel-head"><div class="panel-title">目录</div></div>
                     <div class="panel-body" style="display:flex;flex-direction:column;gap:8px">
-                        <a class="panel-link" href="#quickstart">快速开始</a>
-                        <a class="panel-link" href="#monitor">监测逻辑</a>
+                        <a class="panel-link" href="#overview">项目介绍</a>
+                        <a class="panel-link" href="#deploy">部署与启动</a>
+                        <a class="panel-link" href="#steps">使用步骤</a>
+                        <a class="panel-link" href="#pages">页面导览</a>
+                        <a class="panel-link" href="#logic">监测原理</a>
+                        <a class="panel-link" href="#create">创建监测参数</a>
                         <a class="panel-link" href="#alert">报警与邮件</a>
+                        <a class="panel-link" href="#tools">工具与请求器</a>
+                        <a class="panel-link" href="#data">数据与备份</a>
                         <a class="panel-link" href="#faq">常见问题</a>
                     </div>
                 </div>
+
+                <div class="panel">
+                    <div class="panel-head"><div class="panel-title">快捷入口</div></div>
+                    <div class="panel-body" style="display:flex;flex-direction:column;gap:8px">
+                        <a class="panel-link" href="/sites">创建/管理站点<svg class="icon sm"><use href="#i-chevron-r"/></svg></a>
+                        <a class="panel-link" href="/monitor">查看探针<svg class="icon sm"><use href="#i-chevron-r"/></svg></a>
+                        <a class="panel-link" href="/alert">处理报警<svg class="icon sm"><use href="#i-chevron-r"/></svg></a>
+                        <a class="panel-link" href="/tool">打开在线工具<svg class="icon sm"><use href="#i-chevron-r"/></svg></a>
+                    </div>
+                </div>
+
                 <div class="panel">
                     <div class="panel-head"><div class="panel-title">版本</div></div>
                     <div class="panel-body">
