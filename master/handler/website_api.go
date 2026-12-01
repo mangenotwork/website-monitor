@@ -264,6 +264,9 @@ func WebsiteDelete(c *ginHelper.GinCtx) {
 		return
 	}
 
+	// 通知在线探针（含 master 内置探针）移除该站点，避免继续监测已删除的站点
+	go dao.NoticeDelWebsite(hostId)
+
 	c.APIOutPut("ok", "成功删除")
 	return
 }
@@ -328,11 +331,17 @@ func WebsiteInfoRefresh(c *ginHelper.GinCtx) {
 
 func WebsiteUrls(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
+	obj := dao.NewWebsite()
 
-	data, err := dao.NewWebsite().GetWebSiteUrl(hostId)
+	data, err := obj.GetWebSiteUrl(hostId)
 	if err != nil {
 		c.APIOutPutError(err, err.Error())
 		return
+	}
+
+	// 兼容历史脏数据：site//otherHost/path 这类错误拼接会在读取时清理
+	if website, wErr := obj.Select(hostId); wErr == nil && website != nil {
+		data.AllUri = dao.CleanWebsiteUrls(website.Host, data.AllUri)
 	}
 
 	c.APIOutPut(data, "")
@@ -349,13 +358,32 @@ func WebsiteAllUrl(c *ginHelper.GinCtx) {
 		return
 	}
 
-	website, _ := obj.Select(hostId)
-	if len(data.AllUri) == 1 && data.AllUri[0] == website.Host {
-		c.APIOutPut([]string{}, "")
-		return
+	badSet := make(map[string]struct{}, len(data.BadLink))
+	for _, b := range data.BadLink {
+		badSet[b] = struct{}{}
 	}
 
-	c.APIOutPut(data.AllUri, "")
+	website, _ := obj.Select(hostId)
+	all := data.AllUri
+	if website != nil {
+		all = dao.CleanWebsiteUrls(website.Host, all)
+
+		// 首页已经由 Health 监测覆盖；已知 404 的页面不再进入随机池
+		hostKey := strings.TrimRight(website.Host, "/")
+		filtered := make([]string, 0, len(all))
+		for _, u := range all {
+			if strings.TrimRight(u, "/") == hostKey {
+				continue
+			}
+			if _, bad := badSet[u]; bad {
+				continue
+			}
+			filtered = append(filtered, u)
+		}
+		all = filtered
+	}
+
+	c.APIOutPut(all, "")
 	return
 }
 

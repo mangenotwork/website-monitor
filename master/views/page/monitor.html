@@ -113,6 +113,10 @@
                     <svg class="icon sm"><use href="#i-alert"/></svg>
                     <span>clientName 最多 7 个字符，多节点部署时需保持唯一；端口、连接码与密钥需与 master 的 app.yaml 一致。</span>
                 </div>
+                <div class="note" style="margin-top:8px">
+                    <svg class="icon sm"><use href="#i-server"/></svg>
+                    <span>master 内置监测器（builtin）：没有外部探针在线时自动接管监测，外部探针上线后自动暂停；设置 builtinMonitor: false 可完全关闭。</span>
+                </div>
             </div>
         </div>
 

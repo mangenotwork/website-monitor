@@ -446,6 +446,9 @@ func (w *websiteDao) GetPoint(hostID string) (*entity.WebSitePoint, error) {
 	}
 
 	err := DB.Get(WebSiteUrlPointTable, hostID, &data)
+	if errors.Is(err, ISNULL) {
+		err = nil
+	}
 	return data, err
 }
 

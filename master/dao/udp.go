@@ -35,6 +35,14 @@ func NoticeUpdateWebsitePoint(hostID string) {
 	Servers.NoticeAll(constname.NoticeUpdateWebsitePointLabel, []byte(hostID), Servers.SetNoticeRetry(2, 3000))
 }
 
+// NoticeUpdateWebsiteAllUrl 扫描结果更新后，通知探针重新拉取网站 URL 列表
+func NoticeUpdateWebsiteAllUrl(hostID string) {
+	if Servers == nil {
+		return
+	}
+	Servers.NoticeAll(constname.NoticeUpdateWebsiteAllUrlLabel, []byte(hostID), Servers.SetNoticeRetry(2, 3000))
+}
+
 // TODO... 有网站监测设置更改，通知拉取并更新该网站的监测设置
 
 // TODO... 通知执行压力并发请求任务

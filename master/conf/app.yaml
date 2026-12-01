@@ -28,3 +28,7 @@ logPath: "./log/"
 
 connCode: qwert
 connSecret: abc123!@
+
+# master 内置监测器：没有部署外部探针时也能监测。
+# 已部署外部探针时设为 false，避免同一站点被重复采样/重复报警。
+builtinMonitor: true
