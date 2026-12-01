@@ -167,6 +167,12 @@ const UI = {
         if (mask) mask.classList.remove('open');
         document.body.style.overflow = '';
 
+        // 关闭抽屉时一并隐藏图表悬浮框/十字线
+        ['siteChartHover', 'siteChartCrossV', 'siteChartCrossH'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        });
+
         if (back && typeof back.focus === 'function' && document.body.contains(back)) {
             try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); }
         }
@@ -345,7 +351,10 @@ function newSiteDetail() {
         points: [], pointLoading: false, newPoint: '',
         urls: null, urlLoading: false, urlFilter: '',
         logs: [], logDays: [], logDay: '', logLoading: false,
-        chart: null, chartData: [], chartLoading: false,
+        chart: null, chartData: [], contrastData: [], chartLoading: false, chartSeq: 0,
+        chartPreset: 'hour', chartStart: '', chartEnd: '', chartStartAt: '', chartEndAt: '',
+        chartGranularity: 'raw', chartMeta: null,
+        chartHover: null,
         stat: { count: 0, avg: 0, p95: 0, max: 0 },
 
         openAt: function (hostId, host) {
@@ -359,7 +368,20 @@ function newSiteDetail() {
             this.logDays = [];
             this.logDay = '';
             this.chartData = [];
+            this.contrastData = [];
+            this.chartSeq++;
             this.stat = { count: 0, avg: 0, p95: 0, max: 0 };
+            this.chartPreset = 'hour';
+            const now = new Date();
+            const from = new Date(now.getTime() - 3600 * 1000);
+            this.chartStart = this.dateStr(from);
+            this.chartEnd = this.dateStr(now);
+            this.chartStartAt = this.dateTimeStr(from);
+            this.chartEndAt = this.dateTimeStr(now);
+            this.chartGranularity = 'raw';
+            this.chartMeta = null;
+            this.chartHover = null;
+            this.hideChartHover();
             this.refreshingInfo = false;
             UI.openDrawer('siteDrawer');
 
@@ -367,6 +389,7 @@ function newSiteDetail() {
             if (body) body.scrollTop = 0;
 
             this.loadInfo();
+            this.loadLogDays();
             this.loadChart();
         },
 
@@ -391,6 +414,9 @@ function newSiteDetail() {
                 if (data.code === 0) {
                     self.info = data.data;
                     self.host = data.data.base.host;
+                    if (self.chartData.length) {
+                        setTimeout(function () { self.renderChart(); }, 30);
+                    }
                 } else {
                     UI.toast(data.msg || '获取站点信息失败');
                 }
@@ -470,6 +496,15 @@ function newSiteDetail() {
             });
         },
 
+        loadLogDays: function () {
+            const self = this;
+            new Utils().AjaxGet('/api/website/log/list/' + this.hostId, function (data) {
+                if (data.code !== 0) return;
+                self.logDays = data.data || [];
+                if (!self.logDay) self.logDay = self.logDays[0] || '';
+            });
+        },
+
         loadLogs: function () {
             const self = this;
             const load = function () {
@@ -494,7 +529,6 @@ function newSiteDetail() {
         changeLogDay: function (day) {
             this.logDay = day;
             this.loadLogs();
-            this.loadChart();
         },
 
         dnsText: function () {
@@ -542,26 +576,259 @@ function newSiteDetail() {
 
         loadChart: function () {
             const self = this;
+            if (!this.hostId) return;
+
             this.chartLoading = true;
-            new Utils().AjaxGet('/api/website/log/list/' + this.hostId, function (data) {
-                if (data.code === 0) self.logDays = data.data || [];
-                self.logDay = self.logDay || self.logDays[0] || '';
-                const day = self.logDay;
-                new Utils().AjaxGet('/api/website/chart/' + self.hostId + '?day=' + day + '&uri=Health', function (res) {
-                    self.chartLoading = false;
-                    if (res.code !== 0) { self.chartData = []; return; }
-                    const d = res.data;
-                    if (Array.isArray(d)) { // 兼容旧接口
-                        self.chartData = d;
-                        self.calcStat();
-                    } else {
-                        self.chartData = (d && d.list) ? d.list : [];
-                        if (d && d.stat) self.stat = d.stat;
-                        else self.calcStat();
-                    }
-                    setTimeout(function () { self.renderChart(); }, 30);
-                });
+            this.chartHover = null;
+            this.hideChartHover();
+            const seq = ++this.chartSeq;
+            const startParam = this.chartStartAt || this.chartStart;
+            const endParam = this.chartEndAt || this.chartEnd;
+            const q = '?start=' + encodeURIComponent(startParam) +
+                '&end=' + encodeURIComponent(endParam) +
+                '&uri=Health&granularity=' + encodeURIComponent(this.chartGranularity);
+
+            new Utils().AjaxGet('/api/website/chart/' + this.hostId + q, function (res) {
+                if (seq !== self.chartSeq) return;
+                self.chartLoading = false;
+                if (res.code !== 0) {
+                    self.chartData = [];
+                    self.contrastData = [];
+                    self.stat = { count: 0, avg: 0, p95: 0, max: 0 };
+                    UI.toast(res.msg || '图表加载失败');
+                    return;
+                }
+
+                const d = res.data;
+                if (Array.isArray(d)) { // 兼容旧接口
+                    self.chartData = d;
+                    self.contrastData = [];
+                    self.calcStat();
+                } else {
+                    self.chartData = (d && d.list) ? d.list : [];
+                    self.contrastData = (d && d.contrastList) ? d.contrastList : [];
+                    self.stat = (d && d.stat) ? d.stat : { count: 0, avg: 0, p95: 0, max: 0 };
+                    self.chartMeta = {
+                        start: (d && d.start) || self.chartStart,
+                        end: (d && d.end) || self.chartEnd,
+                        granularity: (d && d.granularity) || self.chartGranularity,
+                        days: (d && d.days) || 1,
+                    };
+                    if (d && d.granularity) self.chartGranularity = d.granularity;
+                }
+                setTimeout(function () { self.renderChart(); }, 30);
+            }, function () {
+                if (seq !== self.chartSeq) return;
+                self.chartLoading = false;
+                self.chartData = [];
+                self.contrastData = [];
+                self.stat = { count: 0, avg: 0, p95: 0, max: 0 };
+                UI.toast('图表加载失败，请检查网络后重试');
             });
+        },
+
+        todayStr: function () {
+            return this.dateStr(new Date());
+        },
+
+        dateStr: function (d) {
+            const p = function (n) { return String(n).padStart(2, '0'); };
+            return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+        },
+
+        dateTimeStr: function (d) {
+            const p = function (n) { return String(n).padStart(2, '0'); };
+            return this.dateStr(d) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+        },
+
+        shiftDay: function (dayStr, offset) {
+            const parts = String(dayStr || '').split('-');
+            if (parts.length !== 3) return this.todayStr();
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            d.setDate(d.getDate() + offset);
+            return this.dateStr(d);
+        },
+
+        setChartPreset: function (preset) {
+            const today = this.todayStr();
+            let start = today;
+            let end = today;
+            let granularity = 'raw';
+
+            this.chartStartAt = '';
+            this.chartEndAt = '';
+
+            if (preset === 'hour') {
+                const now = new Date();
+                const from = new Date(now.getTime() - 3600 * 1000);
+                start = this.dateStr(from);
+                end = this.dateStr(now);
+                this.chartStartAt = this.dateTimeStr(from);
+                this.chartEndAt = this.dateTimeStr(now);
+                granularity = 'raw';
+            } else if (preset === 'week') {
+                start = this.shiftDay(today, -6);
+                granularity = 'hour';
+            } else if (preset === 'month') {
+                start = this.shiftDay(today, -29);
+                granularity = 'day';
+            } else if (preset === 'year') {
+                start = this.shiftDay(today, -364);
+                granularity = 'month';
+            }
+
+            this.chartPreset = preset;
+            this.chartStart = start;
+            this.chartEnd = end;
+            this.chartGranularity = granularity;
+            this.loadChart();
+        },
+
+        autoChartGranularity: function (days) {
+            if (days <= 1) return 'raw';
+            if (days <= 2) return 'hour';
+            if (days <= 60) return 'day';
+            if (days <= 180) return 'week';
+            return 'month';
+        },
+
+        applyChartRange: function () {
+            if (!this.chartStart || !this.chartEnd) {
+                UI.toast('请选择开始和结束日期');
+                return;
+            }
+            if (this.chartStart > this.chartEnd) {
+                UI.toast('开始日期不能晚于结束日期');
+                return;
+            }
+
+            const s = new Date(this.chartStart + 'T00:00:00');
+            const e = new Date(this.chartEnd + 'T00:00:00');
+            const days = Math.floor((e - s) / 86400000) + 1;
+            if (!isFinite(days) || days < 1) {
+                UI.toast('日期范围不正确');
+                return;
+            }
+            if (days > 366) {
+                UI.toast('查询范围最多 366 天');
+                return;
+            }
+
+            this.chartPreset = 'custom';
+            this.chartStartAt = '';
+            this.chartEndAt = '';
+            this.chartGranularity = this.autoChartGranularity(days);
+            this.loadChart();
+        },
+
+        chartRangeText: function () {
+            const m = this.chartMeta;
+            let s = (m && m.start) || this.chartStart;
+            let e = (m && m.end) || this.chartEnd;
+            if (!s) return '';
+            if (s === e) return s;
+
+            // 同一天的精确时间范围：省略秒和重复日期
+            if (s.length >= 16 && e.length >= 16 && s.slice(0, 10) === e.slice(0, 10)) {
+                return s.slice(0, 10) + ' ' + s.slice(11, 16) + ' ~ ' + e.slice(11, 16);
+            }
+            if (s.length >= 16) s = s.slice(0, 16);
+            if (e.length >= 16) e = e.slice(0, 16);
+            return s + ' ~ ' + e;
+        },
+
+        chartGranularityText: function () {
+            const g = (this.chartMeta && this.chartMeta.granularity) || this.chartGranularity;
+            const map = {
+                raw: '原始采样',
+                hour: '每小时峰值',
+                day: '每日峰值',
+                week: '每周峰值',
+                month: '每月峰值'
+            };
+            return map[g] || '';
+        },
+
+        chartTimeText: function (ts) {
+            const d = new Date(Number(ts));
+            const pad = function (x) { return String(x).padStart(2, '0'); };
+            const date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+            const g = (this.chartMeta && this.chartMeta.granularity) || this.chartGranularity;
+
+            if (g === 'day' || g === 'week' || g === 'month') {
+                return date;
+            }
+
+            let time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+            if (g === 'raw') time += ':' + pad(d.getSeconds());
+            return date + ' ' + time;
+        },
+
+        // 离指针最近的一条真实采样值，用于浮层里的站点/对照组数值
+        nearestMs: function (list, ts) {
+            if (!list || list.length === 0 || !isFinite(ts)) return null;
+
+            let lo = 0;
+            let hi = list.length - 1;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (list[mid][0] < ts) lo = mid + 1;
+                else hi = mid;
+            }
+
+            let best = list[lo];
+            if (lo > 0 && Math.abs(list[lo - 1][0] - ts) < Math.abs(best[0] - ts)) {
+                best = list[lo - 1];
+            }
+            return best ? best[1] : null;
+        },
+
+        hideChartHover: function () {
+            ['siteChartHover', 'siteChartCrossV', 'siteChartCrossH'].forEach(function (id) {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+        },
+
+        // 直接改 DOM，避免 mousemove 触发整个页面重渲染
+        updateChartHover: function (h) {
+            if (!h) { this.hideChartHover(); return; }
+
+            const tip = document.getElementById('siteChartHover');
+            const cv = document.getElementById('siteChartCrossV');
+            const ch = document.getElementById('siteChartCrossH');
+            if (!tip || !cv || !ch) return;
+
+            const siteMs = this.nearestMs(this.chartData, h.x);
+            const contrastMs = this.nearestMs(this.contrastData, h.x);
+
+            let html = '<div class="t">' + this.chartTimeText(h.x) + '</div>';
+            html += '<div>指针 <b>' + Math.round(h.y) + '</b> ms</div>';
+            if (siteMs != null) html += '<div>站点 <b>' + siteMs + '</b> ms</div>';
+            if (contrastMs != null) html += '<div class="c">对照组 <b>' + contrastMs + '</b> ms</div>';
+            tip.innerHTML = html;
+
+            const gap = 14;
+            const w = 168;
+            const ht = 88;
+            let x = h.cx + gap;
+            let y = h.cy + gap;
+            if (x + w > window.innerWidth - 8) x = h.cx - w - gap;
+            if (y + ht > window.innerHeight - 8) y = h.cy - ht - gap;
+
+            tip.style.left = Math.max(8, x) + 'px';
+            tip.style.top = Math.max(8, y) + 'px';
+            tip.style.display = 'block';
+
+            cv.style.left = h.cx + 'px';
+            cv.style.top = h.gy + 'px';
+            cv.style.height = h.gh + 'px';
+            cv.style.display = 'block';
+
+            ch.style.left = h.gx + 'px';
+            ch.style.top = h.cy + 'px';
+            ch.style.width = h.gw + 'px';
+            ch.style.display = 'block';
         },
 
         calcStat: function () {
@@ -580,7 +847,7 @@ function newSiteDetail() {
         },
 
         renderChart: function (retry) {
-            if (this.chartData.length === 0) return;
+            if (this.chartData.length === 0 && this.contrastData.length === 0) return;
             const el = document.getElementById('siteChart');
             if (!el) {
                 // chart-box 由 v-if 控制，数据刚写入时 DOM 可能还没更新，短暂重试
@@ -606,7 +873,7 @@ function newSiteDetail() {
             }
             if (!this.chart) this.chart = echarts.init(el, '', { renderer: 'canvas' });
             const threshold = this.info && this.info.alarmRule ? Number(this.info.alarmRule.websiteSlowResponseTime) : 0;
-            const series = {
+            const siteSeries = {
                 name: '响应时间',
                 type: 'line',
                 smooth: false,
@@ -617,27 +884,78 @@ function newSiteDetail() {
                 emphasis: { disabled: true }
             };
             if (threshold > 0) {
-                series.markLine = {
+                siteSeries.markLine = {
                     silent: true, symbol: 'none', animation: false,
                     lineStyle: { color: '#C9C9D1', type: 'dashed' },
                     label: { formatter: '阈值 ' + threshold + 'ms', color: '#93939E', fontSize: 10, position: 'insideEndTop' },
                     data: [{ yAxis: threshold }]
                 };
             }
+
+            const seriesList = [siteSeries];
+            if (this.contrastData.length) {
+                seriesList.push({
+                    name: '对照组',
+                    type: 'line',
+                    smooth: false,
+                    symbol: 'none',
+                    data: this.contrastData,
+                    lineStyle: { width: 1.2, color: '#0EA5E9' },
+                    emphasis: { disabled: true }
+                });
+            }
+            const chartSelf = this;
+
+            // 记录鼠标在绘图区内的数据坐标，tooltip 用它显示指针处的 X/Y
+            if (!this.chart._wmHoverBound) {
+                this.chart._wmHoverBound = true;
+                const chart = this.chart;
+                chart.getZr().on('mousemove', function (e) {
+                    const pt = [e.offsetX, e.offsetY];
+                    const model = chart.getModel();
+                    if (!model) return;
+                    const gridComp = model.getComponent('grid');
+                    if (!gridComp || !gridComp.coordinateSystem) return;
+
+                    const rect = gridComp.coordinateSystem.getRect();
+                    if (pt[0] < rect.x || pt[0] > rect.x + rect.width ||
+                        pt[1] < rect.y || pt[1] > rect.y + rect.height) {
+                        chartSelf.chartHover = null;
+                        chartSelf.hideChartHover();
+                        return;
+                    }
+
+                    const d = chart.convertFromPixel({ gridIndex: 0 }, pt);
+                    if (d && d.length >= 2 && isFinite(d[0]) && isFinite(d[1])) {
+                        const cr = chart.getDom().getBoundingClientRect();
+                        const cx = e.event && typeof e.event.clientX === 'number' ? e.event.clientX : cr.left + pt[0];
+                        const cy = e.event && typeof e.event.clientY === 'number' ? e.event.clientY : cr.top + pt[1];
+                        chartSelf.chartHover = {
+                            x: d[0],
+                            y: d[1],
+                            cx: cx,
+                            cy: cy,
+                            gx: cr.left + rect.x,
+                            gy: cr.top + rect.y,
+                            gw: rect.width,
+                            gh: rect.height
+                        };
+                        chartSelf.updateChartHover(chartSelf.chartHover);
+                    }
+                });
+                chart.getZr().on('globalout', function () {
+                    chartSelf.chartHover = null;
+                    chartSelf.hideChartHover();
+                });
+                chart.getDom().addEventListener('mouseleave', function () {
+                    chartSelf.chartHover = null;
+                    chartSelf.hideChartHover();
+                });
+            }
+
             this.chart.setOption({
                 animation: false,
                 grid: { left: 6, right: 14, top: 18, bottom: 22, containLabel: true },
-                tooltip: {
-                    trigger: 'axis',
-                    backgroundColor: '#18181B', borderWidth: 0,
-                    textStyle: { color: '#fff', fontSize: 11 },
-                    formatter: function (p) {
-                        const d = new Date(p[0].value[0]);
-                        const pad = function (x) { return String(x).padStart(2, '0'); };
-                        return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
-                            '<br/>响应 ' + p[0].value[1] + ' ms';
-                    }
-                },
                 xAxis: {
                     type: 'time', boundaryGap: false,
                     axisLine: { show: false }, axisTick: { show: false },
@@ -650,7 +968,7 @@ function newSiteDetail() {
                     axisLabel: { color: '#93939E', fontSize: 10 },
                     splitLine: { lineStyle: { color: '#F0F0F2', type: 'dashed' } }
                 },
-                series: [series]
+                series: seriesList
             }, true);
             if (!this._resizeBound) {
                 this._resizeBound = true;

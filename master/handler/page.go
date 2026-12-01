@@ -21,7 +21,7 @@ func ginH(h gin.H) gin.H {
 
 // appVersion 写死版本号，每次大版本更新改此处
 func appVersion() string {
-	return "v0.0.3"
+	return "v0.0.4"
 }
 
 // appRunType 读取 app.yaml 中 app.runType

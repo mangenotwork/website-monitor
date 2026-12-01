@@ -46,7 +46,7 @@
         <div class="pane" :class="{on: site.tab === 'overview'}">
             <div class="mini-stats">
                 <div class="mini-stat">
-                    <div class="l">今日采样</div>
+                    <div class="l">站点采样</div>
                     <div class="v">{{ site.stat.count }}</div>
                 </div>
                 <div class="mini-stat">
@@ -63,20 +63,44 @@
                 </div>
             </div>
 
-            <div class="chart-box" v-if="site.chartData.length">
+            <div class="chart-box">
                 <div class="chart-head">
-                    <div class="chart-title">响应时间 · {{ site.logDay ? site.fmtDay(site.logDay) : '今日' }}</div>
+                    <div class="chart-title">响应时间<span class="chart-sub">{{ site.chartRangeText() }}</span></div>
                     <div class="legend">
                         <span><i></i>站点响应</span>
+                        <span><i style="background:#0EA5E9"></i>对照组</span>
                         <span><i style="background:#C9C9D1"></i>报警阈值</span>
                     </div>
                 </div>
-                <div id="siteChart" class="chart"></div>
-            </div>
-            <div class="empty" v-else>
-                <div class="ico"><svg class="icon"><use href="#i-activity"/></svg></div>
-                <h4>{{ site.chartLoading ? '正在加载图表…' : '暂无监测数据' }}</h4>
-                <p>探针上报后，这里会显示 Health 类型 URI 的响应时间</p>
+
+                <div class="chart-tools">
+                    <div class="segmented chart-seg">
+                        <button type="button" :class="{on: site.chartPreset === 'hour'}" @click="site.setChartPreset('hour')">时</button>
+                        <button type="button" :class="{on: site.chartPreset === 'day'}" @click="site.setChartPreset('day')">天</button>
+                        <button type="button" :class="{on: site.chartPreset === 'week'}" @click="site.setChartPreset('week')">周</button>
+                        <button type="button" :class="{on: site.chartPreset === 'month'}" @click="site.setChartPreset('month')">月</button>
+                        <button type="button" :class="{on: site.chartPreset === 'year'}" @click="site.setChartPreset('year')">年</button>
+                    </div>
+
+                    <div class="chart-dates">
+                        <input type="date" class="input" v-model="site.chartStart" :max="site.todayStr()"
+                               @change="site.chartPreset = 'custom'">
+                        <span class="muted">~</span>
+                        <input type="date" class="input" v-model="site.chartEnd" :max="site.todayStr()"
+                               @change="site.chartPreset = 'custom'">
+                        <button type="button" class="btn xs secondary" @click="site.applyChartRange()">应用</button>
+                    </div>
+
+                    <span class="hint">{{ site.chartGranularityText() }}</span>
+                </div>
+
+                <div id="siteChart" class="chart" v-show="(site.chartData.length || site.contrastData.length) && !site.chartLoading"></div>
+                <div class="chart-empty" v-if="site.chartLoading">正在加载图表…</div>
+                <div class="chart-empty" v-else-if="!site.chartData.length && !site.contrastData.length">所选范围暂无监测数据</div>
+
+                <div class="chart-hover" id="siteChartHover" style="display:none"></div>
+                <div class="chart-cross v" id="siteChartCrossV" style="display:none"></div>
+                <div class="chart-cross h" id="siteChartCrossH" style="display:none"></div>
             </div>
 
             <template v-if="site.info">

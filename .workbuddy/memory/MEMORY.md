@@ -36,7 +36,9 @@
 - `/api/alert/all/read` 单事务批量已读；`ReadAll` 不要改回逐条 `DB.Set`（会触发 N 次 fsync）。
 - 日志读取：`ReadLog` 按 32KB 块从文件尾倒读 300 行，不要改回逐字节 Seek；`LogList/LogListDay/DeleteLog` 用 `filepath.Glob(host_*.log)`，不要 Walk 整个 log 目录。
 - 探针详情 `GetClientListDetail` 有 5 分钟缓存（失败 30s）+ 2s 总预算，单次 Get 800ms；`GetClientList` 仍是纯内存轻量列表。
-- `/api/website/chart` 返回 `{list, stat}`：`stat` 基于全量数据，`list` 最多 1500 点（按桶取最大值），前端兼容旧数组。
+- `/api/website/chart` 支持 `start/end/granularity` 区间聚合，返回 `{list, stat, start, end, granularity, days}`；兼容旧 `day` 参数；单次最多 366 天，桶内取最大值，统计基于全量样本（p95 为 10ms 直方图近似）。
+- 站点抽屉图表默认“时”（当前 1 小时/原始采样），周=近7天/小时、天=当天/原始、月=近30天/天、年=近365天/月；自定义日期按跨度自动选粒度；`chartSeq` 防止旧请求覆盖新结果。
+- 图表 API 的 `start/end` 同时支持日期与 `YYYY-MM-DD HH:mm:ss` 精确时间；前端 `chartStartAt/chartEndAt` 用于“时”预设，日期输入用于自定义按天范围。
 - 全局已有 `gin-contrib/gzip`（`Router.Use(gzip.Gzip(...))`），不要再加压缩中间件，会双重压缩。
 - 站点列表报警数用 `GetAllWebsiteAlertCounts()` 一次读全表，不要退回每站点一次 DB 读。
 - monitor 的 `request()` **不要改回 gathertool**：它读 Body 时会忽略 `io.ErrUnexpectedEOF`，截断响应会被误判为正常；回归测试见 `monitor/business/request_test.go`。

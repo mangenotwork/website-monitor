@@ -23,6 +23,7 @@ type MonitorLogEr interface {
 	DataFormat(mLog *entity.MonitorLog) string
 	DeleteLog(hostId string) error
 	ReadAll(hostId, day string) ([]*entity.MonitorLog, error)
+	AggregateRange(hostId, start, end, uri, granularity string) (*MonitorLogRange, error)
 	LogList(hostId string) ([]string, error)
 	LogListDay(hostId string) ([]string, error)
 	Upload(hostId, day string) (string, error)

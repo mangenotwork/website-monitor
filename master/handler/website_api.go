@@ -474,77 +474,67 @@ func WebsiteEdit(c *ginHelper.GinCtx) {
 const maxChartPoints = 1500
 
 type WebsiteChartOut struct {
-	List [][]int64        `json:"list"`
-	Stat map[string]int64 `json:"stat"`
+	List         [][]int64        `json:"list"`
+	ContrastList [][]int64        `json:"contrastList"`
+	Stat         map[string]int64 `json:"stat"`
+	Start        string           `json:"start"`
+	End          string           `json:"end"`
+	Granularity  string           `json:"granularity"`
+	Days         int              `json:"days"`
 }
 
 func WebsiteChart(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
+
+	start := c.GetQuery("start")
+	end := c.GetQuery("end")
 	day := c.GetQuery("day")
-	if len(day) < 1 {
-		day = utils.NowDateLayout(constname.DayLayout)
+
+	// 兼容旧参数 day；新参数 start/end，支持自定义区间
+	if start == "" && end == "" {
+		if day == "" {
+			day = utils.NowDateLayout(constname.DayLayout)
+		}
+		start, end = day, day
+	}
+	if start == "" {
+		start = end
+	}
+	if end == "" {
+		end = start
 	}
 
 	// Health:根URI,健康URI  Random:随机URI  Point:监测点URI
 	uri := c.GetQuery("uri")
-	data, err := dao.NewMonitorLogDao().ReadAll(hostId, day)
+	granularity := c.GetQuery("granularity")
+
+	data, err := dao.NewMonitorLogDao().AggregateRange(hostId, start, end, uri, granularity)
 	if err != nil {
 		c.APIOutPutError(err, err.Error())
 		return
 	}
 
-	out := make([][]int64, 0, len(data))
-	for _, v := range data {
-
-		if len(uri) > 0 { // 指定类型
-
-			if v.UriType == uri {
-				out = append(out, []int64{utils.Date2Timestamp(v.Time) * 1000, v.UriMs})
-			}
-
-		} else {
-			out = append(out, []int64{utils.Date2Timestamp(v.Time) * 1000, v.UriMs})
-		}
-
+	stat := map[string]int64{
+		"count": data.Count,
+		"avg":   0,
+		"p95":   data.P95,
+		"max":   data.Max,
+	}
+	if data.Count > 0 {
+		stat["avg"] = data.Sum / data.Count
 	}
 
 	// 统计用全量数据算，图表用降采样后的数据，避免前端拿采样值算平均值/P95
 	c.APIOutPut(&WebsiteChartOut{
-		List: downsampleChart(out, maxChartPoints),
-		Stat: chartStat(out),
+		List:         downsampleChart(data.List, maxChartPoints),
+		ContrastList: downsampleChart(data.ContrastList, maxChartPoints),
+		Stat:         stat,
+		Start:        data.Start,
+		End:          data.End,
+		Granularity:  data.Granularity,
+		Days:         data.Days,
 	}, "")
 	return
-}
-
-// chartStat 基于全量采样计算 数量/平均/P95/峰值
-func chartStat(list [][]int64) map[string]int64 {
-	n := len(list)
-	if n == 0 {
-		return map[string]int64{"count": 0, "avg": 0, "p95": 0, "max": 0}
-	}
-
-	vals := make([]int64, 0, n)
-	var sum, max int64
-	for _, v := range list {
-		ms := v[1]
-		vals = append(vals, ms)
-		sum += ms
-		if ms > max {
-			max = ms
-		}
-	}
-	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
-	idx := int(float64(n) * 0.95)
-	if idx >= n {
-		idx = n - 1
-	}
-
-	return map[string]int64{
-		"count": int64(n),
-		"avg":   sum / int64(n),
-		"p95":   vals[idx],
-		"max":   max,
-	}
 }
 
 // downsampleChart 按桶取最大值降采样，保留响应尖刺
