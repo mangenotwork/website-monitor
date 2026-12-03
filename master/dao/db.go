@@ -33,6 +33,8 @@ const (
 	HistoryWebsiteInfoTable  = "History_WebsiteInfo_table"
 	AlertTable               = "alert_table"
 	AlertWebsiteTable        = "alert_website_table"
+	WebsiteStatusTable       = "website_status_table"
+	AlertCooldownTable       = "alert_cooldown_table"
 	RequestTable             = "Request_Table"             // Request
 	RequestDirTable          = "RequestDir_Table"          // RequestDir
 	RequestCookieTable       = "RequestCookie_Table"       // RequestCookie
@@ -63,6 +65,7 @@ var (
 		WebSiteURITable, WebSiteUrlPointTable, WebSiteAlertTable, IPTable, MasterConfTable,
 		HistoryWebsiteTDKITable, HistoryIpTable, HistoryNsLookUpTable, HistoryWhoisTable, HistoryICPTable,
 		HistoryPingTable, HistorySSLTable, HistoryWebsiteInfoTable, AlertTable, AlertWebsiteTable,
+		WebsiteStatusTable, AlertCooldownTable,
 		RequestTable, RequestDirTable, RequestCookieTable, RequestGlobalHeaderTable, RequestNowListTable,
 	}
 	DB           = NewLocalDB(DBPath, Tables)

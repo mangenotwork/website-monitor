@@ -89,8 +89,9 @@ func NewWebsite() WebsiteEr {
 type websiteDao struct{}
 
 func (w *websiteDao) Add(data *entity.Website, rule *entity.WebsiteAlarmRule, scan *entity.WebsiteScanCheckUp) error {
-	// 检查站点是否可访问
-	ctx, err := gt.Get(data.Host)
+	// 检查站点是否可访问；限制 10s，与探针请求超时一致，
+	// 避免不可达站点让创建接口长时间无响应。
+	ctx, err := gt.Get(data.Host, gt.ReqTimeOut(10))
 	if err != nil {
 		return err
 	}

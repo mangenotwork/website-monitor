@@ -393,6 +393,7 @@ a.stat:hover .stat-go { opacity: 1; transform: none; }
 .up { color: var(--ok); }
 .down, .danger-text { color: var(--danger); }
 .warn-text { color: var(--warn); }
+.ok-text { color: var(--ok); }
 
 .panel { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; min-width: 0; }
 .panel-head {
@@ -461,6 +462,7 @@ tr:hover .mini { opacity: 1; }
 .tag.ok { background: var(--ok-soft); color: var(--ok); }
 .tag.neutral { background: var(--bg-hover); color: var(--text-2); }
 .tag.info { background: var(--accent-soft); color: var(--accent); }
+a.status:hover, a.tag:hover { opacity: .82; }
 
 .cell-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 
@@ -581,6 +583,13 @@ tr:hover .mini { opacity: 1; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: var(--d-kv-y) 0; border-bottom: 1px solid var(--border); font-size: 12px; min-width: 0; }
 .kv .k { color: var(--text-3); flex: 0 0 auto; }
 .kv .v { font-family: var(--mono); font-size: 11.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* 长文本行：标签在上、内容占满宽度并允许换行，避免报警信息被省略号截断 */
+.kv.kv-block { display: block; }
+.kv.kv-block .k { display: block; margin-bottom: 4px; }
+.kv.kv-block .v {
+  display: block; text-align: left; white-space: pre-wrap; overflow: visible;
+  text-overflow: clip; word-break: break-word; overflow-wrap: anywhere; line-height: 1.7;
+}
 .section-title {
   font-size: 12px; font-weight: 500; color: var(--text-2); margin: 18px 0 8px;
   display: flex; align-items: center; justify-content: space-between;

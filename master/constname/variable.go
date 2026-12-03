@@ -40,16 +40,21 @@ const (
 
 // log & alert
 const (
-	URIHealth        = "Health"
-	URIRandom        = "Random"
-	URIPoint         = "Point"
-	LogTypeInfo      = "Info"
-	LogTypeAlert     = "Alert"
-	LogTypeError     = "Error"
-	AlertTypeNone    = ""
-	AlertTypeErr     = "err"
-	AlertTypeCode    = "code"
-	AlertTypeTimeout = "timeout"
+	URIHealth         = "Health"
+	URIRandom         = "Random"
+	URIPoint          = "Point"
+	URIProbe          = "Probe"
+	URISSL            = "SSL"
+	LogTypeInfo       = "Info"
+	LogTypeAlert      = "Alert"
+	LogTypeError      = "Error"
+	AlertTypeNone     = ""
+	AlertTypeErr      = "err"
+	AlertTypeCode     = "code"
+	AlertTypeTimeout  = "timeout"
+	AlertTypeProbe    = "probe"
+	AlertTypeRecovery = "recovery"
+	AlertTypeSSL      = "ssl"
 )
 
 // mail

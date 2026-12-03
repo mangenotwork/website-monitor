@@ -20,5 +20,21 @@ type MonitorLog struct {
 	MonitorName     string // 监测器名称
 	MonitorIP       string // 监测器 ip地域信息
 	MonitorAddr     string //
+	Metrics         string // 请求耗时分解 JSON（DNS/TCP/TLS/TTFB/总耗时/证书等）
 	ClientIP        string //
+}
+
+// RequestMetrics 与探针上报的 metrics JSON 对应
+type RequestMetrics struct {
+	DNSMs      int64  `json:"dnsMs"`
+	ConnectMs  int64  `json:"connectMs"`
+	TLSMs      int64  `json:"tlsMs"`
+	TTFBMs     int64  `json:"ttfbMs"`
+	TotalMs    int64  `json:"totalMs"`
+	Size       int64  `json:"size"`
+	Redirects  int    `json:"redirects"`
+	CertDays   int    `json:"certDays"`
+	TLSVersion string `json:"tlsVersion"`
+	Proto      string `json:"proto"`
+	ErrorKind  string `json:"errorKind,omitempty"`
 }

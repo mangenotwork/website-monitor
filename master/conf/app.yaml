@@ -30,5 +30,5 @@ connCode: qwert
 connSecret: abc123!@
 
 # master 内置监测器：没有部署外部探针时也能监测。
-# 已部署外部探针时设为 false，避免同一站点被重复采样/重复报警。
+# 外部探针正在上报的站点会交给它；外部探针没拉到配置/长时间不上报时内置探针继续兜底。
 builtinMonitor: true

@@ -32,7 +32,7 @@ services:
       WM_CONN_SECRET: ${WM_CONN_SECRET:-abc123!@}
       # 监测日志目录，保持默认即可随数据卷一起持久化
       WM_LOG_PATH: ${WM_LOG_PATH:-/app/data/log/}
-      # 没有外部探针时由 master 自己监测；外部探针上线后内置探针自动暂停
+      # 没有外部探针时由 master 自己监测；外部探针未上报时也会兜底
       WM_BUILTIN_MONITOR: ${WM_BUILTIN_MONITOR:-true}
     ports:
       # 只改宿主机端口时用 WM_HOST_*_PORT，容器内端口保持 18888/18889 不动

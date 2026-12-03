@@ -39,12 +39,29 @@
             </div>
         </div>
 
+        <div class="bulkbar show">
+            <span v-if="selectedCount > 0">已选择 <b>{{ selectedCount }}</b> 条报警</span>
+            <span v-else class="muted">勾选报警后可批量操作</span>
+            <div class="spacer"></div>
+            <button type="button" class="btn xs secondary" @click="batchRead"
+                    :disabled="batchBusy || selectedCount === 0">
+                {{ batchBusy ? '处理中…' : '已读' }}
+            </button>
+            <button type="button" class="btn xs danger" @click="batchDelete"
+                    :disabled="batchBusy || selectedCount === 0">删除</button>
+            <button type="button" class="btn xs ghost" @click="clearSel"
+                    :disabled="batchBusy" v-if="selectedCount > 0">取消</button>
+        </div>
+
         <div class="panel">
             <div class="table-wrap scroll-y" ref="scrollWrap" @scroll="onScroll">
                 <table class="tbl">
                     <thead>
                     <tr>
-                        <th style="width:30px"></th>
+                        <th style="width:34px">
+                            <input class="cb" type="checkbox" :checked="allSelected" @change="toggleAll" aria-label="全选报警">
+                        </th>
+                        <th style="width:24px"></th>
                         <th style="width:120px">时间</th>
                         <th style="width:220px">站点</th>
                         <th style="width:84px">类型</th>
@@ -55,7 +72,12 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr v-for="item in filtered" :key="item.alertId" @click="open(item)">
+                    <tr v-for="item in filtered" :key="item.alertId" @click="open(item)"
+                        :class="{'selected': isSelected(item.alertId)}">
+                        <td @click.stop>
+                            <input class="cb" type="checkbox" :checked="isSelected(item.alertId)"
+                                   @change="toggle(item.alertId)" aria-label="选择报警">
+                        </td>
                         <td>
                             <i class="dot" v-if="item.read === 0" :class="typeClass(item)"></i>
                             <i class="dot" v-else></i>
@@ -80,7 +102,7 @@
                         </td>
                     </tr>
                     <tr v-if="filtered.length === 0 && !alerts.loading">
-                        <td colspan="8" style="cursor:default">
+                        <td colspan="9" style="cursor:default">
                             <div class="empty">
                                 <div class="ico"><svg class="icon"><use href="#i-bell"/></svg></div>
                                 <h4>{{ counts.all === 0 ? '暂无报警' : '没有符合条件的报警' }}</h4>
@@ -89,13 +111,13 @@
                         </td>
                     </tr>
                     <tr v-if="alerts.loading" class="load-row">
-                        <td colspan="8">正在加载 {{ alerts.size }} 条…</td>
+                        <td colspan="9">正在加载 {{ alerts.size }} 条…</td>
                     </tr>
                     <tr v-else-if="alerts.hasMore && filtered.length > 0" class="load-row" @click.stop="loadMore">
-                        <td colspan="8">下拉加载更多（每次 {{ alerts.size }} 条）</td>
+                        <td colspan="9">下拉加载更多（每次 {{ alerts.size }} 条）</td>
                     </tr>
                     <tr v-else-if="!alerts.hasMore && filtered.length > 0" class="load-end">
-                        <td colspan="8">已加载全部 {{ alerts.total }} 条</td>
+                        <td colspan="9">已加载全部 {{ alerts.total }} 条</td>
                     </tr>
                     </tbody>
                 </table>

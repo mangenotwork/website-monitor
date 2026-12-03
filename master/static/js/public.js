@@ -10,6 +10,7 @@ class Utils {
     AjaxGet(url, func, errFunc) {
         $.ajax({
             type: "get", url: url, data: "", dataType: 'json', async: true,
+            timeout: 40000,
             success: function (data) { func(data); },
             error: function (xhr, textStatus) {
                 console.log(xhr, textStatus);
@@ -23,6 +24,7 @@ class Utils {
             type: "post", url: url,
             data: param === "" ? "" : JSON.stringify(param),
             dataType: 'json', async: true,
+            timeout: 40000,
             success: function (data) { func(data); },
             error: function (xhr, textStatus) {
                 console.log(xhr, textStatus);
@@ -353,7 +355,7 @@ function newSiteDetail() {
         logs: [], logDays: [], logDay: '', logLoading: false,
         chart: null, chartData: [], contrastData: [], chartLoading: false, chartSeq: 0,
         chartPreset: 'hour', chartStart: '', chartEnd: '', chartStartAt: '', chartEndAt: '',
-        chartGranularity: 'raw', chartMeta: null,
+        chartGranularity: 'raw', chartMeta: null, chartMetrics: null,
         chartHover: null,
         stat: { count: 0, avg: 0, p95: 0, max: 0 },
 
@@ -380,6 +382,7 @@ function newSiteDetail() {
             this.chartEndAt = this.dateTimeStr(now);
             this.chartGranularity = 'raw';
             this.chartMeta = null;
+            this.chartMetrics = null;
             this.chartHover = null;
             this.hideChartHover();
             this.refreshingInfo = false;
@@ -450,7 +453,9 @@ function newSiteDetail() {
             if (tab === 'logs') this.loadLogs();
             if (tab === 'overview' && this.chart) {
                 const self = this;
-                setTimeout(function () { self.chart.resize(); }, 30);
+                setTimeout(function () {
+                    try { self.chart.resize(); } catch (e) { console.warn('ECharts resize 失败', e); }
+                }, 30);
             }
         },
 
@@ -594,6 +599,7 @@ function newSiteDetail() {
                 if (res.code !== 0) {
                     self.chartData = [];
                     self.contrastData = [];
+                    self.chartMetrics = null;
                     self.stat = { count: 0, avg: 0, p95: 0, max: 0 };
                     UI.toast(res.msg || '图表加载失败');
                     return;
@@ -603,10 +609,12 @@ function newSiteDetail() {
                 if (Array.isArray(d)) { // 兼容旧接口
                     self.chartData = d;
                     self.contrastData = [];
+                    self.chartMetrics = null;
                     self.calcStat();
                 } else {
                     self.chartData = (d && d.list) ? d.list : [];
                     self.contrastData = (d && d.contrastList) ? d.contrastList : [];
+                    self.chartMetrics = (d && d.metrics) ? d.metrics : null;
                     self.stat = (d && d.stat) ? d.stat : { count: 0, avg: 0, p95: 0, max: 0 };
                     self.chartMeta = {
                         start: (d && d.start) || self.chartStart,
@@ -622,6 +630,7 @@ function newSiteDetail() {
                 self.chartLoading = false;
                 self.chartData = [];
                 self.contrastData = [];
+                self.chartMetrics = null;
                 self.stat = { count: 0, avg: 0, p95: 0, max: 0 };
                 UI.toast('图表加载失败，请检查网络后重试');
             });
@@ -749,6 +758,13 @@ function newSiteDetail() {
             return map[g] || '';
         },
 
+        sizeText: function (bytes) {
+            const n = Number(bytes) || 0;
+            if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+            if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+            return n + ' B';
+        },
+
         chartTimeText: function (ts) {
             const d = new Date(Number(ts));
             const pad = function (x) { return String(x).padStart(2, '0'); };
@@ -870,8 +886,15 @@ function newSiteDetail() {
             if (this.chart && this.chart.getDom() !== el) {
                 this.chart.dispose();
                 this.chart = null;
+                this._wmHoverBound = false;
             }
-            if (!this.chart) this.chart = echarts.init(el, '', { renderer: 'canvas' });
+            if (!this.chart) {
+                const instance = echarts.init(el, '', { renderer: 'canvas' });
+                // 不要把这个实例交给 Vue 的响应式系统：ECharts 内部对象被 Proxy 包装后，
+                // resize / setOption 时会报 getAxis、type 等 TypeError。
+                this.chart = (typeof Vue !== 'undefined' && Vue.markRaw) ? Vue.markRaw(instance) : instance;
+                this._wmHoverBound = false;
+            }
             const threshold = this.info && this.info.alarmRule ? Number(this.info.alarmRule.websiteSlowResponseTime) : 0;
             const siteSeries = {
                 name: '响应时间',
@@ -953,27 +976,40 @@ function newSiteDetail() {
                 });
             }
 
-            this.chart.setOption({
-                animation: false,
-                grid: { left: 6, right: 14, top: 18, bottom: 22, containLabel: true },
-                xAxis: {
-                    type: 'time', boundaryGap: false,
-                    axisLine: { show: false }, axisTick: { show: false },
-                    axisLabel: { color: '#93939E', fontSize: 10, hideOverlap: true },
-                    splitLine: { show: false }
-                },
-                yAxis: {
-                    type: 'value',
-                    axisLine: { show: false }, axisTick: { show: false },
-                    axisLabel: { color: '#93939E', fontSize: 10 },
-                    splitLine: { lineStyle: { color: '#F0F0F2', type: 'dashed' } }
-                },
-                series: seriesList
-            }, true);
+            try {
+                this.chart.setOption({
+                    animation: false,
+                    grid: { left: 6, right: 14, top: 18, bottom: 22, containLabel: true },
+                    xAxis: {
+                        type: 'time', boundaryGap: false,
+                        axisLine: { show: false }, axisTick: { show: false },
+                        axisLabel: { color: '#93939E', fontSize: 10, hideOverlap: true },
+                        splitLine: { show: false }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        axisLine: { show: false }, axisTick: { show: false },
+                        axisLabel: { color: '#93939E', fontSize: 10 },
+                        splitLine: { lineStyle: { color: '#F0F0F2', type: 'dashed' } }
+                    },
+                    series: seriesList
+                }, true);
+            } catch (err) {
+                // 图表异常不能影响其他页面交互（例如创建监测弹窗），
+                // 丢弃坏实例，下次数据加载时重建。
+                console.warn('ECharts 渲染失败，已重置图表实例', err);
+                try { this.chart.dispose(); } catch (e) { }
+                this.chart = null;
+                this._wmHoverBound = false;
+                return;
+            }
             if (!this._resizeBound) {
                 this._resizeBound = true;
                 const self = this;
-                window.addEventListener('resize', function () { if (self.chart) self.chart.resize(); });
+                window.addEventListener('resize', function () {
+                    if (!self.chart) return;
+                    try { self.chart.resize(); } catch (e) { console.warn('ECharts resize 失败', e); }
+                });
             }
         },
 
@@ -1016,6 +1052,8 @@ function newAlertDetail() {
 
         severity: function () {
             if (!this.data) return 'neutral';
+            if (this.data.alertType === 'recovery') return 'ok';
+            if (this.data.alertType === 'probe') return 'warn';
             if (this.data.alertType === 'timeout' || this.data.alertType === 'code' || this.data.alertType === 'err') return 'danger';
             return 'warn';
         },
@@ -1024,9 +1062,31 @@ function newAlertDetail() {
             if (!this.data) return '';
             const m = {
                 timeout: '超时', code: '状态码', err: '请求失败',
-                ssl: '证书', slow: '慢响应'
+                ssl: '证书', slow: '慢响应', probe: '探针', recovery: '恢复'
             };
             return m[this.data.alertType] || (this.data.alertType || '异常');
+        },
+
+        // 报警信息文本颜色：慢响应/证书用警示色，超时/状态码/请求失败用危险色
+        msgClass: function () {
+            if (!this.data) return '';
+
+            if (this.data.alertType === 'recovery') return 'ok-text';
+            if (this.data.alertType === 'probe') return 'warn-text';
+
+            const msg = this.data.msg || '';
+            if (msg.indexOf('证书') !== -1) return 'warn-text';
+            if (msg.indexOf('响应') !== -1 && msg.indexOf('超过') !== -1) return 'warn-text';
+            if (this.data.alertType === 'ssl' || this.data.alertType === 'slow') return 'warn-text';
+
+            if (this.data.alertType === 'timeout' || this.data.alertType === 'code' || this.data.alertType === 'err') {
+                return 'danger-text';
+            }
+            // 兼容 alertType 为空的老数据
+            if (msg.indexOf('状态码') !== -1 || msg.indexOf('请求失败') !== -1 || msg.indexOf('请求超时') !== -1) {
+                return 'danger-text';
+            }
+            return '';
         },
 
         read: function () {
@@ -1140,6 +1200,7 @@ let AddWebSite = Vue.reactive({
         contrastTime: 1000,
         ping: "223.5.5.5",
         pingTime: 1000,
+        monitorProbes: "",
     },
     next2Param: {
         uriDepth: 2,
@@ -1152,6 +1213,23 @@ let AddWebSite = Vue.reactive({
         websiteSlowResponseTime: 3000,
         websiteSlowResponseCount: 3,
         SSLCertificateExpire: 14,
+    },
+
+    // 统一打开创建弹窗：先关掉可能还开着的详情抽屉/遮罩，
+    // 并把上次请求异常残留的 busy 清掉，避免「点创建没反应」。
+    openModal: function () {
+        const self = AddWebSite;
+        self.busy = false;
+        UI.closeDrawers();
+
+        const el = document.getElementById('addHostModal');
+        if (!el) return;
+        if (window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(el).show();
+        } else {
+            el.classList.add('show');
+            el.style.display = 'block';
+        }
     },
 
     addSubmit: function () {
@@ -1176,8 +1254,6 @@ let AddWebSite = Vue.reactive({
         p1.hostUrl = raw;
 
         if (!p1.monitorRate || Number(p1.monitorRate) < 5) { UI.toast('监测频率不能小于 5 秒'); return; }
-        if (!p1.contrastUrl) { UI.toast('对照组地址不能为空'); return; }
-        if (!p1.ping) { UI.toast('Ping 地址不能为空'); return; }
         if (Number(p3.websiteSlowResponseTime) < 100) { UI.toast('慢响应阈值不能小于 100ms'); return; }
         if (Number(p3.websiteSlowResponseCount) < 1) { UI.toast('连续次数不能小于 1'); return; }
         if (Number(p3.SSLCertificateExpire) < 1) { UI.toast('证书阈值不能小于 1 天'); return; }
@@ -1190,6 +1266,7 @@ let AddWebSite = Vue.reactive({
             contrastTime: Number(p1.contrastTime),
             ping: p1.ping,
             pingTime: Number(p1.pingTime),
+            monitorProbes: (p1.monitorProbes || '').trim(),
             uriDepth: Number(p2.uriDepth),
             scanRate: Number(p2.scanRate),
             scanBadLink: p2.scanBadLink,
@@ -1201,6 +1278,9 @@ let AddWebSite = Vue.reactive({
         };
 
         self.busy = true;
+        // 创建前 master 会先校验站点可访问性，可能需要几秒到几十秒，
+        // 先给用户一个明确反馈，避免看起来「点了没反应」。
+        UI.toast('正在校验站点可访问性，请稍候…');
         new Utils().AjaxPost(self.api, self.param, function (data) {
             self.busy = false;
             UI.toast(data.msg || '');

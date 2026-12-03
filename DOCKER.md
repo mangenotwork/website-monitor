@@ -31,7 +31,8 @@ docker compose logs -f master
 ```
 
 启动后 `master` 会带一个**内置监测器**（`builtinMonitor: true`），没有任何探针也能立即开始监测；
-部署了外部探针后，内置探针会自动暂停，避免同一站点被重复采样。
+部署了外部探针后，外部探针正在上报的站点会交给它，避免同一站点被重复采样；外部探针只是
+UDP 在线却不上报（例如没拉到配置）时，内置探针会兜底，站点不会一直显示「等待探针」。
 
 停止：`docker compose down`（数据卷保留）；连数据一起删：`docker compose down -v`。
 

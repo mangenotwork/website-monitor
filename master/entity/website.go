@@ -30,8 +30,9 @@ type Website struct {
 	// ping响应超过这个时间判定为当前网络不稳定不执行本次监测请求
 	PingTime int64 `json:"pingTime"`
 
-	Notes   string `json:"notes"`
-	Created int64  `json:"created"`
+	Notes         string `json:"notes"`
+	MonitorProbes string `json:"monitorProbes"` // 指定探针，逗号分隔；留空表示全部
+	Created       int64  `json:"created"`
 }
 
 // WebsiteAlarmRule 报警规则
@@ -126,7 +127,7 @@ type SSLCertificateInfo struct {
 }
 
 func (s SSLCertificateInfo) Echo() {
-	
+
 	txt := `
 Url: %s 
 有效时间: %s 

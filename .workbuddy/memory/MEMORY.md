@@ -34,6 +34,7 @@
 - **udp_comm v0.0.1 的 `GetAtIP` 不能并发**：`ID64()` 每次新建 IdWorker，同毫秒 ID 冲突，实测 4 并发 3 超时/响应错配；所有 UDP Get 必须串行。
 - 前端依赖全部本地化：`static/js/vue.global.prod.js`（170KB）在 `__js__.html` 引入；ECharts 1MB 由 `public.js` 的 `loadECharts()` 在打开站点抽屉时按需加载，不进首屏；clipboard/tippy/popper 已不再引用。
 - 报警分页（2026-11-27）：`/api/alert/list` 支持 `page/size/seg/host/kw`，返回 `list/count/hasMore/unread/counts/hosts`；首页 `size=5`，报警页 `size=100` 下拉加载；`size` 不传返回全部（兼容）。`entity.AlertData.AlertType` 为后加字段，老数据由 `dao.alertTypeOf()` 按 Msg 推断。
+- 报警页批量操作（v0.0.4）：表格复选框 + 常驻批量条（已读/删除/取消）；`POST /api/alert/batch/read|del` 参数 `{ids}`，DAO 用单事务 `ReadBatch`/`DelBatch`，删除同时维护 `AlertWebsiteTable` 索引。
 - `/api/alert/all/read` 单事务批量已读；`ReadAll` 不要改回逐条 `DB.Set`（会触发 N 次 fsync）。
 - 日志读取：`ReadLog` 按 32KB 块从文件尾倒读 300 行，不要改回逐字节 Seek；`LogList/LogListDay/DeleteLog` 用 `filepath.Glob(host_*.log)`，不要 Walk 整个 log 目录。
 - 探针详情 `GetClientListDetail` 有 5 分钟缓存（失败 30s）+ 2s 总预算，单次 Get 800ms；`GetClientList` 仍是纯内存轻量列表。
@@ -65,3 +66,25 @@
 - 站点/报警语义：“监测中”已统一改为“正常”（state=1）；报警“超时”分段实际包含慢响应，标签为“超时/慢响应”。
 - 请求器历史通过 `/api/requester/history/open/:reqId` 重新加入标签；`closeTab` 关闭当前标签会自动切相邻标签。
 
+
+## 监控准确性/指标/多探针（2026-12-02）
+- 探针日志新格式：`...|MonitorAddr|{metrics JSON}|ClientIP|`；master `ToMonitorLogObj` 需按第 19 字段是否 `{` 兼容旧/新格式。metrics 含 dns/connect/tls/ttfb/total/size/redirects/certDays/tlsVersion。
+- 站点当前状态在 `WebsiteStatusTable`（key `hostID|probe`），`WebsiteList` 用 `dao.SiteState` 聚合，不再用历史 alertCount 决定 state；无新鲜样本=0。
+- Health 报警连续失败阈值 `WebsiteSlowResponseCount`，`OpenHealthAlert` 站点级去重；Random/Point/Probe 走 `ShouldEmitSecondaryAlert` 10 分钟冷却；恢复产生 recovery 报警。
+- `entity.Website.MonitorProbes` 逗号分隔指定探针；monitor `Assigned` 过滤，内置探针 `DisableAssignmentFilter=true` 加载全部并按站点兜底（指定外部在线则让出）。
+- 请求超时 10s，超时/连接错误/5xx 重试一次；`businessWorkers=64` 限制并发；Ping/对照组失败不阻断 Health。
+- 不要对仓库跑 `gofmt -w .`，会改到无关文件；只格式化本次修改文件。
+
+## 等待探针卡死修复（2026-12-03）
+- 复现：探针与 master 同时启动（或宿主机重启）时，master HTTP 尚未就绪，monitor 的 `GetWebsiteAll` 单次失败后**永不重试**；探针进程仍在 UDP 在线表里，内置探针看到「外部在线」就永久让出，所有站点停在「等待探针」且没有任何站点请求；停掉 monitor 后内置探针接管才恢复。
+- monitor：`StartWebsiteAllLoader` 后台加载站点配置，失败按 1s→2s→…→30s 封顶退避重试直到成功；`AnalysisBody` 校验 `code!=0` 与 `data==null`，失败返回 error，避免把错误响应当成空配置把本地站点清空。通知重拉也走同一入口。
+- builtin：让出条件从「外部探针在线」改为「该站点最近一次 Health 上报仍新鲜」（`2*monitorRate+30`，最少 60s）。外部探针在线但从未上报/上报过期时内置探针兜底；显式指定 builtin 时始终执行；显式指定外部探针时只看被指定的探针。
+- dao 新增内存表 `lastHealthReport`（key `hostID|probe`，重启清空），`UpdateHealthStatus` 记录、`LastHealthReport` 读取；不落库，避免热路径读 Bolt。
+- 测试：`monitor/business/loader_test.go`、`master/builtin/builtin_test.go`、`master/dao/monitor_status_test.go`。E2E：monitor 先启动 6s → master 后启动 → 探针重试成功并上报 `node2`；内置开启 + 外部探针 `masterHTTP` 指向死端口（在线但不报）→ 内置探针持续上报。
+
+## 前端 ECharts/Vue 响应式与创建弹窗（2026-12-03）
+- **ECharts 实例禁止存进 Vue 响应式 data**：`this.chart = echarts.init(...)` 会被 Vue 3 包成 Proxy，之后 `resize()`/第二次 `setOption()` 必报 `Cannot read properties of undefined (reading 'getAxis'/'type')`。必须 `this.chart = Vue.markRaw(echarts.init(...))`；`setOption` 与 resize 加 try/catch，失败时 dispose 并清 `chart`/`_wmHoverBound`，不能影响页面其他交互。
+- 复现环境：jsdom@24 + `@napi-rs/canvas`（把 `HTMLCanvasElement.prototype.getContext` 指到 napi canvas）可以真实跑 ECharts；打开站点抽屉后 dispatch `resize` 即可复现，markRaw 后消失。jsdom 必须用 `http` 取带 `sign` cookie 的 HTML 再 `new JSDOM(html,{url,...})`，`JSDOM.fromURL` 的 cookie 行为不稳定。
+- 创建弹窗统一走 `AddWebSite.openModal()`：先 `UI.closeDrawers()`（抽屉/遮罩开着时点击容易落空）、重置 `busy`、再 `bootstrap.Modal.show()`；所有 `data-bs-toggle="modal"` 按钮已改 `@click="webSite.openModal()"`。
+- `addSubmit` 在请求前 toast「正在校验站点可访问性，请稍候…」；`Utils.AjaxGet/AjaxPost` 统一 `timeout: 40000`，避免请求悬挂时按钮看起来没反应。
+- 前端缓存：模板在 master 启动时 `LoadHTMLGlob`，改模板必须重启 master；静态 JS 的 `?v={[ .TimeStamp ]}` 是进程启动时间，重启后自然破缓存，仍建议强刷。

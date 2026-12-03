@@ -50,11 +50,26 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 
 	// 写日志
 	mLogDao.Write(mLog.HostId, mLogStr)
-	if mLog.LogType == constname.LogTypeAlert {
-		// 监测到报警
-		dao.AddAlert(mLog)
+
+	if mLog.UriType == constname.URIHealth {
+		// Health 决定站点当前状态；连续失败达到阈值才写报警
+		_, shouldAlert, recovered := dao.UpdateHealthStatus(mLog)
+		if shouldAlert && dao.OpenHealthAlert(mLog.HostId) {
+			dao.AddAlert(mLog)
+		}
+		if recovered && dao.CloseHealthAlertIfAllUp(mLog.HostId) {
+			dao.AddRecoveryAlert(mLog)
+		}
+		dao.CheckCertificateAlert(mLog)
+		return
 	}
 
+	if mLog.LogType == constname.LogTypeAlert {
+		// Random / Point / Probe 只做冷却去重，不影响站点当前状态
+		if dao.ShouldEmitSecondaryAlert(mLog) {
+			dao.AddAlert(mLog)
+		}
+	}
 }
 
 func StressRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {

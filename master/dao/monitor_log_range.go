@@ -2,6 +2,7 @@ package dao
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -18,11 +19,30 @@ import (
 // MaxLogRangeDays 单次图表查询的最大天数，避免一次扫太多日志文件
 const MaxLogRangeDays = 366
 
+type MetricsSummary struct {
+	Total        int64            `json:"total"`
+	Up           int64            `json:"up"`
+	Alert        int64            `json:"alert"`
+	Samples      int64            `json:"samples"`
+	Availability float64          `json:"availability"`
+	AvgDNS       int64            `json:"avgDns"`
+	AvgConnect   int64            `json:"avgConnect"`
+	AvgTLS       int64            `json:"avgTls"`
+	AvgTTFB      int64            `json:"avgTtfb"`
+	AvgTotal     int64            `json:"avgTotal"`
+	AvgSize      int64            `json:"avgSize"`
+	AvgRedirects int64            `json:"avgRedirects"`
+	CertDays     int              `json:"certDays"`
+	TLSVersion   string           `json:"tlsVersion"`
+	Probes       map[string]int64 `json:"probes"`
+}
+
 // MonitorLogRange 区间日志聚合结果
 type MonitorLogRange struct {
 	List         [][]int64 // 站点响应 [[时间戳ms, 响应ms], ...]
 	ContrastList [][]int64 // 对照组响应 [[时间戳ms, 响应ms], ...]
-	Count        int64     // 原始采样数
+	Metrics      *MetricsSummary
+	Count        int64 // 原始采样数
 	Sum          int64
 	Max          int64
 	P95          int64
@@ -205,6 +225,9 @@ func (m *monitorLogDao) AggregateRange(hostId, startStr, endStr, uri, granularit
 
 	var count, sum, max int64
 
+	summary := &MetricsSummary{Probes: make(map[string]int64)}
+	var metricSamples, dnsSum, connectSum, tlsSum, ttfbSum, totalSum, sizeSum, redirectSum int64
+
 	for d := startDate; !d.After(endDate); d = d.AddDate(0, 0, 1) {
 		filePath := filepath.Join(logPath, hostId+"_"+d.Format("20060102")+".log")
 		f, openErr := os.Open(filePath)
@@ -240,6 +263,51 @@ func (m *monitorLogDao) AggregateRange(hostId, startStr, endStr, uri, granularit
 			}
 			if t.Before(rangeStart) || !t.Before(rangeEnd) {
 				continue
+			}
+
+			// 指标先于 ms<=0 跳过：失败样本也要计入可用率
+			summary.Total++
+			probe := parts[15]
+			if probe == "" && len(parts) > 16 {
+				probe = parts[16]
+			}
+			if probe != "" {
+				summary.Probes[probe]++
+			}
+			code := utils.AnyToInt64(parts[6])
+			if code > 0 && code < 500 {
+				summary.Up++
+			}
+			if parts[0] == "Alert" {
+				summary.Alert++
+			}
+
+			if len(parts) > 18 && strings.HasPrefix(strings.TrimSpace(parts[18]), "{") {
+				var m struct {
+					DNSMs      int64  `json:"dnsMs"`
+					ConnectMs  int64  `json:"connectMs"`
+					TLSMs      int64  `json:"tlsMs"`
+					TTFBMs     int64  `json:"ttfbMs"`
+					TotalMs    int64  `json:"totalMs"`
+					Size       int64  `json:"size"`
+					Redirects  int    `json:"redirects"`
+					CertDays   int    `json:"certDays"`
+					TLSVersion string `json:"tlsVersion"`
+				}
+				if json.Unmarshal([]byte(parts[18]), &m) == nil {
+					metricSamples++
+					dnsSum += m.DNSMs
+					connectSum += m.ConnectMs
+					tlsSum += m.TLSMs
+					ttfbSum += m.TTFBMs
+					totalSum += m.TotalMs
+					sizeSum += m.Size
+					redirectSum += int64(m.Redirects)
+					if m.TLSVersion != "" {
+						summary.CertDays = m.CertDays
+						summary.TLSVersion = m.TLSVersion
+					}
+				}
 			}
 
 			// 对照组独立聚合：站点超时/失败时，对照组数据仍然有效
@@ -297,6 +365,21 @@ func (m *monitorLogDao) AggregateRange(hostId, startStr, endStr, uri, granularit
 	out.Sum = sum
 	out.Max = max
 	out.P95 = p95FromHist(hist, count)
+
+	summary.Samples = metricSamples
+	if summary.Total > 0 {
+		summary.Availability = math.Round(float64(summary.Up)/float64(summary.Total)*10000) / 100
+	}
+	if metricSamples > 0 {
+		summary.AvgDNS = dnsSum / metricSamples
+		summary.AvgConnect = connectSum / metricSamples
+		summary.AvgTLS = tlsSum / metricSamples
+		summary.AvgTTFB = ttfbSum / metricSamples
+		summary.AvgTotal = totalSum / metricSamples
+		summary.AvgSize = sizeSum / metricSamples
+		summary.AvgRedirects = redirectSum / metricSamples
+	}
+	out.Metrics = summary
 
 	// 对照组先于站点列表构建：站点全部失败时，对照组可能仍有数据
 	if granularity == "raw" {

@@ -24,6 +24,8 @@ const app = createApp({
                 loading: false,
             },
             marking: false,
+            selected: [],
+            batchBusy: false,
             seg: segs.indexOf(segParam) !== -1 ? segParam : "all",
             kw: "",
             hostFilter: params.get("host") || "",
@@ -39,6 +41,12 @@ const app = createApp({
         counts() { return this.alerts.counts; },
         // 服务端已经完成筛选与排序，这里只做别名，模板无需改动
         filtered() { return this.alerts.list; },
+        selectedCount() { return this.selected.length; },
+        allSelected() {
+            if (this.filtered.length === 0) return false;
+            const self = this;
+            return this.filtered.every(function (i) { return self.selected.indexOf(i.alertId) !== -1; });
+        },
     },
 
     watch: {
@@ -64,6 +72,7 @@ const app = createApp({
                 t.alerts.page = 1;
                 t.alerts.hasMore = true;
                 t.alerts.loading = false;
+                t.selected = [];          // 重新加载/切换筛选后清空选择
 
                 const wrap = t.$refs.scrollWrap;
                 if (wrap) wrap.scrollTop = 0;
@@ -136,6 +145,67 @@ const app = createApp({
             });
         },
 
+        isSelected: function (id) {
+            return this.selected.indexOf(id) !== -1;
+        },
+
+        toggle: function (id) {
+            const i = this.selected.indexOf(id);
+            if (i === -1) this.selected.push(id);
+            else this.selected.splice(i, 1);
+        },
+
+        toggleAll: function (e) {
+            if (e.target.checked) {
+                this.selected = this.filtered.map(function (i) { return i.alertId; });
+            } else {
+                this.selected = [];
+            }
+        },
+
+        clearSel: function () {
+            this.selected = [];
+        },
+
+        batchRead: function () {
+            if (this.batchBusy || this.selected.length === 0) return;
+
+            const self = this;
+            this.batchBusy = true;
+            common.AjaxPost("/api/alert/batch/read", { ids: this.selected }, function (data) {
+                self.batchBusy = false;
+                UI.toast(data.msg || "");
+                if (data.code === 0) {
+                    self.selected = [];
+                    self.getList(true);
+                }
+            }, function () {
+                self.batchBusy = false;
+                UI.toast("操作失败，请检查网络后重试");
+            });
+        },
+
+        batchDelete: function () {
+            if (this.batchBusy || this.selected.length === 0) return;
+
+            const self = this;
+            const count = this.selected.length;
+            UI.confirm("删除报警", "将删除选中的 " + count + " 条报警，删除后不可恢复。", function () {
+                self.batchBusy = true;
+                common.AjaxPost("/api/alert/batch/del", { ids: self.selected }, function (data) {
+                    self.batchBusy = false;
+                    UI.toast(data.msg || "");
+                    if (data.code === 0) {
+                        self.selected = [];
+                        self.getList(true);
+                    }
+                }, function () {
+                    self.batchBusy = false;
+                    UI.toast("操作失败，请检查网络后重试");
+                });
+            }, true);
+        },
+
         setSeg: function (seg) {
             if (this.seg === seg) return;
             this.seg = seg;
@@ -159,12 +229,15 @@ const app = createApp({
 
         typeClass: function (item) {
             const t = this.typeText(item);
-            if (t === "证书" || t === "慢响应") return "warn";
+            if (t === "恢复") return "ok";
+            if (t === "证书" || t === "慢响应" || t === "探针") return "warn";
             return "danger";
         },
 
         typeText: function (item) {
             const msg = item.msg || "";
+            if (item.alertType === "recovery") return "恢复";
+            if (item.alertType === "probe") return "探针";
             if (msg.indexOf("证书") !== -1) return "证书";
             if (msg.indexOf("响应") !== -1 && msg.indexOf("超过") !== -1) return "慢响应";
             const map = { timeout: "超时", code: "状态码", err: "请求失败" };

@@ -22,6 +22,7 @@ import (
 type WebsiteAddParam struct {
 	Host                     string `json:"host"`
 	Notes                    string `json:"notes"`
+	MonitorProbes            string `json:"monitorProbes"`
 	MonitorRate              int64  `json:"monitorRate"`
 	ContrastUrl              string `json:"contrastUrl"`
 	ContrastTime             int64  `json:"contrastTime"`
@@ -51,16 +52,10 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 		param.MonitorRate = constname.DefaultMonitorRate
 	}
 
-	if len(param.ContrastUrl) < 1 {
-		param.ContrastUrl = constname.DefaultContrastUrl
-	}
+	// 对照组、Ping 允许留空：探针会跳过对应诊断，不阻断站点监测
 
 	if param.ContrastTime < 1 {
 		param.ContrastTime = constname.DefaultContrastTime
-	}
-
-	if len(param.Ping) < 1 {
-		param.Ping = constname.DefaultPing
 	}
 
 	if param.PingTime < 1 {
@@ -98,14 +93,15 @@ func WebsiteAdd(c *ginHelper.GinCtx) {
 	}
 
 	website := &entity.Website{
-		Host:         param.Host,
-		MonitorRate:  param.MonitorRate,
-		ContrastUrl:  param.ContrastUrl,
-		ContrastTime: param.ContrastTime,
-		Ping:         param.Ping,
-		PingTime:     param.PingTime,
-		Notes:        param.Notes,
-		Created:      time.Now().Unix(),
+		Host:          param.Host,
+		MonitorRate:   param.MonitorRate,
+		ContrastUrl:   param.ContrastUrl,
+		ContrastTime:  param.ContrastTime,
+		Ping:          param.Ping,
+		PingTime:      param.PingTime,
+		Notes:         param.Notes,
+		MonitorProbes: param.MonitorProbes,
+		Created:       time.Now().Unix(),
 	}
 
 	alarmRule := &entity.WebsiteAlarmRule{
@@ -151,26 +147,28 @@ func WebsiteList(c *ginHelper.GinCtx) {
 		return
 	}
 
-	// 监测器状态：只读在线表，不再为布尔值同步拉取每个探针的 IP/OS
-	isMonitor := dao.HasOnlineMonitor()
-
 	// 报警数量：一次读取全部站点的索引，避免每个站点都开一次 DB 读
 	alertCounts, countErr := dao.NewAlert().GetAllWebsiteAlertCounts()
 	if countErr != nil {
 		log.Error("获取站点报警数量失败: ", countErr)
 	}
 
+	// 当前状态来自最近一次 Health 采样，多探针任意正常即判定正常；
+	// 不再用历史报警数决定状态，避免“恢复后仍显示报警”。
+	statuses, statusErr := dao.GetMonitorStatuses()
+	if statusErr != nil {
+		log.Error("获取站点运行状态失败: ", statusErr)
+	}
+	statusByHost := make(map[string][]*dao.MonitorStatus, len(websiteList))
+	for _, st := range statuses {
+		statusByHost[st.HostID] = append(statusByHost[st.HostID], st)
+	}
+
+	now := time.Now().Unix()
 	for _, v := range websiteList {
 		alertLen := alertCounts[v.HostID]
 
-		state := 0
-		if isMonitor {
-			state = 1
-		}
-
-		if alertLen > 0 {
-			state = 2
-		}
+		state := dao.SiteState(statusByHost[v.HostID], v.MonitorRate, now)
 
 		data = append(data, &WebsiteListOutItem{
 			Website:    v,
@@ -264,6 +262,7 @@ func WebsiteDelete(c *ginHelper.GinCtx) {
 		return
 	}
 
+	_ = dao.DeleteMonitorStatus(hostId)
 	// 通知在线探针（含 master 内置探针）移除该站点，避免继续监测已删除的站点
 	go dao.NoticeDelWebsite(hostId)
 
@@ -456,15 +455,16 @@ func WebsiteEdit(c *ginHelper.GinCtx) {
 	}
 
 	website := &entity.Website{
-		Host:         param.Host,
-		HostID:       hostId,
-		MonitorRate:  param.MonitorRate,
-		ContrastUrl:  param.ContrastUrl,
-		ContrastTime: param.ContrastTime,
-		Ping:         param.Ping,
-		PingTime:     param.PingTime,
-		Notes:        param.Notes,
-		Created:      created,
+		Host:          param.Host,
+		HostID:        hostId,
+		MonitorRate:   param.MonitorRate,
+		ContrastUrl:   param.ContrastUrl,
+		ContrastTime:  param.ContrastTime,
+		Ping:          param.Ping,
+		PingTime:      param.PingTime,
+		Notes:         param.Notes,
+		MonitorProbes: param.MonitorProbes,
+		Created:       created,
 	}
 
 	alarmRule := &entity.WebsiteAlarmRule{
@@ -502,13 +502,14 @@ func WebsiteEdit(c *ginHelper.GinCtx) {
 const maxChartPoints = 1500
 
 type WebsiteChartOut struct {
-	List         [][]int64        `json:"list"`
-	ContrastList [][]int64        `json:"contrastList"`
-	Stat         map[string]int64 `json:"stat"`
-	Start        string           `json:"start"`
-	End          string           `json:"end"`
-	Granularity  string           `json:"granularity"`
-	Days         int              `json:"days"`
+	List         [][]int64           `json:"list"`
+	ContrastList [][]int64           `json:"contrastList"`
+	Metrics      *dao.MetricsSummary `json:"metrics"`
+	Stat         map[string]int64    `json:"stat"`
+	Start        string              `json:"start"`
+	End          string              `json:"end"`
+	Granularity  string              `json:"granularity"`
+	Days         int                 `json:"days"`
 }
 
 func WebsiteChart(c *ginHelper.GinCtx) {
@@ -556,6 +557,7 @@ func WebsiteChart(c *ginHelper.GinCtx) {
 	c.APIOutPut(&WebsiteChartOut{
 		List:         downsampleChart(data.List, maxChartPoints),
 		ContrastList: downsampleChart(data.ContrastList, maxChartPoints),
+		Metrics:      data.Metrics,
 		Stat:         stat,
 		Start:        data.Start,
 		End:          data.End,
@@ -816,6 +818,78 @@ func AlertRead(c *ginHelper.GinCtx) {
 	}
 
 	c.APIOutPut("标记成功", "标记成功")
+	return
+}
+
+type AlertIdsParam struct {
+	Ids []string `json:"ids"`
+}
+
+func normalizeAlertIds(ids []string) []string {
+	const maxBatch = 500
+
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+		if len(out) >= maxBatch {
+			break
+		}
+	}
+	return out
+}
+
+func AlertBatchRead(c *ginHelper.GinCtx) {
+	param := &AlertIdsParam{}
+	if err := c.GetPostArgs(param); err != nil {
+		c.APIOutPutError(err, "参数错误")
+		return
+	}
+
+	ids := normalizeAlertIds(param.Ids)
+	if len(ids) == 0 {
+		c.APIOutPutError(nil, "请选择要标记的报警")
+		return
+	}
+
+	n, err := dao.NewAlert().ReadBatch(ids)
+	if err != nil {
+		c.APIOutPutError(nil, err.Error())
+		return
+	}
+
+	c.APIOutPut(map[string]int{"count": n}, fmt.Sprintf("已标记 %d 条报警为已读", n))
+	return
+}
+
+func AlertBatchDel(c *ginHelper.GinCtx) {
+	param := &AlertIdsParam{}
+	if err := c.GetPostArgs(param); err != nil {
+		c.APIOutPutError(err, "参数错误")
+		return
+	}
+
+	ids := normalizeAlertIds(param.Ids)
+	if len(ids) == 0 {
+		c.APIOutPutError(nil, "请选择要删除的报警")
+		return
+	}
+
+	n, err := dao.NewAlert().DelBatch(ids)
+	if err != nil {
+		c.APIOutPutError(nil, err.Error())
+		return
+	}
+
+	c.APIOutPut(map[string]int{"count": n}, fmt.Sprintf("已删除 %d 条报警", n))
 	return
 }
 

@@ -10,7 +10,7 @@ import (
 func NoticeUpdateWebsiteAll(c *udp.Client, data []byte) {
 	log.Info("更新监测网站")
 	log.Info("获取参数: ", string(data))
-	business.GetWebsiteAll()
+	business.StartWebsiteAllLoader("收到全量配置通知")
 }
 
 func NoticeUpdateWebsite(c *udp.Client, data []byte) {

@@ -103,6 +103,57 @@
                 <div class="chart-cross h" id="siteChartCrossH" style="display:none"></div>
             </div>
 
+            <template v-if="site.chartMetrics && site.chartMetrics.samples > 0">
+                <div class="section-title">
+                    网络与可用性
+                    <span class="hint">{{ site.chartRangeText() }} 平均 · 重定向 {{ site.chartMetrics.avgRedirects }} 次</span>
+                </div>
+                <div class="hint" style="margin:-4px 0 8px" v-if="site.chartMetrics.probes">
+                    探针样本：
+                    <span v-for="(n, p) in site.chartMetrics.probes" :key="p" style="margin-right:8px">{{ p }} {{ n }}</span>
+                </div>
+                <div class="mini-stats">
+                    <div class="mini-stat">
+                        <div class="l">可用率</div>
+                        <div class="v">{{ site.chartMetrics.availability }}<small>%</small></div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="l">DNS</div>
+                        <div class="v">{{ site.chartMetrics.avgDns }}<small>ms</small></div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="l">TCP 连接</div>
+                        <div class="v">{{ site.chartMetrics.avgConnect }}<small>ms</small></div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="l">TLS 握手</div>
+                        <div class="v">{{ site.chartMetrics.avgTls }}<small>ms</small></div>
+                    </div>
+                </div>
+                <div class="mini-stats" style="margin-top:8px">
+                    <div class="mini-stat">
+                        <div class="l">TTFB</div>
+                        <div class="v">{{ site.chartMetrics.avgTtfb }}<small>ms</small></div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="l">总耗时</div>
+                        <div class="v">{{ site.chartMetrics.avgTotal }}<small>ms</small></div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="l">响应大小</div>
+                        <div class="v" style="font-size:13px">{{ site.sizeText(site.chartMetrics.avgSize) }}</div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="l">证书剩余</div>
+                        <div class="v" v-if="site.chartMetrics.tlsVersion">
+                            <span v-if="site.chartMetrics.certDays < 0">已过期</span>
+                            <span v-else>{{ site.chartMetrics.certDays }}<small>天</small></span>
+                        </div>
+                        <div class="v" v-else>—</div>
+                    </div>
+                </div>
+            </template>
+
             <template v-if="site.info">
                 <div class="section-title">
                     基础信息

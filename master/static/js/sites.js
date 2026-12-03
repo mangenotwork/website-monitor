@@ -198,6 +198,7 @@ const app = createApp({
                 contrastTime: Number(t.editWebsiteConf.base.contrastTime),
                 ping: t.editWebsiteConf.base.ping,
                 pingTime: Number(t.editWebsiteConf.base.pingTime),
+                monitorProbes: (t.editWebsiteConf.base.monitorProbes || '').trim(),
                 uriDepth: Number(t.editWebsiteConf.scanCheckUp.uriDepth),
                 scanRate: Number(t.editWebsiteConf.scanCheckUp.scanRate),
                 scanBadLink: t.editWebsiteConf.scanCheckUp.scanBadLink,

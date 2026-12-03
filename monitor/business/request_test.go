@@ -18,7 +18,7 @@ func TestRequestNormal(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	code, ms, err := request(srv.URL)
+	code, ms, metrics, err := request(srv.URL)
 	if err != nil {
 		t.Fatalf("request err: %v", err)
 	}
@@ -27,6 +27,9 @@ func TestRequestNormal(t *testing.T) {
 	}
 	if ms < 0 {
 		t.Fatalf("ms=%d", ms)
+	}
+	if metrics == nil || metrics.TotalMs < 0 || metrics.TTFBMs < 0 {
+		t.Fatalf("metrics=%+v", metrics)
 	}
 }
 
@@ -48,7 +51,7 @@ func TestRequestUnexpectedEOF(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	code, _, err := request(srv.URL)
+	code, _, _, err := request(srv.URL)
 	if err == nil {
 		t.Fatalf("截断响应未返回错误, code=%d", code)
 	}
@@ -85,7 +88,7 @@ func TestRequestTimeout(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, _, err := request(srv.URL)
+	_, _, _, err := request(srv.URL)
 	if err == nil {
 		t.Fatal("超时未返回错误")
 	}

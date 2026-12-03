@@ -318,13 +318,13 @@
                     <div class="panel-head"><div class="panel-title">常见问题</div></div>
                     <div class="panel-body">
                         <div class="section-title" style="margin-top:0">站点一直显示「等待探针」</div>
-                        <div class="hint" style="margin:0 0 12px">说明没有在线探针或探针还没拉到配置。先到「探针」页确认节点在线；再检查 master 的 UDP 18889 是否可达、两端 connCode/connSecret 是否一致。</div>
+                        <div class="hint" style="margin:0 0 12px">说明没有在线探针或探针还没拉到配置。先到「探针」页确认节点在线；再检查 master 的 UDP 18889 是否可达、两端 connCode/connSecret 是否一致。探针比 master HTTP 先就绪时会自动重试拉取站点配置，无需手动重启。</div>
 
                         <div class="section-title">面板没有响应时间 / 图表是空的</div>
                         <div class="hint" style="margin:0 0 12px">响应数据来自探针上报的日志。确认探针在跑、站点已产生 Health 类型日志，并且查询的时间范围里有数据。</div>
 
                         <div class="section-title">内置探针为什么不监测了</div>
-                        <div class="hint" style="margin:0 0 12px">只要有一个外部探针在线，内置探针就会自动暂停，避免同一站点被重复采样；外部探针全部离线后它会自动接管。想彻底关掉就把 app.yaml 里的 builtinMonitor 设为 false。</div>
+                        <div class="hint" style="margin:0 0 12px">内置探针只在外部探针「正在上报」该站点数据时让出，避免重复采样；如果外部探针只是 UDP 在线、却没拉到配置或长时间不上报，内置探针会继续兜底，站点不会一直停在「等待探针」。外部探针恢复上报后内置探针会在一个监测周期内自动让出。想彻底关掉就把 app.yaml 里的 builtinMonitor 设为 false。</div>
 
                         <div class="section-title">日志存在哪里、会不会无限增长</div>
                         <div class="hint" style="margin:0 0 12px">在 logPath 指定的目录，按 <span class="num">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span> 每天一个文件。目前不会自动清理，按需删除历史文件或挂定时任务清理。</div>

@@ -13,7 +13,7 @@
                 <button type="button" class="btn icon ghost" @click="refreshAll" title="刷新" :disabled="refreshing">
                     <svg class="icon" :class="{spin: refreshing}"><use href="#i-refresh"/></svg>
                 </button>
-                <button type="button" class="btn primary" data-bs-toggle="modal" data-bs-target="#addHostModal"
+                <button type="button" class="btn primary" @click="webSite.openModal()"
                         :disabled="webSite.busy">
                     <svg class="icon sm"><use href="#i-plus"/></svg>{{ webSite.busy ? '创建中…' : '创建监测' }}
                 </button>
@@ -82,7 +82,10 @@
                                 </div>
                             </td>
                             <td>
-                                <span v-if="item.state === 2" class="status danger"><i class="dot"></i>报警 {{ item.alertCount }}</span>
+                                <a v-if="item.state === 2" class="status danger" :href="'/alert?host=' + item.hostID"
+                                   @click.stop title="查看该站点报警">
+                                    <i class="dot"></i>报警 {{ item.alertCount }}
+                                </a>
                                 <span v-else-if="item.state === 1" class="status ok"><i class="dot ok"></i>正常</span>
                                 <span v-else class="status wait"><i class="dot"></i>等待探针</span>
                             </td>
@@ -90,7 +93,8 @@
                             <td class="num muted" style="max-width:190px;overflow:hidden;text-overflow:ellipsis">{{ item.contrastUrl }}</td>
                             <td class="num muted">{{ item.ping }}</td>
                             <td>
-                                <span v-if="item.alertCount > 0" class="tag danger">{{ item.alertCount }} 条</span>
+                                <a v-if="item.alertCount > 0" class="tag danger" :href="'/alert?host=' + item.hostID"
+                                   @click.stop title="查看该站点报警">{{ item.alertCount }} 条</a>
                                 <span v-else class="muted">—</span>
                             </td>
                             <td @click.stop>
@@ -114,7 +118,7 @@
                                     <div class="ico"><svg class="icon"><use href="#i-globe"/></svg></div>
                                     <h4>还没有监测站点</h4>
                                     <p>添加第一个站点后，探针会开始拉取配置并上报数据</p>
-                                    <button type="button" class="btn primary sm" data-bs-toggle="modal" data-bs-target="#addHostModal">创建监测</button>
+                                    <button type="button" class="btn primary sm" @click="webSite.openModal()">创建监测</button>
                                 </div>
                             </td>
                         </tr>

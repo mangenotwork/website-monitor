@@ -33,6 +33,7 @@ func main() {
 	if err != nil {
 		clientName = randStringBytes(maxNameLen)
 	}
+	business.GlobalName = clientName
 
 	connectCode, err := conf.YamlGetString("connCode")
 	if err != nil {

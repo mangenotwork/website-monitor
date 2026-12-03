@@ -126,6 +126,11 @@ const app = createApp({
             this.site.openAt(item.hostID, item.host);
         },
 
+        // 兼容旧模板缓存：新模板已改为内联 href，不再依赖此方法
+        alertUrl: function (item) {
+            return "/alert?host=" + encodeURIComponent(item.hostID);
+        },
+
         openSitePoints: function (item) {
             this.site.openAt(item.hostID, item.host);
             this.site.switchTab("points");
@@ -166,6 +171,7 @@ const app = createApp({
                 contrastTime: Number(t.editWebsiteConf.base.contrastTime),
                 ping: t.editWebsiteConf.base.ping,
                 pingTime: Number(t.editWebsiteConf.base.pingTime),
+                monitorProbes: (t.editWebsiteConf.base.monitorProbes || '').trim(),
                 uriDepth: Number(t.editWebsiteConf.scanCheckUp.uriDepth),
                 scanRate: Number(t.editWebsiteConf.scanCheckUp.scanRate),
                 scanBadLink: t.editWebsiteConf.scanCheckUp.scanBadLink,

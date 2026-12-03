@@ -80,8 +80,16 @@ func Start() {
 	monitorBusiness.MasterHTTP = masterHTTP
 	monitorBusiness.GlobalName = displayName
 	monitorBusiness.MyIP = &monitorBusiness.IPInfo{IP: "127.0.0.1", Address: "master 内置"}
-	// 外部探针在线时暂停内置探针，全部离线时自动接管，避免重复采样
-	monitorBusiness.MonitorEnabled = func() bool { return !hasExternalMonitor() }
+	// 内置探针加载全部站点，再按站点判断是否接管：
+	// 1. 显式指定 builtin/内置探针 -> 始终执行；
+	// 2. 指定了外部探针且该探针正在上报该站点 -> 交给外部探针；
+	// 3. 未指定探针时，任一外部探针正在上报该站点 -> 让出；
+	// 4. 外部探针在 UDP 在线表里但从未上报、或上报已过期（例如启动时没拉到配置）
+	//    -> 内置探针兜底，避免站点永久显示「等待探针」。
+	monitorBusiness.DisableAssignmentFilter = true
+	monitorBusiness.MonitorEnabledFor = func(item *monitorBusiness.WebsiteItem) bool {
+		return monitorEnabledFor(item, defaultProbeView)
+	}
 
 	// 拉取站点配置并启动监测循环
 	monitorBusiness.Initialize(client)
@@ -101,23 +109,94 @@ func Start() {
 	// 客户端上线前的配置变更通知可能收不到，上线后补拉一次
 	go func() {
 		time.Sleep(10 * time.Second)
-		monitorBusiness.GetWebsiteAll()
+		monitorBusiness.StartWebsiteAllLoader("启动后补拉")
 	}()
 	log.Info("内置监测器已启动: ", displayName, " -> ", masterHTTP, " / udp ", udpPort)
 }
 
-// hasExternalMonitor 是否存在除内置探针外的在线探针
-func hasExternalMonitor() bool {
-	for _, m := range dao.GetClientList() {
-		if !m.Online {
-			continue
+// probeView 读取外部探针列表与「最近一次上报该站点 Health 的时间」，
+// 抽成结构是为了单测能替换成假数据，不依赖真实 UDP 在线表。
+type probeView struct {
+	online     func() []string
+	lastReport func(hostID, probe string) int64
+	now        func() int64
+}
+
+var defaultProbeView = probeView{
+	online: func() []string {
+		list := dao.GetClientList()
+		names := make([]string, 0, len(list))
+		for _, m := range list {
+			names = append(names, m.Name)
 		}
-		if m.Name == clientName {
-			continue
-		}
+		return names
+	},
+	lastReport: dao.LastHealthReport,
+	now:        func() int64 { return time.Now().Unix() },
+}
+
+// monitorEnabledFor 判断内置探针本轮是否要监测该站点。
+// 关键点：外部探针「在线」不等于「在工作」。只有它确实在近期上报过该站点的
+// Health 数据，内置探针才让出；否则兜底监测，避免站点一直停在「等待探针」。
+func monitorEnabledFor(item *monitorBusiness.WebsiteItem, view probeView) bool {
+	if item == nil || item.Website == nil {
 		return true
 	}
+
+	rate := item.MonitorRate
+	raw := strings.TrimSpace(item.MonitorProbes)
+	if raw == "" {
+		return !view.anyActiveExternal(item.HostID, rate)
+	}
+
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		// 显式指定内置探针时始终执行，不受外部探针影响
+		if p == clientName || p == displayName {
+			return true
+		}
+		if view.activeForSite(item.HostID, p, rate) {
+			return false
+		}
+	}
+
+	// 指定的外部探针都没在线 / 没有新鲜上报，内置探针兜底
+	return true
+}
+
+func (v probeView) activeForSite(hostID, probe string, rate int64) bool {
+	if probe == "" {
+		return false
+	}
+	last := v.lastReport(hostID, probe)
+	if last <= 0 {
+		return false
+	}
+	return v.now()-last <= probeFreshSeconds(rate)
+}
+
+func (v probeView) anyActiveExternal(hostID string, rate int64) bool {
+	for _, name := range v.online() {
+		if name == clientName || name == displayName {
+			continue
+		}
+		if v.activeForSite(hostID, name, rate) {
+			return true
+		}
+	}
 	return false
+}
+
+// probeFreshSeconds 与 dao.SiteState 判断状态是否过期的窗口保持一致。
+func probeFreshSeconds(rate int64) int64 {
+	ttl := rate*2 + 30
+	if ttl < 60 {
+		ttl = 60
+	}
+	return ttl
 }
 
 func waitHTTP(url string, timeout time.Duration) bool {

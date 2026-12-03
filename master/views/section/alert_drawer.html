@@ -42,7 +42,10 @@
                 <div class="kv"><span class="k">监测 URI</span><span class="v">{{ alertDetail.data.uri || '—' }}</span></div>
                 <div class="kv"><span class="k">URI 类型</span><span class="v">{{ alertDetail.data.uriType || '—' }}</span></div>
                 <div class="kv"><span class="k">报警类型</span><span class="v">{{ alertDetail.data.alertType || '—' }}</span></div>
-                <div class="kv"><span class="k">报警信息</span><span class="v">{{ alertDetail.data.msg || '—' }}</span></div>
+                <div class="kv kv-block">
+                    <span class="k">报警信息</span>
+                    <span class="v" :class="alertDetail.msgClass()">{{ alertDetail.data.msg || '—' }}</span>
+                </div>
                 <div class="kv"><span class="k">探针</span><span class="v">{{ alertDetail.data.monitorName || '—' }} · {{ alertDetail.data.monitorIP || '—' }}</span></div>
                 <div class="kv"><span class="k">归属地</span><span class="v">{{ alertDetail.data.monitorAddr || '—' }}</span></div>
                 <div class="kv"><span class="k">连接地址</span><span class="v">{{ alertDetail.data.clientIP || '—' }}</span></div>

@@ -143,6 +143,17 @@ func (m *monitorLogDao) ToMonitorLogObj(str string) *entity.MonitorLog {
 		return nil
 	}
 
+	clientIP := ""
+	if len(strList) > 18 {
+		clientIP = strList[18]
+	}
+	metrics := ""
+	// 新格式在 MonitorAddr 与 ClientIP 之间多了一个 JSON 指标字段
+	if len(strList) > 19 && strings.HasPrefix(strings.TrimSpace(strList[18]), "{") {
+		metrics = strList[18]
+		clientIP = strList[19]
+	}
+
 	return &entity.MonitorLog{
 		LogType:         strList[0],
 		Time:            strList[1],
@@ -162,7 +173,8 @@ func (m *monitorLogDao) ToMonitorLogObj(str string) *entity.MonitorLog {
 		MonitorName:     strList[15],
 		MonitorIP:       strList[16],
 		MonitorAddr:     strList[17],
-		ClientIP:        strList[18],
+		Metrics:         metrics,
+		ClientIP:        clientIP,
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/boltdb/bolt"
 	"github.com/mangenotwork/common/log"
@@ -24,9 +23,11 @@ type AlertEr interface {
 	GetWebsiteAlertIDList(hostId string) ([]string, error)           // 获取指定网站报警信息的id
 	GetAllWebsiteAlertCounts() (map[string]int, error)               // 一次读取所有站点的报警数量
 	Read(id string) error                                            // 消息标记为已读
+	ReadBatch(ids []string) (int, error)                             // 批量标记已读
 	ReadAll() error                                                  // 全部标记为已读
 	UnreadCount() (int, error)                                       // 未读报警总数
 	Del(id string) error                                             // 删除报警信息
+	DelBatch(ids []string) (int, error)                              // 批量删除
 	Clear(hostId string) error                                       // 清空网站的报警信息
 	ClearAll() error                                                 // 清空所有报警信息
 }
@@ -303,6 +304,49 @@ func (a *alertDao) Read(id string) error {
 	return a.update(alert)
 }
 
+// ReadBatch 批量标记已读，单个写事务，避免 N 次 fsync
+func (a *alertDao) ReadBatch(ids []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	changed := 0
+	err := DB.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(AlertTable))
+		if b == nil {
+			return fmt.Errorf("%s 表不存在", AlertTable)
+		}
+
+		for _, id := range ids {
+			raw := b.Get([]byte(id))
+			if raw == nil {
+				continue
+			}
+
+			alert := &entity.AlertData{}
+			if err := json.Unmarshal(raw, alert); err != nil {
+				continue
+			}
+			if alert.Read == 1 {
+				continue
+			}
+
+			alert.Read = 1
+			value, err := utils.AnyToJsonB(alert)
+			if err != nil {
+				return err
+			}
+			if err := b.Put([]byte(id), value); err != nil {
+				return err
+			}
+			changed++
+		}
+		return nil
+	})
+
+	return changed, err
+}
+
 // UnreadCount 未读报警总数，只扫一遍表，不构造分页/站点统计
 func (a *alertDao) UnreadCount() (int, error) {
 	count := 0
@@ -395,6 +439,89 @@ func (a *alertDao) Del(id string) error {
 	return DB.Delete(AlertTable, id)
 }
 
+// DelBatch 批量删除报警，并在同一事务里维护站点的报警 ID 索引
+func (a *alertDao) DelBatch(ids []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	deleted := 0
+	err := DB.Update(func(tx *bolt.Tx) error {
+		alertBucket := tx.Bucket([]byte(AlertTable))
+		if alertBucket == nil {
+			return fmt.Errorf("%s 表不存在", AlertTable)
+		}
+		hostBucket := tx.Bucket([]byte(AlertWebsiteTable))
+
+		removedByHost := make(map[string]map[string]struct{})
+		for _, id := range ids {
+			raw := alertBucket.Get([]byte(id))
+			if raw == nil {
+				continue
+			}
+
+			alert := &entity.AlertData{}
+			if err := json.Unmarshal(raw, alert); err != nil {
+				continue
+			}
+			if err := alertBucket.Delete([]byte(id)); err != nil {
+				return err
+			}
+			deleted++
+
+			if alert.HostId != "" {
+				if removedByHost[alert.HostId] == nil {
+					removedByHost[alert.HostId] = make(map[string]struct{})
+				}
+				removedByHost[alert.HostId][id] = struct{}{}
+			}
+		}
+
+		if hostBucket == nil {
+			return nil
+		}
+
+		for hostID, removed := range removedByHost {
+			raw := hostBucket.Get([]byte(hostID))
+			if raw == nil {
+				continue
+			}
+
+			alertIDs := make([]string, 0)
+			if err := json.Unmarshal(raw, &alertIDs); err != nil {
+				continue
+			}
+
+			next := make([]string, 0, len(alertIDs))
+			for _, id := range alertIDs {
+				if _, drop := removed[id]; drop {
+					continue
+				}
+				next = append(next, id)
+			}
+
+			if len(next) == 0 {
+				if err := hostBucket.Delete([]byte(hostID)); err != nil {
+					return err
+				}
+				continue
+			}
+
+			value, err := utils.AnyToJsonB(next)
+			if err != nil {
+				return err
+			}
+			if err := hostBucket.Put([]byte(hostID), value); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+
+	return deleted, err
+}
+
 func (a *alertDao) Clear(hostId string) error {
 	alertList, err := a.getAtHostID(hostId)
 	if err != nil {
@@ -427,7 +554,10 @@ func setAlertTimeInfoData(key string, data []*entity.MonitorLog) {
 }
 
 func AddAlert(mLog *entity.MonitorLog) {
-	// 记录报警
+	if mLog == nil {
+		return
+	}
+
 	alert := &entity.AlertData{
 		AlertId:         utils.IDStr(),
 		HostId:          mLog.HostId,
@@ -451,70 +581,53 @@ func AddAlert(mLog *entity.MonitorLog) {
 		Read:            0,
 	}
 
-	err := new(alertDao).set(alert)
-	if err != nil {
-		log.Error(err)
+	if err := new(alertDao).set(alert); err != nil {
+		log.Error("保存报警失败: ", err)
+		return
 	}
 
-	if mLog.AlertType == constname.AlertTypeErr || mLog.AlertType == constname.AlertTypeCode {
+	// 达到阈值才调用本函数；这里只发一次邮件，去重/冷却由状态与二级报警逻辑控制
+	switch mLog.AlertType {
+	case constname.AlertTypeErr, constname.AlertTypeCode, constname.AlertTypeTimeout, constname.AlertTypeSSL:
 		log.Info("发送报警邮件...")
-		alertBody := NewAlertBody(mLog)
-		NewMail().Send("监测报警通知!", alertBody)
+		NewMail().Send("监测报警通知!", NewAlertBody(mLog))
+	}
+}
 
-	} else if mLog.AlertType == constname.AlertTypeTimeout {
-		log.Error("报警信息为超时...")
-		key := mLog.HostId + mLog.MonitorIP // hostID +  MonitorIP
-		data := getAlertTimeInfoData(key)
-
-		// 获取报警规则
-		rule, err := NewWebsite().GetAlarmRule(mLog.HostId)
-		if err != nil {
-			log.Error(err)
-			return
-		}
-
-		// 获取监测设置
-		setting, err := NewWebsite().Select(mLog.HostId)
-		if err != nil {
-			log.Error(err)
-			return
-		}
-
-		// 判断连续性
-		log.Info("data len = ", len(data))
-		if len(data) > 0 {
-
-			log.Error("data last = ", data[len(data)-1])
-			t1 := -(utils.Date2Timestamp(data[len(data)-1].Time) - time.Now().Unix())
-			log.Error("需要执行判断连续性...")
-			log.Error("t1 = ", t1)
-			t2 := int64(setting.MonitorRate) * 2 // 计算时间段(90%的两个时间段)
-			log.Error("t2 = ", t2)
-
-			if t1 > t2 {
-				log.Error("超过了连续性...")
-				data = make([]*entity.MonitorLog, 0)
-			} else {
-				data = append(data, mLog)
-			}
-
-		} else if len(data) == 0 {
-			data = append(data, mLog)
-		}
-
-		// 判断连续次数是否触发报警发送邮件
-		if len(data) >= int(rule.WebsiteSlowResponseCount) {
-			log.Info("发送报警邮件...")
-			if alertBody, err := NewAlertBodyAtList(data); err == nil {
-				NewMail().Send("监测报警通知!", alertBody)
-			}
-			data = make([]*entity.MonitorLog, 0)
-		}
-
-		setAlertTimeInfoData(key, data)
-
+// AddRecoveryAlert 记录恢复事件，并发送恢复通知。
+func AddRecoveryAlert(mLog *entity.MonitorLog) {
+	if mLog == nil {
+		return
 	}
 
+	alert := &entity.AlertData{
+		AlertId:         utils.IDStr(),
+		HostId:          mLog.HostId,
+		Host:            mLog.Host,
+		AlertType:       constname.AlertTypeRecovery,
+		Date:            mLog.Time,
+		Uri:             mLog.Uri,
+		UriCode:         mLog.UriCode,
+		UriMs:           mLog.UriMs,
+		UriType:         constname.URIHealth,
+		ContrastUri:     mLog.ContrastUri,
+		ContrastUriCode: mLog.ContrastUriCode,
+		ContrastUriMs:   mLog.ContrastUriMs,
+		Ping:            mLog.Ping,
+		PingMs:          mLog.PingMs,
+		Msg:             "站点已恢复，最近一次健康检查正常",
+		MonitorName:     mLog.MonitorName,
+		MonitorIP:       mLog.MonitorIP,
+		MonitorAddr:     mLog.MonitorAddr,
+		ClientIP:        mLog.ClientIP,
+		Read:            0,
+	}
+
+	if err := new(alertDao).set(alert); err != nil {
+		log.Error("保存恢复记录失败: ", err)
+		return
+	}
+	NewMail().Send("监测恢复通知!", fmt.Sprintf("站点 %s 已恢复，最近一次健康检查正常。", mLog.Host))
 }
 
 // AlertBody 报警通知
