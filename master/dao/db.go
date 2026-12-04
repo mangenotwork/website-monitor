@@ -36,6 +36,7 @@ const (
 	AlertWebsiteTable        = "alert_website_table"
 	WebsiteStatusTable       = "website_status_table"
 	AlertCooldownTable       = "alert_cooldown_table"
+	WebhookTable             = "webhook_table"
 	RequestTable             = "Request_Table"             // Request
 	RequestDirTable          = "RequestDir_Table"          // RequestDir
 	RequestCookieTable       = "RequestCookie_Table"       // RequestCookie
@@ -46,6 +47,7 @@ const (
 // KeyName
 const (
 	MailConfKeyName           = "mail_conf"
+	WebhookConfKeyName        = "webhook_conf"
 	MonitorErrInfoKeyName     = "MonitorErrInfo"
 	IncrementKeyName          = "Increment"
 	MasterConfKeyName         = "master_conf"
@@ -67,6 +69,7 @@ var (
 		HistoryWebsiteTDKITable, HistoryIpTable, HistoryNsLookUpTable, HistoryWhoisTable, HistoryICPTable,
 		HistoryPingTable, HistorySSLTable, HistoryWebsiteInfoTable, AlertTable, AlertWebsiteTable,
 		WebsiteStatusTable, AlertCooldownTable,
+		WebhookTable,
 		RequestTable, RequestDirTable, RequestCookieTable, RequestGlobalHeaderTable, RequestNowListTable,
 	}
 	DB           = NewLocalDB(DBPath, Tables)

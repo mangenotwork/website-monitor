@@ -88,3 +88,11 @@
 - 创建弹窗统一走 `AddWebSite.openModal()`：先 `UI.closeDrawers()`（抽屉/遮罩开着时点击容易落空）、重置 `busy`、再 `bootstrap.Modal.show()`；所有 `data-bs-toggle="modal"` 按钮已改 `@click="webSite.openModal()"`。
 - `addSubmit` 在请求前 toast「正在校验站点可访问性，请稍候…」；`Utils.AjaxGet/AjaxPost` 统一 `timeout: 40000`，避免请求悬挂时按钮看起来没反应。
 - 前端缓存：模板在 master 启动时 `LoadHTMLGlob`，改模板必须重启 master；静态 JS 的 `?v={[ .TimeStamp ]}` 是进程启动时间，重启后自然破缓存，仍建议强刷。
+
+## Webhook 通知（v0.0.5，2026-12-04）
+- 全局配置存 `WebhookTable` 的 `webhook_conf`（`entity.Webhook{url,open}`），API `/api/webhook/info|conf|test`；UI 在「邮件与通知」弹窗里（`Mail.webhook`，页面 `mail.getInfo()` 会顺带 `getWebhook()`）。
+- 站点级配置是 `entity.Website.WebhookURL`（JSON `webhookUrl`），创建/编辑接口都会校验并落库；旧数据没有该字段等价于空 → 用全局。
+- 触发：`dao.AddAlert` / `AddRecoveryAlert` 落库后调用 `NotifyWebhook(alert, "alert"/"recovery")`，**所有报警类型**（含 probe/ssl）都推送；先读站点级 URL，非空则只发站点地址（scope=site），否则全局开启时发全局（scope=global），都没有则跳过。
+- 发送：`WebhookPayload` POST JSON，header `X-WM-Event`；异步队列 256 + 4 worker + 10s 超时，`SendSync/SendTest` 用于测试接口；连续失败只记日志，不重试。
+- SSRF：`CheckWebhookTarget` = 格式校验 + `CheckURLAllowed`，默认禁止回环/内网/云元数据，内网接收端需 `allowPrivateTargets: true`；重定向逐跳校验（最多 5 次）。站点级 URL 在 `analysisWebsiteAddParam` 里校验，全局在 `webhookDao.Check`。
+- 测试：`master/dao/webhook_test.go` 覆盖格式/SSRF/配置/发送/站点优先/报警与恢复触发；E2E 验证 `/api/webhook/*` 与真实接收端，jsdom 验证全局弹窗与站点创建/编辑回填。

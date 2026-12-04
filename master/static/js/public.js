@@ -1137,6 +1137,12 @@ let Mail = {
     setConfApi: "/api/mail/conf",
     sendApi: "/api/mail/sendTest",
 
+    // 全局 Webhook：未单独配置 webhookUrl 的站点报警时调用
+    webhook: { url: "", open: false },
+    webhookInfoApi: "/api/webhook/info",
+    webhookSetApi: "/api/webhook/conf",
+    webhookTestApi: "/api/webhook/test",
+
     toListJoin: function (toList) {
         return Array.isArray(toList) ? toList.join(";") : toList;
     },
@@ -1154,6 +1160,41 @@ let Mail = {
             if (data.code === 0 && data.data) {
                 self.param = data.data;
             }
+        });
+        self.getWebhook();
+    },
+
+    getWebhook: function () {
+        const self = this;
+        new Utils().AjaxGet(this.webhookInfoApi, function (data) {
+            if (data.code === 0 && data.data) {
+                self.webhook = {
+                    url: data.data.url || "",
+                    open: data.data.open === true,
+                };
+            }
+        });
+    },
+
+    setWebhook: function () {
+        const self = this;
+        new Utils().AjaxPost(this.webhookSetApi, {
+            url: (self.webhook.url || "").trim(),
+            open: self.webhook.open === true,
+        }, function (data) {
+            UI.toast(data.msg || '');
+            if (data.code === 0) self.getWebhook();
+        });
+    },
+
+    testWebhook: function () {
+        const self = this;
+        new Utils().AjaxPost(this.webhookTestApi, {
+            url: (self.webhook.url || "").trim(),
+            open: self.webhook.open === true,
+        }, function (data) {
+            UI.toast(data.msg || '');
+            if (data.code === 0) self.getWebhook();
         });
     },
 
@@ -1201,6 +1242,7 @@ let AddWebSite = Vue.reactive({
         ping: "223.5.5.5",
         pingTime: 1000,
         monitorProbes: "",
+        webhookUrl: "",
     },
     next2Param: {
         uriDepth: 2,
@@ -1267,6 +1309,7 @@ let AddWebSite = Vue.reactive({
             ping: p1.ping,
             pingTime: Number(p1.pingTime),
             monitorProbes: (p1.monitorProbes || '').trim(),
+            webhookUrl: (p1.webhookUrl || '').trim(),
             uriDepth: Number(p2.uriDepth),
             scanRate: Number(p2.scanRate),
             scanBadLink: p2.scanBadLink,

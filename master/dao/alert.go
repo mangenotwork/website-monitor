@@ -755,6 +755,9 @@ func AddAlert(mLog *entity.MonitorLog) {
 		return
 	}
 
+	// 报警 Webhook：站点级地址优先，否则使用全局配置；所有报警类型都推送。
+	NotifyWebhook(alert, "alert")
+
 	// 达到阈值才调用本函数；这里只发一次邮件，去重/冷却由状态与二级报警逻辑控制
 	switch mLog.AlertType {
 	case constname.AlertTypeErr, constname.AlertTypeCode, constname.AlertTypeTimeout, constname.AlertTypeSSL:
@@ -796,6 +799,7 @@ func AddRecoveryAlert(mLog *entity.MonitorLog) {
 		log.Error("保存恢复记录失败: ", err)
 		return
 	}
+	NotifyWebhook(alert, "recovery")
 	NewMail().Send("监测恢复通知!", fmt.Sprintf("站点 %s 已恢复，最近一次健康检查正常。", mLog.Host))
 }
 

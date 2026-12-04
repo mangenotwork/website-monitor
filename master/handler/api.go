@@ -216,6 +216,61 @@ func MailSendTest(c *ginHelper.GinCtx) {
 	return
 }
 
+// webhookSet 校验并保存全局 Webhook 配置。
+func webhookSet(c *ginHelper.GinCtx) (*entity.Webhook, error) {
+	param := &entity.Webhook{}
+	if err := c.GetPostArgs(param); err != nil {
+		log.Error(err)
+		return nil, err
+	}
+
+	webhookDao := dao.NewWebhook()
+	if err := webhookDao.Check(param); err != nil {
+		return nil, err
+	}
+	if err := webhookDao.Set(param); err != nil {
+		return nil, err
+	}
+	return param, nil
+}
+
+// WebhookInfo 返回全局 Webhook 配置。
+func WebhookInfo(c *ginHelper.GinCtx) {
+	data, err := dao.NewWebhook().Get()
+	if err != nil {
+		c.APIOutPut(&entity.Webhook{}, "")
+		return
+	}
+	c.APIOutPut(data, "")
+	return
+}
+
+// WebhookConf 保存全局 Webhook 配置。
+func WebhookConf(c *ginHelper.GinCtx) {
+	if _, err := webhookSet(c); err != nil {
+		c.APIOutPutError(err, err.Error())
+		return
+	}
+	c.APIOutPut("设置成功", "设置成功!")
+	return
+}
+
+// WebhookTest 保存全局 Webhook 配置并同步发送一条测试消息。
+// 同步发送是为了如实返回结果，避免“没发出去却提示成功”。
+func WebhookTest(c *ginHelper.GinCtx) {
+	param, err := webhookSet(c)
+	if err != nil {
+		c.APIOutPutError(err, err.Error())
+		return
+	}
+	if err := dao.NewWebhook().SendTest(param.URL); err != nil {
+		c.APIOutPutError(nil, err.Error())
+		return
+	}
+	c.APIOutPut("", "测试消息已发送，请检查 Webhook 接收端!")
+	return
+}
+
 // ToolHistorySet 保存工具历史记录。
 func ToolHistorySet(c *ginHelper.GinCtx) {
 	toolID := c.GetQueryInt("toolID")

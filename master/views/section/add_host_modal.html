@@ -37,6 +37,11 @@
                             <input type="text" class="input" v-model="webSite.next1Param.monitorProbes" placeholder="留空=全部探针，多个用逗号分隔">
                             <div class="hint">填内置探针（builtin）或外部 clientName，例如 builtin,node2。</div>
                         </div>
+                        <div class="field full">
+                            <label>报警 Webhook（可选）</label>
+                            <input type="text" class="input" v-model="webSite.next1Param.webhookUrl" placeholder="https://example.com/webhook">
+                            <div class="hint">留空则使用全局 Webhook；填写后该站点报警只发送到这个地址。</div>
+                        </div>
                     </div>
                 </div>
 

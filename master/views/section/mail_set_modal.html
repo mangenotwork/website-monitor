@@ -4,7 +4,7 @@
             <div class="modal-header">
                 <div>
                     <h1 class="modal-title" id="mailSetModalLabel">邮件与通知</h1>
-                    <div class="hint" style="margin-top:2px">报警邮件通过该 SMTP 账号发送</div>
+                    <div class="hint" style="margin-top:2px">报警可同时通过 SMTP 邮件与 Webhook 推送</div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
@@ -34,6 +34,26 @@
                         <label class="check-row" style="margin:0">
                             <span><input class="cb" type="checkbox" v-model="mail.param.open"> 开启邮件通知</span>
                         </label>
+                    </div>
+                </div>
+
+                <div class="form-section" style="margin-top:14px;margin-bottom:0">
+                    <div class="st">Webhook 通知</div>
+                    <div class="form-grid">
+                        <div class="field full">
+                            <label>全局 Webhook URL</label>
+                            <input type="text" class="input" v-model="mail.webhook.url" placeholder="https://example.com/webhook">
+                            <div class="hint">站点未单独配置 Webhook 时，报警与恢复事件会 POST 到这个地址。</div>
+                        </div>
+                        <div class="field full">
+                            <label class="check-row" style="margin:0">
+                                <span><input class="cb" type="checkbox" v-model="mail.webhook.open"> 开启全局 Webhook 通知</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
+                        <button type="button" class="btn secondary sm" @click="mail.testWebhook()">测试 Webhook</button>
+                        <button type="button" class="btn primary sm" @click="mail.setWebhook()">保存 Webhook</button>
                     </div>
                 </div>
             </div>

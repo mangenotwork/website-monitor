@@ -222,7 +222,7 @@
 
                 <!-- 7. 报警与邮件 -->
                 <div class="panel" id="alert">
-                    <div class="panel-head"><div class="panel-title">报警规则与邮件</div></div>
+                    <div class="panel-head"><div class="panel-title">报警规则、邮件与 Webhook</div></div>
                     <div class="panel-body">
                         <div class="table-wrap">
                             <table class="tbl">
@@ -246,6 +246,17 @@
                             左下角「邮件与通知」：填邮件服务器（如 smtp.qq.com）、端口（465 / 587 / 25）、发件人、SMTP 授权码、
                             收件人（多个用分号 <span class="num">;</span> 隔开），勾选「开启邮件通知」保存。
                             「测试发送并保存」会先发一封测试邮件，能收到再保存更稳妥。
+                        </div>
+
+                        <div class="section-title">Webhook 通知</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            仍然在左下角「邮件与通知」里配置：填全局 Webhook URL、勾选「开启全局 Webhook 通知」，可点「测试 Webhook」先验证接收端。
+                            站点级 Webhook 在「创建监测」或「监测设置」里单独填写，<b>填写后该站点报警只发站点地址</b>，留空则使用全局地址。<br>
+                            报警与恢复事件都会以 <span class="num">POST application/json</span> 推送，字段包含
+                            <span class="num">event</span>（alert / recovery）、<span class="num">host</span>、<span class="num">alertType</span>、
+                            <span class="num">msg</span>、<span class="num">uri</span>、<span class="num">uriCode</span>、<span class="num">uriMs</span>、
+                            <span class="num">monitorName</span>、<span class="num">timestamp</span> 等。
+                            出于安全考虑，Webhook 默认禁止内网/回环/云元数据地址；内网接收端需要在 <span class="num">app.yaml</span> 设置 <span class="num">allowPrivateTargets: true</span>。
                         </div>
 
                         <div class="section-title">处理报警</div>
@@ -291,7 +302,7 @@
                     <div class="panel-head"><div class="panel-title">数据、日志与备份</div></div>
                     <div class="panel-body">
                         <div class="kv-grid">
-                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、邮件配置</span></div>
+                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、邮件与 Webhook 配置</span></div>
                             <div class="kv"><span class="k">log/</span><span class="v">监测日志，按天切分</span></div>
                             <div class="kv"><span class="k">日志文件</span><span class="v">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span></div>
                             <div class="kv"><span class="k">日志目录</span><span class="v">conf/app.yaml 的 logPath</span></div>

@@ -109,7 +109,7 @@
 * \[] 实现压力测试
 * \[] 实现渗透测试
 * \[] 在线工具 IPC备案已失效需要重构
-* \[] 新增webhook通知
+* \[ok] 新增webhook通知（全局 + 站点级，报警/恢复事件 POST JSON）
 * \[] 迭代请求器:  指定 monitor 请求, 请求记录, 保存请求 增删改查
 * \[] 手动测试与AI测试
 * \[] 修改bug
@@ -164,8 +164,8 @@ Database Scanner（如图1-54所示）、NGSSQuirreL，以及SQL空口令扫描�
 
 
 4. 上传漏洞扫描
-例如：正常的上传路径是“http://www.xxx.com/net op/upload/01.jpg”，但黑客可使用“\\\\0”来构造filepath为“http://www.xxx.com.cn/netop.asp \\\\0/01.jpg”，
-这样当服务器接收filepath数据时，就会简单地看到“netop.asp”后面的“\\\\0”后，认为filepath数据到此就结束了，此时上传文件就被保存为www.xxx.com.cn/netop.asp。
+例如：正常的上传路径是“http://www.xxx.com/net op/upload/01.jpg”，但黑客可使用“\\\\\\\\0”来构造filepath为“http://www.xxx.com.cn/netop.asp \\\\\\\\0/01.jpg”，
+这样当服务器接收filepath数据时，就会简单地看到“netop.asp”后面的“\\\\\\\\0”后，认为filepath数据到此就结束了，此时上传文件就被保存为www.xxx.com.cn/netop.asp。
 利用这个上传漏洞就可以上传ASP木马，再连接上传的网页，进而控制整个网站系统了。
 
 
@@ -178,7 +178,7 @@ Database Scanner（如图1-54所示）、NGSSQuirreL，以及SQL空口令扫描�
 
 7. http 报文攻击方式
 这里有个有意思的事情，我在查询http报文资料的时候，发现有一种攻击方法，称之为slow header和 slow post，这里来解释下是什么意思。
-slow header：表示客户端连接到服务器后，通过慢速度发送数据，但是一直不发送\\\\r\\\\n\\\\r\\\\n，服务器一直在接收，所以始终占着服务器连接，当该种连接过多时，会导致服务器连接数满，从而不能接收新的请求。
+slow header：表示客户端连接到服务器后，通过慢速度发送数据，但是一直不发送\\\\\\\\r\\\\\\\\n\\\\\\\\r\\\\\\\\n，服务器一直在接收，所以始终占着服务器连接，当该种连接过多时，会导致服务器连接数满，从而不能接收新的请求。
 slow post: 这里指的是，通过post发送数据，但是将Content-Length设置的很大，还是每次只发送很小的数据，和上述一样，当该种连接过多时候，会导致服务器连接数满，从而不能接收新的请求。
 
 参考: https://www.cnblogs.com/NoneID/p/17513530.html

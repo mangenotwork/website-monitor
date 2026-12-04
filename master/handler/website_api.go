@@ -22,6 +22,7 @@ type WebsiteAddParam struct {
 	Host                     string `json:"host"`
 	Notes                    string `json:"notes"`
 	MonitorProbes            string `json:"monitorProbes"`
+	WebhookURL               string `json:"webhookUrl"`
 	MonitorRate              int64  `json:"monitorRate"`
 	ContrastUrl              string `json:"contrastUrl"`
 	ContrastTime             int64  `json:"contrastTime"`
@@ -81,6 +82,13 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 		return param, err
 	}
 	if err := checkRange("证书到期阈值", param.SSLCertificateExpire, 1, 3650); err != nil {
+		return param, err
+	}
+
+	// 站点级 Webhook 留空表示使用全局配置；填写则必须是 http/https 地址，
+	// 并遵守 allowPrivateTargets 的内网/回环限制（与站点监测目标一致）。
+	param.WebhookURL = strings.TrimSpace(param.WebhookURL)
+	if err := dao.CheckWebhookTarget(param.WebhookURL); err != nil {
 		return param, err
 	}
 
@@ -467,6 +475,7 @@ func buildWebsite(hostID string, param *WebsiteAddParam) *entity.Website {
 		PingTime:      param.PingTime,
 		Notes:         param.Notes,
 		MonitorProbes: param.MonitorProbes,
+		WebhookURL:    param.WebhookURL,
 	}
 }
 

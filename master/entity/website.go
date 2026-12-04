@@ -32,6 +32,7 @@ type Website struct {
 
 	Notes         string `json:"notes"`
 	MonitorProbes string `json:"monitorProbes"` // 指定探针，逗号分隔；留空表示全部
+	WebhookURL    string `json:"webhookUrl"`    // 站点级报警 Webhook；留空则使用全局 Webhook
 	Created       int64  `json:"created"`
 }
 

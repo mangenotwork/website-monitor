@@ -184,6 +184,7 @@
                     <div class="kv"><span class="k">TDK 检查</span><span class="v">{{ site.info.scanCheckUp.scanTDK ? '开启' : '关闭' }}</span></div>
                     <div class="kv"><span class="k">外链变化</span><span class="v">{{ site.info.scanCheckUp.scanExtLinks ? '开启' : '关闭' }}</span></div>
                     <div class="kv"><span class="k">连续慢报警</span><span class="v">{{ site.info.alarmRule.websiteSlowResponseCount }} 次</span></div>
+                    <div class="kv"><span class="k">报警 Webhook</span><span class="v">{{ site.info.base.webhookUrl || '使用全局' }}</span></div>
                 </div>
             </template>
 

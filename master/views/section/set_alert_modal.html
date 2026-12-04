@@ -97,6 +97,11 @@
                             <input type="number" class="input" v-model="editWebsiteConf.alarmRule.SSLCertificateExpire" min="1">
                             <div class="hint">单位天。</div>
                         </div>
+                        <div class="field full">
+                            <label>报警 Webhook（可选）</label>
+                            <input type="text" class="input" v-model="editWebsiteConf.base.webhookUrl" placeholder="https://example.com/webhook">
+                            <div class="hint">留空则使用全局 Webhook；填写后该站点报警只发送到这个地址。</div>
+                        </div>
                     </div>
                     <div class="note" style="margin-top:12px">
                         <svg class="icon sm"><use href="#i-alert"/></svg>
