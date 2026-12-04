@@ -111,7 +111,7 @@ const app = createApp({
 
         clearHistory: function () {
             const self = this;
-            common.AjaxGet("/api/tool/history/clear?toolID=" + this.active, function () {
+            common.AjaxPost("/api/tool/history/clear?toolID=" + this.active, {}, function () {
                 self.historyList = [];
                 UI.toast("已清空历史");
             });

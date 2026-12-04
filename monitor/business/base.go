@@ -67,79 +67,78 @@ var (
 	websiteDataMu        sync.Mutex
 )
 
+// Initialize 拉取站点配置并启动每秒调度循环。
 func Initialize(client *udp.Client) {
 	defaultClient = client
 
-	// 监测器获取ip地址信息
+	// 监测器获取 ip 地址信息
 	GetMyIP()
 
-	// 拉取website列表和监测点数据；失败会后台自动重试，不阻塞探针上线
+	// 拉取 website 列表和监测点数据；失败会后台自动重试，不阻塞探针上线
 	StartWebsiteAllLoader("初始化")
 
-	// 启动监测
-	go func() {
-		timer := time.NewTimer(time.Second * 1) //初始化定时器
-		for {
-			select {
-			case <-timer.C:
-				if !MonitorEnabled() {
-					timer.Reset(time.Second * 1)
-					continue
-				}
-				AllWebsiteData.Range(func(key, value any) bool {
-					website := value.(*WebsiteItem)
-					if !MonitorEnabledFor(website) {
-						return true
-					}
-					go func(item *WebsiteItem) {
-						select {
-						case businessWorkers <- struct{}{}:
-							defer func() { <-businessWorkers }()
-							Business(item) // 单站点内部用 Busy 防重入
-						default:
-							// 并发已满，下一轮再试
-						}
-					}(website)
-					return true
-				})
-				timer.Reset(time.Second * 1)
-			}
-		}
-	}()
-
-	// 启动定时器 15分钟一次，定时拉取监测网站url
-	go func() {
-		timer := time.NewTimer(time.Minute * 15) //初始化定时器
-		for {
-			select {
-			case <-timer.C:
-				log.Info("执行定期器，定时拉取监测网站url")
-				AllWebsiteData.Range(func(key, value any) bool {
-					website := value.(*WebsiteItem)
-					SetWebsiteUrlData(website.HostID)
-					return true
-				})
-				timer.Reset(time.Minute * 15)
-			}
-		}
-	}()
+	go monitorLoop()
+	go urlRefreshLoop()
 }
 
-/*
-Business
+// monitorLoop 每秒调度一轮监测：先看全局开关，再看站点级开关，
+// 通过 businessWorkers 限制并发，避免站点多时瞬间打满探针出口。
+func monitorLoop() {
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
 
-	每一轮监测会先进行确认当前网络，再执行三次请求监测
+	for range timer.C {
+		timer.Reset(time.Second)
 
-	确认网络
-	1. ping设置的ip,响应时间大于 1000ms 视为网络不好本轮不执行监测
-	2. 请求对照组，响应时间大于设置的时间 视为网络不好本轮不执行监测
+		if !MonitorEnabled() {
+			continue
+		}
+		AllWebsiteData.Range(func(_, value any) bool {
+			item, ok := value.(*WebsiteItem)
+			if !ok || !MonitorEnabledFor(item) {
+				return true
+			}
+			// 先抢并发槽位，再判断是否到期：
+			// 槽位满时不消耗 RateItem，下一秒还能重试，不会丢一次监测。
+			select {
+			case businessWorkers <- struct{}{}:
+				if !item.consumeDue() {
+					<-businessWorkers
+					return true
+				}
+				go func(it *WebsiteItem) {
+					defer func() { <-businessWorkers }()
+					Business(it)
+				}(item)
+			default:
+				// 并发已满，本轮跳过
+			}
+			return true
+		})
+	}
+}
 
-	三次请求监测
-	1. 监测host确认网站是否存活
-	2. 监测网站采集到的url随机选择一个进行监测，如果是新添加的网站采集url会延后; 如果存在强行休息1s再执行
-	3. 监测设置的网站监测点依次进行监测; 如果存在强行休息1s再执行
-*/
+// urlRefreshLoop 每 15 分钟刷新一次各站点的随机监测 URL 池。
+func urlRefreshLoop() {
+	timer := time.NewTimer(15 * time.Minute)
+	defer timer.Stop()
 
+	for range timer.C {
+		timer.Reset(15 * time.Minute)
+		log.Info("执行定期器，定时拉取监测网站url")
+
+		AllWebsiteData.Range(func(_, value any) bool {
+			if item, ok := value.(*WebsiteItem); ok {
+				SetWebsiteUrlData(item.HostID)
+			}
+			return true
+		})
+	}
+}
+
+// Business 执行一轮站点监测。
+// 用 Busy 做单站点互斥，RateItem 做频率计数；Ping/对照组只做诊断，
+// 真正的可用性判定在 Health/Random/Point 三个阶段里完成。
 func Business(item *WebsiteItem) {
 	// 同一站点同一时间只允许一轮监测，避免并发重叠
 	if !atomic.CompareAndSwapInt32(&item.Busy, 0, 1) {
@@ -152,28 +151,29 @@ func Business(item *WebsiteItem) {
 		}
 	}()
 
-	if item.MonitorRate <= 0 {
-		item.MonitorRate = 30
+	item.applyDefaults()
+	log.Info("执行 " + item.Host)
+
+	mLog := newMonitorLog(item)
+	item.runBaseline(mLog)
+	item.runStages(mLog)
+}
+
+// applyDefaults 兜底监测频率与慢响应阈值，避免配置为 0 时行为异常。
+func (item *WebsiteItem) applyDefaults() {
+	if atomic.LoadInt64(&item.MonitorRate) <= 0 {
+		atomic.StoreInt64(&item.MonitorRate, 30)
 	}
 	if item.WebsiteSlowResponseTime <= 0 {
 		item.WebsiteSlowResponseTime = 3000
 	}
+}
 
-	item.RateItem--
-	if item.RateItem > 0 {
-		return
-	}
-
-	// 计算频率复位
-	item.RateItem = item.MonitorRate
-	if item.RateItem <= 0 {
-		item.RateItem = 30
-	}
-	log.Info("执行 " + item.Host)
-
-	mLog := &MonitorLog{
+// newMonitorLog 构造本轮共享的日志对象，各阶段只覆盖自己负责的字段。
+func newMonitorLog(item *WebsiteItem) *MonitorLog {
+	return &MonitorLog{
 		MonitorName: GlobalName,
-		LogType:     "Info",
+		LogType:     LogTypeInfo,
 		Time:        utils.NowDate(),
 		HostId:      item.HostID,
 		Host:        item.Host,
@@ -182,40 +182,48 @@ func Business(item *WebsiteItem) {
 		MonitorIP:   MyIP.IP,
 		MonitorAddr: MyIP.Address,
 	}
+}
 
-	// Ping / 对照组只作为网络环境诊断，失败不再阻断站点监测，
-	// 否则探针网络异常会掩盖目标站点的真实可用性。
+// runBaseline 执行 Ping 与对照组诊断。
+// 失败只产生 Probe 报警，不阻断站点监测，否则探针网络异常会掩盖站点真实可用性。
+func (item *WebsiteItem) runBaseline(mLog *MonitorLog) {
 	if strings.TrimSpace(item.Ping) != "" {
 		_, _ = item.PingActive(mLog)
 	}
 	if strings.TrimSpace(item.ContrastUrl) != "" && !sameTarget(item.ContrastUrl, item.Host) {
 		item.ContrastActive(mLog)
 	}
+}
 
-	// 监测生命URI
+// runStages 依次执行健康 URI、随机 URI 与监测点检查。
+func (item *WebsiteItem) runStages(mLog *MonitorLog) {
 	item.MonitorHealthUri(mLog)
-
-	// 随机URI监测
 	item.MonitorRandomUri(mLog)
+	item.runPointStage(mLog)
+}
 
-	// 判断是否执行监测点监测
+// runPointStage 有监测点时按顺序轮转取一个执行，保证每个监测点都能被覆盖。
+func (item *WebsiteItem) runPointStage(mLog *MonitorLog) {
 	point, pointLen := GetWebSitePoint(item.HostID)
 	log.Info("监测点个数 ==> ", pointLen)
-	if pointLen > 0 {
-		log.Info("执行监测点监测")
-		if item.LoopPoint >= pointLen {
-			item.LoopPoint = 0
-		}
-
-		pointUrl := point[item.LoopPoint]
-		item.LoopPoint++
-		log.Info("本次监测的监测点是 = ", pointUrl)
-		item.MonitorPointUri(mLog, pointUrl)
+	if pointLen == 0 {
+		return
 	}
+
+	if item.LoopPoint >= pointLen {
+		item.LoopPoint = 0
+	}
+	pointUrl := point[item.LoopPoint]
+	item.LoopPoint++
+
+	log.Info("本次监测的监测点是 = ", pointUrl)
+	item.MonitorPointUri(mLog, pointUrl)
 }
 
 var (
-	MasterHTTP          = ""
+	MasterHTTP = ""
+	// DataToken 访问 master /data 接口的共享口令，通常与 connSecret 相同。
+	DataToken           = ""
 	GetAllWebsiteAPI    = "/data/all/website"
 	GetWebsitePointAPI  = func(id string) string { return fmt.Sprintf("/data/website/point/%s", id) }
 	GetWebsiteAPI       = func(id string) string { return fmt.Sprintf("/data/website/%s", id) }
@@ -267,12 +275,33 @@ func nextLoadDelay(delay, maxDelay time.Duration) time.Duration {
 	return delay
 }
 
+// masterGet 请求 master 的 /data 接口，自动带上探针共享口令。
+// 口令缺失时也会请求，master 会返回 403 并在日志里提示配置问题。
+func masterGet(url string) (*gt.Context, error) {
+	var (
+		ctx *gt.Context
+		err error
+	)
+	if DataToken == "" {
+		ctx, err = gt.Get(url)
+	} else {
+		ctx, err = gt.Get(url, gt.Header{"X-Monitor-Token": DataToken})
+	}
+
+	// 403 不是传输错误，但后续解析一定会失败；这里给出可定位的提示
+	if err == nil && ctx != nil && ctx.StateCode == http.StatusForbidden {
+		log.Error("master 拒绝 /data 请求(403)：请确认探针的 dataToken 或 connSecret 与 master 一致")
+	}
+	return ctx, err
+}
+
+// GetWebsiteAll 从 master 拉取全部站点配置并写入内存。
 func GetWebsiteAll() error {
 	websiteDataMu.Lock()
 	defer websiteDataMu.Unlock()
 
 	log.Info("启动获取 website ")
-	ctx, err := gt.Get(MasterHTTP + GetAllWebsiteAPI)
+	ctx, err := masterGet(MasterHTTP + GetAllWebsiteAPI)
 	if err != nil {
 		log.Error(err)
 		return err
@@ -306,8 +335,9 @@ func GetWebsiteAll() error {
 	return nil
 }
 
+// GetWebsite 拉取单个站点配置并更新内存。
 func GetWebsite(hostID string) {
-	ctx, err := gt.Get(MasterHTTP + GetWebsiteAPI(hostID))
+	ctx, err := masterGet(MasterHTTP + GetWebsiteAPI(hostID))
 	if err != nil {
 		log.Error(err)
 		return
@@ -335,12 +365,14 @@ func GetWebsite(hostID string) {
 	GetWebsitePoint(data.HostID)
 }
 
+// DelWebsite 从内存移除站点。
 func DelWebsite(hostID string) {
 	AllWebsiteData.Delete(hostID)
 }
 
+// GetWebsitePoint 拉取单个站点的监测点。
 func GetWebsitePoint(hostID string) {
-	ctx, err := gt.Get(MasterHTTP + GetWebsitePointAPI(hostID))
+	ctx, err := masterGet(MasterHTTP + GetWebsitePointAPI(hostID))
 	if err != nil {
 		log.Error(err)
 		return
@@ -357,6 +389,7 @@ func GetWebsitePoint(hostID string) {
 	WebsitePointDataMap.Store(hostID, data)
 }
 
+// IPInfo 探针自身 IP 与属地。
 type IPInfo struct {
 	IP      string
 	Address string
@@ -367,6 +400,7 @@ const GetMyIPInfoUrl = "https://www.ip.cn/api/index?ip=&type=0"
 var MyIP *IPInfo
 var MyIPOnce sync.Once
 
+// GetMyIP 返回探针 IP 信息（只查询或初始化一次）。
 func GetMyIP() *IPInfo {
 	// master 内置监测器会预置本机地址，避免启动时请求外部 IP 接口
 	if MyIP != nil {
@@ -390,6 +424,7 @@ func getIPAddr() *IPInfo {
 	}
 }
 
+// GetMasterHTTP 返回 master 的 HTTP 地址。
 func GetMasterHTTP() string {
 	url, err := conf.YamlGetString("masterHTTP")
 	if err != nil {
@@ -398,6 +433,7 @@ func GetMasterHTTP() string {
 	return url
 }
 
+// AnalysisBody 校验 master 响应并取出 data 字段。
 func AnalysisBody(jsonStr string) (any, error) {
 	body := &ginHelper.ResponseJson{}
 	err := json.Unmarshal([]byte(jsonStr), &body)
@@ -417,6 +453,7 @@ func AnalysisBody(jsonStr string) (any, error) {
 	return body.Date, nil
 }
 
+// AnalysisData 解析 master 响应到目标结构，code!=0 或 data 为空时报错。
 func AnalysisData(jsonStr string, data any) error {
 	body, err := AnalysisBody(jsonStr)
 	if err != nil {
@@ -453,6 +490,7 @@ type RequestMetrics struct {
 	ErrorKind  string `json:"errorKind,omitempty"`
 }
 
+// MonitorLog 一条待上报的监测日志。
 type MonitorLog struct {
 	LogType         string // Info  Alert Error
 	Time            string
@@ -475,6 +513,7 @@ type MonitorLog struct {
 	Metrics         *RequestMetrics
 }
 
+// Struct2Buf 把结构体按小端二进制序列化。
 func Struct2Buf(any2 any) []byte {
 	buf := new(bytes.Buffer)
 	err := binary.Write(buf, binary.LittleEndian, any2)
@@ -529,33 +568,68 @@ func request(url string) (int, int64, *RequestMetrics, error) {
 // requestOnce 执行一次站点请求，并通过 httptrace 拆分各阶段耗时。
 // 不用 gathertool：它在读 Body 时会忽略 io.ErrUnexpectedEOF，
 // 服务端 Content-Length 未写满就断开时会被误判为正常（老 bug）。
-func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
-	var dnsStart, connectStart, tlsStart, firstByte time.Time
-	var dnsMs, connectMs, tlsMs int64
+// traceTimings 收集一次请求各阶段的时间点与耗时。
+// 放在结构体里是为了把 httptrace 的回调从 requestOnce 中抽离，便于阅读与复用。
+type traceTimings struct {
+	dnsStart, connectStart, tlsStart, firstByte time.Time
+	dnsMs, connectMs, tlsMs                     int64
+}
 
-	trace := &httptrace.ClientTrace{
-		DNSStart: func(httptrace.DNSStartInfo) { dnsStart = time.Now() },
+// trace 返回绑定到 t 的 httptrace 回调。
+func (t *traceTimings) trace() *httptrace.ClientTrace {
+	return &httptrace.ClientTrace{
+		DNSStart: func(httptrace.DNSStartInfo) { t.dnsStart = time.Now() },
 		DNSDone: func(httptrace.DNSDoneInfo) {
-			if !dnsStart.IsZero() {
-				dnsMs += time.Since(dnsStart).Milliseconds()
+			if !t.dnsStart.IsZero() {
+				t.dnsMs += time.Since(t.dnsStart).Milliseconds()
 			}
 		},
-		ConnectStart: func(_, _ string) { connectStart = time.Now() },
+		ConnectStart: func(_, _ string) { t.connectStart = time.Now() },
 		ConnectDone: func(_, _ string, _ error) {
-			if !connectStart.IsZero() {
-				connectMs += time.Since(connectStart).Milliseconds()
+			if !t.connectStart.IsZero() {
+				t.connectMs += time.Since(t.connectStart).Milliseconds()
 			}
 		},
-		TLSHandshakeStart: func() { tlsStart = time.Now() },
+		TLSHandshakeStart: func() { t.tlsStart = time.Now() },
 		TLSHandshakeDone: func(tls.ConnectionState, error) {
-			if !tlsStart.IsZero() {
-				tlsMs += time.Since(tlsStart).Milliseconds()
+			if !t.tlsStart.IsZero() {
+				t.tlsMs += time.Since(t.tlsStart).Milliseconds()
 			}
 		},
-		GotFirstResponseByte: func() { firstByte = time.Now() },
+		GotFirstResponseByte: func() { t.firstByte = time.Now() },
 	}
+}
 
-	ctx := httptrace.WithClientTrace(context.Background(), trace)
+// ttfb 返回首字节耗时；没拿到首字节时退回总耗时。
+func (t *traceTimings) ttfb(start time.Time, cost time.Duration) int64 {
+	if t.firstByte.IsZero() {
+		return cost.Milliseconds()
+	}
+	return t.firstByte.Sub(start).Milliseconds()
+}
+
+// fill 把各阶段耗时写入指标。
+func (t *traceTimings) fill(m *RequestMetrics) {
+	m.DNSMs, m.ConnectMs, m.TLSMs = t.dnsMs, t.connectMs, t.tlsMs
+}
+
+// fillTLSCert 记录证书剩余天数与 TLS 版本，HTTP 站点自动跳过。
+func fillTLSCert(m *RequestMetrics, resp *http.Response) {
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return
+	}
+	leaf := resp.TLS.PeerCertificates[0]
+	m.CertDays = int(time.Until(leaf.NotAfter).Hours() / 24)
+	m.TLSVersion = tlsVersionName(resp.TLS.Version)
+}
+
+// requestOnce 执行一次站点请求，并通过 httptrace 拆分各阶段耗时。
+// 不用 gathertool：它在读 Body 时会忽略 io.ErrUnexpectedEOF，
+// 服务端 Content-Length 未写满就断开时会被误判为正常（老 bug）。
+func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
+	timing := &traceTimings{}
+	ctx := httptrace.WithClientTrace(context.Background(), timing.trace())
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawUrl, nil)
 	if err != nil {
 		return 0, 0, &RequestMetrics{ErrorKind: "request"}, err
@@ -578,10 +652,12 @@ func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
 	cost := time.Since(start)
 	if err != nil {
 		m := &RequestMetrics{
-			DNSMs: dnsMs, ConnectMs: connectMs, TLSMs: tlsMs,
-			TTFBMs: cost.Milliseconds(), TotalMs: cost.Milliseconds(),
-			Redirects: redirects, ErrorKind: "other",
+			TTFBMs:    cost.Milliseconds(),
+			TotalMs:   cost.Milliseconds(),
+			Redirects: redirects,
+			ErrorKind: "other",
 		}
+		timing.fill(m)
 		if isTimeoutError(err) {
 			m.ErrorKind = "timeout"
 		}
@@ -591,20 +667,14 @@ func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
 		_ = resp.Body.Close()
 	}()
 
-	ttfb := cost.Milliseconds()
-	if !firstByte.IsZero() {
-		ttfb = firstByte.Sub(start).Milliseconds()
-	}
+	ttfb := timing.ttfb(start, cost)
 	m := &RequestMetrics{
-		DNSMs: dnsMs, ConnectMs: connectMs, TLSMs: tlsMs,
-		TTFBMs: ttfb, Redirects: redirects,
-		Proto: resp.Proto,
+		TTFBMs:    ttfb,
+		Redirects: redirects,
+		Proto:     resp.Proto,
 	}
-	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
-		leaf := resp.TLS.PeerCertificates[0]
-		m.CertDays = int(time.Until(leaf.NotAfter).Hours() / 24)
-		m.TLSVersion = tlsVersionName(resp.TLS.Version)
-	}
+	timing.fill(m)
+	fillTLSCert(m, resp)
 
 	written, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, monitorMaxBodyBytes))
 	m.Size = written

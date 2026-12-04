@@ -99,9 +99,10 @@
 
 
 \## v0.0.5
-* \[] 增加AI测试覆盖
-* \[] 完成AI测评优化， p0,p1,p2
-* \[] 提升代码阅读性：增加注释，冗余方法精简，超长方法优化
+
+* \[ok] 增加AI测试覆盖
+* \[ok] 完成AI测评优化， p0,p1,p2
+* \[ok] 提升代码阅读性：增加注释，冗余方法精简，超长方法优化
 * \[] 在线工具 IP属地已失效需要重构
 * \[] 在线工具 DNS查询已失效需要重构
 * \[] 实现接口测试
@@ -113,158 +114,10 @@
 * \[] 手动测试与AI测试
 * \[] 修改bug
 
-AI测评优化:
-
-P0 致命:
-1.
-问题： JWT 实际永不过期：签发时写的是自定义 claim "Expire"，而 jwt.Parse 只认标准 exp；JWT.IsExpire() 全项目从未被调用
-位置： common@v0.1.3/utils/jwt.go:29、routers/base.go:167-169、handler/page.go:63
-
-2. 
-问题：默认口令 admin/123 + 明文比较 + 零爆破防护；JWT secret 硬编码 "website-monitor"（common 库还有更弱的兜底 "mange-common"）
-位置：conf/app.yaml:16-24、handler/api.go:26、common/conf/yaml.go:208
-
-3. 
-问题：/data/* 与 /test/* 两组路由完全没有鉴权
-位置：routers/base.go:145-159
-
-4. 
-问题：UDP 业务 handler 在收包 goroutine 里同步执行，且库内无任何 recover
-位置：udp_comm@v0.0.1/servers.go:126,147-156（无 recover）、udpServer/base.go:44-73
-
-5. 
-问题：裸 goroutine 里解引用 nil：ctx, _ := gt.Get(...) 后直接用 ctx.Resp / ctx.Req
-位置：dao/website.go:317-322（website.Add 的 go func 里）、website_api.go:1049-1052（requester）
-
-6. 
-问题：Edit 可凭空创建/篡改任意站点：addWebsite 就是 DB.Set（bolt Put 即建），Edit 前不 Select 校验、不重算 HostID
-位置：dao/website.go:206-224、handler/website_api.go:442-499
-
-
-P1 严重
-
-问题：邮件 SMTP 在 UDP 收包路径内同步发送，且 ACK 在 handler 之后才回
-位置：dao/alert.go:593,630 → servers.go:154,156
-
-问题：删除站点不级联：只删 5 张表，报警、AlertWebsiteTable、爬取 URL、日志文件、历史全成孤儿
-位置：dao/website.go:182-204
-
-问题：扫描在跑时删站，扫描结束把数据写回来
-位置：dao/scan.go:89-96
-
-问题：Add/Edit 写 3 张表用 3 个独立事务
-位置：dao/website.go:112-132,206-224
-
-问题：AlertAllClear 只清 AlertTable，不清 AlertWebsiteTable
-位置：dao/alert.go:536-538、计数读在 :171-190
-
-问题：清空报警不重置 MonitorStatus.AlertOpen 与冷却键
-位置：alert.go:525-534 vs monitor_status.go:179-214
-
-问题：上报协议是 | 分隔 19 字段，中间还插了一段 JSON，靠"第 18 段是否以 { 开头"猜版本，字段内零转义
-位置：monitor/business/website.go:105-108、dao/monitor_log.go:139-179
-
-问题：证书监测恰好拿不到"过期/自签"证书：未设 InsecureSkipVerify，链校验失败时 VerifyPeerCertificate 不执行 → cert == nil
-位置：dao/ssl_certificate.go:29-47
-
-问题：client.Get() 的响应体永不关闭，且每次新建 Transport
-位置：dao/ssl_certificate.go:29,41
-
-问题：dns.go ns→ms 除以 1e5（应为 1e6），三处复制粘贴
-位置：dao/dns.go:37,79,124
-
-问题：全局 *rand.Rand 被多个扫描 goroutine 并发调用
-位置：dao/scan.go:351,355
-
-问题：扫描无页数上限（MaxCount 声明了从未读），ScanDepth 无上限；每小时按站点裸起 goroutine（无并发上限、无 recover）
-位置：dao/scan.go:26,108-129、business/scan.go:34-44
-
-问题：SSRF：requester/execute、新增站点、监测点全部用用户可控 URL 直接外呼；gathertool 默认 InsecureSkipVerify: true；响应体无大小上限
-位置：website_api.go:1022、dao/website.go:94、website_api.go:654、gathertool@v0.4.7/req.go:291-292
-
-问题：邮件 Open 字段默认 false，Send() 静默 return；测试接口仍回"已发送请注意查收"
-位置：entity/mail.go:10、dao/mail.go:58-62、handler/api.go:124-126
-
-
-P2 中
-
-问题：alert.set() 仍是多值存单 key 再读改写：AlertTable 与 AlertWebsiteTable 两个事务，后者是 JSON ID 列表
-位置：dao/alert.go:64-85
-
-问题：Page() 每次全表扫描 + 全量 JSON 反序列化，再内存过滤排序；GetAtWebsite 是 id×全表双层循环 O(n²)
-位置：dao/alert.go:111-138,216-294,140-164
-
-问题：保留策略仍然缺失：LogSaveDay 字段全项目零读取，日志文件与报警表无上限
-位置：entity/master_conf.go:5、dao/monitor_log.go
-
-问题：每 1 秒为每个站点起一个 goroutine，在"是否到期"之前；并发满时静默丢弃
-位置：monitor/business/base.go:89-104
-
-问题：sync.Map 整体赋值替换（AllWebsiteData = sync.Map{}），与探测循环的 Range/Store 并发无同步
-位置：monitor/business/website.go:20-22、base.go:289
-
-问题：RateItem-- 只在"拿到信号量 + CAS 成功"时递减
-位置：base.go:145-168
-
-问题：/api 只挂 AuthAPI，无 CSRF；CSRF 只保护登录页
-位置：routers/base.go:36-41,66
-
-问题：破坏性操作用 GET：删站点、清空监测点、报警已读/删除/清空、清空历史、登出
-位置：routers/base.go:67,76,86,99,101,103,104,109,134	
-
-问题：ginHelper.CsrfAuthKey = "123456789" 公开默认，csrf.Secure(false)，项目从未覆盖
-位置：common@v0.1.3/ginHelper/csrf.go:17,26-28
-
-问题：GET /api/mail/info 明文回传 SMTP 授权码；授权码明文落 data.db
-位置：handler/api.go:99-107、entity/mail.go:6
-
-问题：探针通道回退到库内置公开口令 DefaultConnectCode="c" / DefaultSecretKey="12345678"；当前配置 qwert/abc123!@ 同样弱
-位置：builtin.go:60-67、udp_comm@v0.0.1/constant.go
-
-问题：传输层 DES-ECB + 无 MAC
-位置：udp_comm@v0.0.1/protocol.go:196-239
-
-问题：生产 gin.SetMode(gin.DebugMode)，未设 SetTrustedProxies
-位置：main.go:31
-
-问题：静态/模板/日志/DB 路径全部依赖 CWD（./static、views/**/*、./log/、./data.db）
-位置：routers/base.go:24,27、dao/db.go:62
-
-问题："探针是否在工作"只看进程内存 sync.Map，重启即清零；无租约/owner
-位置：dao/monitor_status.go:27,48-53、builtin.go:141-168
-
-问题：扫描计划用"定时器相位 + (now-created)/3600 % ScanRate == 0"
-位置：business/scan.go:14,34,46
-
-问题：参数静默钳制：MonitorRate<1 直接改成 15、ScanRate<1→24、UriDepth<1→2，仍返回成功
-位置：handler/website_api.go:51-83
-
-问题：响应语义不统一：业务错误一律 HTTP 200 + code:1；404/405 也返回 200
-位置：ginHelper/rw.go:182-189、handler/page.go:35-42
-
-问题：GET /api/requester/history/creat 绑到了 RequesterHistoryDelete
-位置：routers/base.go:135
-
-问题：调试残留暴露成 API：MonitorIPAddr 串行对所有探针发 UDP 但只返回 "ok"，且 GetClientList2 缺 Servers == nil 判断
-位置：handler/website_api.go:727-731、dao/udp.go:210-229
-
-问题：空实现仍在暴露：备案 GetICP 函数体整体注释掉，只返回 {host}；requester 多个目录接口只 log.Info(c) 返回空 200
-位置：dao/icp.go:10-51、website_api.go:1198-1208	
-
-问题：无优雅退出：两个 main 都没有 signal/Shutdown
-位置：master/main.go、monitor/main.go
-
-问题：分页是"可选"：size<=0 直接返回全量；AlertWebsite/RequesterHistoryList 根本不分页
-位置：dao/alert.go:277-280、website_api.go:794-809
-
-问题：ThisFile：DeleteMonitorStatus 只在 handler 调，DAO 契约不完整；Del + handler 各发一次 NoticeDelWebsite
-位置：website_api.go:265-267、dao/website.go:199-201
-
-问题：历史记录 8 套同构类型 × 3 方法（24 个方法逐字重复），上限 >100 裁剪后再 append → 实际稳定在 101 条
-位置：dao/history.go:47-53,57-204
 
 
 \## v0.0.6
+
 * \[] 新增在线工具  tcp|udp端口扫描  （支持指定monitor来执行）
 * \[] 新增在线工具  半开扫描（TCP SYN）  （支持指定monitor来执行）
 * \[] 新增在线工具   MAC地址扫描  （支持指定monitor来执行）
@@ -275,7 +128,8 @@ P2 中
 
 
 
-\## v0.0.7 
+\## v0.0.7
+
 * \[] 渗透测试 -  黑盒（Black Box）渗透
 * \[] 渗透测试 - 漏洞扫描
 * \[] 渗透测试 - 网络协议与活跃主机发现
@@ -310,8 +164,8 @@ Database Scanner（如图1-54所示）、NGSSQuirreL，以及SQL空口令扫描�
 
 
 4. 上传漏洞扫描
-例如：正常的上传路径是“http://www.xxx.com/net op/upload/01.jpg”，但黑客可使用“\\0”来构造filepath为“http://www.xxx.com.cn/netop.asp \\0/01.jpg”，
-这样当服务器接收filepath数据时，就会简单地看到“netop.asp”后面的“\\0”后，认为filepath数据到此就结束了，此时上传文件就被保存为www.xxx.com.cn/netop.asp。
+例如：正常的上传路径是“http://www.xxx.com/net op/upload/01.jpg”，但黑客可使用“\\\\0”来构造filepath为“http://www.xxx.com.cn/netop.asp \\\\0/01.jpg”，
+这样当服务器接收filepath数据时，就会简单地看到“netop.asp”后面的“\\\\0”后，认为filepath数据到此就结束了，此时上传文件就被保存为www.xxx.com.cn/netop.asp。
 利用这个上传漏洞就可以上传ASP木马，再连接上传的网页，进而控制整个网站系统了。
 
 
@@ -324,7 +178,7 @@ Database Scanner（如图1-54所示）、NGSSQuirreL，以及SQL空口令扫描�
 
 7. http 报文攻击方式
 这里有个有意思的事情，我在查询http报文资料的时候，发现有一种攻击方法，称之为slow header和 slow post，这里来解释下是什么意思。
-slow header：表示客户端连接到服务器后，通过慢速度发送数据，但是一直不发送\\r\\n\\r\\n，服务器一直在接收，所以始终占着服务器连接，当该种连接过多时，会导致服务器连接数满，从而不能接收新的请求。
+slow header：表示客户端连接到服务器后，通过慢速度发送数据，但是一直不发送\\\\r\\\\n\\\\r\\\\n，服务器一直在接收，所以始终占着服务器连接，当该种连接过多时，会导致服务器连接数满，从而不能接收新的请求。
 slow post: 这里指的是，通过post发送数据，但是将Content-Length设置的很大，还是每次只发送很小的数据，和上述一样，当该种连接过多时候，会导致服务器连接数满，从而不能接收新的请求。
 
 参考: https://www.cnblogs.com/NoneID/p/17513530.html
@@ -343,6 +197,4 @@ Webshell管理工具：   冰蝎    中国蚁剑    哥斯拉
 10. 设备指纹探测。根据扫描返回的数据包匹配TCP/IP协议栈指纹来识别不同的操作系统和设备
 
 ```
-
-
 

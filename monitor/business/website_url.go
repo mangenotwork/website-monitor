@@ -1,16 +1,17 @@
 package business
 
 import (
-	"github.com/mangenotwork/common/log"
-	gt "github.com/mangenotwork/gathertool"
 	"sync"
+
+	"github.com/mangenotwork/common/log"
 )
 
 // WebsiteUrlDataMap 监测网站扫描到的url
 var WebsiteUrlDataMap sync.Map
 
+// SetWebsiteUrlData 从 master 拉取并缓存站点的随机监测 URL 池。
 func SetWebsiteUrlData(hostId string) {
-	ctx, err := gt.Get(MasterHTTP + GetWebsiteAllUrlAPI(hostId))
+	ctx, err := masterGet(MasterHTTP + GetWebsiteAllUrlAPI(hostId))
 	if err != nil {
 		log.Error(err)
 		return
@@ -27,6 +28,7 @@ func SetWebsiteUrlData(hostId string) {
 	WebsiteUrlDataMap.Store(hostId, allUrl)
 }
 
+// GetWebsiteUrlDataMap 返回站点的 URL 池，未加载时返回空切片。
 func GetWebsiteUrlDataMap(hostId string) []string {
 	v, ok := WebsiteUrlDataMap.Load(hostId)
 	if !ok {

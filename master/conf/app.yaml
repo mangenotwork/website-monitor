@@ -1,6 +1,8 @@
 # app相关基础信息
 app:
   name: "Website Monitor"
+  # dev: 允许弱口令登录（仅限本机调试）；prod: 拒绝弱口令登录
+  runType: "dev"
 
 # http服务
 httpServer:
@@ -13,21 +15,43 @@ udpServer:
   prod: 18889
 
 # user
+# 口令支持两种写法：
+#   1) pbkdf2 哈希（推荐）：执行 ./master -genpass '你的密码' 生成，整串粘贴到 password
+#   2) 明文（兼容旧配置）：prod 环境会拒绝弱口令登录
 user:
   -
     name: "admin"
-    password: "123"
+    password: "$pbkdf2-sha256$120000$JJ9EXtC2nG7fQrZwpY59fA$NcDHiekyyHnGDd6zEMODJyjdEdPAuqjYhFbpvlx46NA"
 
 # jwt设置
 jwt:
-  secret: "website-monitor"
+  # 留空或使用已知弱值时会自动生成随机密钥并存入数据表；
+  # 也可以在部署时填随机长字符串（如 openssl rand -hex 32）。
+  secret: ""
   expire: 86400
+
+# 信任的反向代理 IP（逗号分隔）。留空表示不信任任何代理头，
+# 部署在 nginx 后面时填写代理地址，否则登录限流看到的都是代理 IP。
+trustedProxies: ""
+
+# 是否允许 master 主动请求内网/回环地址。
+# 默认 false，避免请求器/新增站点被用来探测内网与云元数据；
+# 如需监测内网站点，设为 true（云元数据地址 169.254.169.254 始终禁止）。
+allowPrivateTargets: false
+
+# 探针拉取 /data 配置的口令；留空则复用 connSecret。
+# 生产环境建议单独设置一个随机长字符串，并同步到探针的 app.yaml。
+dataToken: ""
 
 # 存放监测日志的路径
 logPath: "./log/"
 
-connCode: qwert
-connSecret: abc123!@
+# 保留策略（天）：0 表示不自动清理
+logSaveDay: 30
+alertSaveDay: 30
+
+connCode: "wm-8f3c2a"
+connSecret: "Vq7#rM2!"
 
 # master 内置监测器：没有部署外部探针时也能监测。
 # 外部探针正在上报的站点会交给它；外部探针没拉到配置/长时间不上报时内置探针继续兜底。

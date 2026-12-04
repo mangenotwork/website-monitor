@@ -95,7 +95,7 @@
                 <li><a class="dropdown-item" href="/instructions">
                     <svg class="icon sm"><use href="#i-book"/></svg>使用说明</a></li>
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item danger" href="/api/out">
+                <li><a class="dropdown-item danger" href="#" onclick="fetch(&quot;/api/out&quot;,{method:&quot;POST&quot;}).then(function(){location.pathname=&quot;/&quot;});return false;">
                     <svg class="icon sm"><use href="#i-external"/></svg>退出登录</a></li>
             </ul>
         </div>

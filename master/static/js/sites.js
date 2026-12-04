@@ -132,7 +132,7 @@ const app = createApp({
 
                 for (let i = 0; i < ids.length; i++) {
                     try {
-                        const resp = await fetch("/api/website/delete/" + ids[i]);
+                        const resp = await fetch("/api/website/delete/" + ids[i], { method: "POST" });
                         const data = await resp.json();
                         if (data.code === 0) ok++;
                         else fail++;

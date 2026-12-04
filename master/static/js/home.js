@@ -203,7 +203,7 @@ const app = createApp({
         deleteWebsite: function (item) {
             const t = this;
             UI.confirm("删除站点监测", "将删除 " + item.host + " 的全部监测配置与监测点，此操作不可撤销。", function () {
-                common.AjaxGet("/api/website/delete/" + item.hostID, function (data) {
+                common.AjaxPost("/api/website/delete/" + item.hostID, {}, function (data) {
                     UI.toast(data.msg || "");
                     if (data.code === 0) setTimeout(function () { location.reload(); }, 400);
                 });

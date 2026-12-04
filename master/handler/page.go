@@ -3,12 +3,12 @@ package handler
 import (
 	"net/http"
 
+	"website-monitor/master/auth"
 	"website-monitor/master/constname"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mangenotwork/common/conf"
 	"github.com/mangenotwork/common/ginHelper"
-	"github.com/mangenotwork/common/utils"
 )
 
 func ginH(h gin.H) gin.H {
@@ -19,9 +19,9 @@ func ginH(h gin.H) gin.H {
 	return h
 }
 
-// appVersion 写死版本号，每次大版本更新改此处
+// appVersion 返回展示用版本号，统一在 constname.MasterVersion 维护
 func appVersion() string {
-	return "v0.0.4"
+	return constname.MasterVersion
 }
 
 // appRunType 读取 app.yaml 中 app.runType
@@ -32,15 +32,17 @@ func appRunType() string {
 	return "dev"
 }
 
+// NotFond 处理 404/405 与未匹配路由。
 func NotFond(c *gin.Context) {
 	c.HTML(
-		http.StatusOK,
+		http.StatusNotFound,
 		"not_fond.html",
 		ginH(gin.H{}),
 	)
 	return
 }
 
+// ErrPage 渲染通用错误页。
 func ErrPage(c *gin.Context) {
 	msg := c.Query("msg")
 	c.HTML(
@@ -54,17 +56,15 @@ func ErrPage(c *gin.Context) {
 	return
 }
 
+// LoginPage 渲染登录页。
 func LoginPage(c *gin.Context) {
 	token, _ := c.Cookie(constname.UserToken)
 
 	if token != "" {
-
-		j := utils.NewJWT(conf.Conf.Default.Jwt.Secret, conf.Conf.Default.Jwt.Expire)
-		if err := j.ParseToken(token); err == nil {
+		if _, err := auth.Parse(token); err == nil {
 			c.Redirect(http.StatusFound, "/home")
 			return
 		}
-
 	}
 
 	c.HTML(
@@ -77,6 +77,7 @@ func LoginPage(c *gin.Context) {
 	return
 }
 
+// HomePage 渲染首页面板。
 func HomePage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -88,6 +89,7 @@ func HomePage(c *gin.Context) {
 	return
 }
 
+// MonitorPage 渲染探针管理页。
 func MonitorPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -99,6 +101,7 @@ func MonitorPage(c *gin.Context) {
 	return
 }
 
+// SitesPage 渲染站点列表页。
 func SitesPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -110,6 +113,7 @@ func SitesPage(c *gin.Context) {
 	return
 }
 
+// AlertPage 渲染报警页。
 func AlertPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -121,6 +125,7 @@ func AlertPage(c *gin.Context) {
 	return
 }
 
+// ToolPage 渲染工具页。
 func ToolPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -132,6 +137,7 @@ func ToolPage(c *gin.Context) {
 	return
 }
 
+// TestAPIPage 渲染 API 测试页。
 func TestAPIPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -143,6 +149,7 @@ func TestAPIPage(c *gin.Context) {
 	return
 }
 
+// TestStressPage 渲染压力测试页。
 func TestStressPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -154,6 +161,7 @@ func TestStressPage(c *gin.Context) {
 	return
 }
 
+// TestPenetrationPage 渲染渗透测试页。
 func TestPenetrationPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -165,6 +173,7 @@ func TestPenetrationPage(c *gin.Context) {
 	return
 }
 
+// OperationPage 渲染运维页。
 func OperationPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -176,6 +185,7 @@ func OperationPage(c *gin.Context) {
 	return
 }
 
+// InstructionsPage 渲染使用说明页。
 func InstructionsPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,
@@ -187,6 +197,7 @@ func InstructionsPage(c *gin.Context) {
 	return
 }
 
+// RequesterPage 渲染请求器页。
 func RequesterPage(c *gin.Context) {
 	c.HTML(
 		http.StatusOK,

@@ -10,6 +10,7 @@ type WebSitePoint struct {
 	URL    []string `json:"url"`
 }
 
+// GetWebSitePoint 返回站点监测点与数量。
 func GetWebSitePoint(hostId string) ([]string, int64) {
 	value, ok := WebsitePointDataMap.Load(hostId)
 	if !ok {

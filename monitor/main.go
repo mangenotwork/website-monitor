@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/mangenotwork/common/conf"
 	"github.com/mangenotwork/common/log"
 	udp "github.com/mangenotwork/udp_comm"
@@ -45,6 +47,17 @@ func main() {
 		secretKey = udp.DefaultSecretKey
 	}
 
+	// /data 接口要求与 master 相同的共享口令，优先使用 dataToken
+	dataToken, err := conf.YamlGetString("dataToken")
+	if err != nil || dataToken == "" {
+		dataToken = secretKey
+	}
+	business.DataToken = dataToken
+
+	if err := checkUDPConf(connectCode, secretKey); err != nil {
+		panic("探针通道配置不安全: " + err.Error())
+	}
+
 	client, err := udp.NewClient(master, udp.ClientConf{
 		Name:        clientName,
 		ConnectCode: connectCode,
@@ -81,4 +94,26 @@ func randStringBytes(n int) string {
 		b[i] = letterBytes[rand.Intn(len(letterBytes))]
 	}
 	return string(b)
+}
+
+var weakUDPSecrets = map[string]struct{}{
+	"":         {},
+	"12345678": {},
+	"abc123!@": {},
+	"password": {},
+	"00000000": {},
+}
+
+// checkUDPConf 校验 connCode/connSecret，弱口令直接拒绝启动。
+func checkUDPConf(code, secret string) error {
+	if len(secret) != 8 {
+		return fmt.Errorf("connSecret 必须是 8 个字符（当前 %d）", len(secret))
+	}
+	if _, weak := weakUDPSecrets[secret]; weak {
+		return fmt.Errorf("connSecret 使用了默认/示例弱口令，请修改")
+	}
+	if code == "" || code == "c" || code == "qwert" {
+		return fmt.Errorf("connCode 不能为空或使用默认值")
+	}
+	return nil
 }

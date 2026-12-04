@@ -52,10 +52,11 @@ type WebsiteScanCheckUp struct {
 	Host         string `json:"host"`         // 主键与website Host对应
 	HostID       string `json:"hostID"`       // key 键
 	ScanDepth    int64  `json:"uriDepth"`     // 扫描站点深度 默认 2
-	ScanRate     int64  `json:"scanRate"`     // 扫描网站频率  单位秒
+	ScanRate     int64  `json:"scanRate"`     // 扫描频率，单位小时（0 表示不扫描）
 	ScanExtLinks bool   `json:"scanExtLinks"` // 是否检查外链,对比上一次扫描数据判别外链是否变化
 	ScanBadLink  bool   `json:"scanBadLink"`  // 是否扫描死链接
 	ScanTDK      bool   `json:"scanTDK"`      // 是否扫描进行TDK检查
+	LastScan     int64  `json:"lastScan"`     // 上次扫描时间（unix 秒），用于计算下次扫描
 	// TODO... 安全扫描， Sql注入, XSS等等...
 }
 

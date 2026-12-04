@@ -14,6 +14,7 @@ import (
 	gt "github.com/mangenotwork/gathertool"
 )
 
+// WebsiteEr 站点及其配置的数据访问接口。
 type WebsiteEr interface {
 	Add(data *entity.Website, alarmRule *entity.WebsiteAlarmRule, scan *entity.WebsiteScanCheckUp) error
 
@@ -36,8 +37,8 @@ type WebsiteEr interface {
 	// GetScanCheckUp 获取扫描规则
 	GetScanCheckUp(hostID string) (*entity.WebsiteScanCheckUp, error)
 
-	// AlertList 报警列表
-	AlertList()
+	// MarkScan 记录站点本次扫描时间
+	MarkScan(hostID string, at int64) error
 
 	// GetWebSiteUrl 获取采集的网站Url
 	GetWebSiteUrl(hostId string) (*entity.WebSiteUrl, error)
@@ -54,21 +55,6 @@ type WebsiteEr interface {
 	// CollectTDK 采集网站页面基础信息 - 刷新功能
 	CollectTDK(host string) *entity.TDKI
 
-	// CollectDNS 采集网站DNS信息 - 刷新功能
-	CollectDNS(host string) error
-
-	// CollectIPAddr 采集网站IP和属地 - 刷新功能
-	CollectIPAddr(host string) error
-
-	// CollectSSLCertificateInfo 采集网站证书信息 - 刷新功能
-	CollectSSLCertificateInfo(host string) error
-
-	// CollectWhois 采集网站Whois信息 - 刷新功能
-	CollectWhois(host string) error
-
-	// CollectICP 采集网站ipc信息 - 刷新功能
-	CollectICP(host string) error
-
 	// SetPoint  设置网站监测点url
 	SetPoint(hostID, url string) error
 
@@ -82,79 +68,88 @@ type WebsiteEr interface {
 	ClearPoint(hostID string) error
 }
 
+// NewWebsite 返回站点 DAO 实例。
 func NewWebsite() WebsiteEr {
 	return new(websiteDao)
 }
 
 type websiteDao struct{}
 
+// Add 新增站点：先校验可访问性，再写入站点/报警规则/扫描配置，最后异步采集信息与扫描。
 func (w *websiteDao) Add(data *entity.Website, rule *entity.WebsiteAlarmRule, scan *entity.WebsiteScanCheckUp) error {
-	// 检查站点是否可访问；限制 10s，与探针请求超时一致，
-	// 避免不可达站点让创建接口长时间无响应。
-	ctx, err := gt.Get(data.Host, gt.ReqTimeOut(10))
-	if err != nil {
+	if _, err := w.validateHost(data); err != nil {
+		return err
+	}
+	if err := w.saveAddRecords(data, rule, scan); err != nil {
 		return err
 	}
 
-	if !InspectCode(ctx.StateCode) {
-		return fmt.Errorf("网站:%s 请求状态码为 %d , 无法添加。", data.Host, ctx.StateCode)
+	w.startCollectJobs(data, scan.ScanDepth)
+	return nil
+}
+
+// validateHost 校验站点可访问，并把 host 的 md5 写回 HostID。
+// 同一 host 重复添加会返回错误，避免覆盖已有监测配置。
+func (w *websiteDao) validateHost(data *entity.Website) (string, error) {
+	// 限制超时并做 SSRF 校验；不可达/内网地址直接拒绝
+	code, err := SafeTargetStatusCode(data.Host)
+	if err != nil {
+		return "", fmt.Errorf("网站 %s 无法访问: %w", data.Host, err)
+	}
+	if !InspectCode(code) {
+		return "", fmt.Errorf("网站:%s 请求状态码为 %d , 无法添加。", data.Host, code)
 	}
 
 	hostKey := utils.GetMD5Encode(data.Host)
 	data.HostID = hostKey
 
-	// 判断是否存在
 	has, _ := w.Select(hostKey)
 	if has.Host == data.Host {
-		return fmt.Errorf("网站:%s 已创建监测, 无法重复添加。", data.Host)
+		return "", fmt.Errorf("网站:%s 已创建监测, 无法重复添加。", data.Host)
 	}
+	return hostKey, nil
+}
 
-	err = w.addWebsite(data)
-	if err != nil {
-		return err
-	}
-
-	// 保存报警规则信息
+// saveAddRecords 在同一个事务里写入站点、报警规则与扫描配置，
+// 避免中途失败留下“有站点没规则”的半成品数据。
+func (w *websiteDao) saveAddRecords(data *entity.Website, rule *entity.WebsiteAlarmRule, scan *entity.WebsiteScanCheckUp) error {
 	rule.Host = data.Host
-	rule.HostID = hostKey
-
-	err = w.addWebsiteAlarmRule(rule)
-	if err != nil {
-		return err
-	}
-
-	// 保存扫描规则信息
+	rule.HostID = data.HostID
 	scan.Host = data.Host
-	scan.HostID = hostKey
-	err = w.addWebsiteScanCheckUp(scan)
-	if err != nil {
-		return err
-	}
+	scan.HostID = data.HostID
 
-	// 异步获取网站信息
+	return DB.Update(func(tx *bolt.Tx) error {
+		if err := setJSONInTx(tx, WebSiteTable, data.HostID, data); err != nil {
+			return err
+		}
+		if err := setJSONInTx(tx, WebsiteAlarmRuleTable, data.HostID, rule); err != nil {
+			return err
+		}
+		return setJSONInTx(tx, WebsiteScanCheckUpTable, data.HostID, scan)
+	})
+}
+
+// startCollectJobs 异步采集站点信息、扫描 URL 并通知探针刷新配置。
+func (w *websiteDao) startCollectJobs(data *entity.Website, scanDepth int64) {
 	go func() {
-		_ = w.SaveCollectInfo(data.Host, hostKey)
+		_ = w.SaveCollectInfo(data.Host, data.HostID)
 	}()
-
-	// 异步执行扫描
 	go func() {
-		Scan(data.Host, hostKey, scan.ScanDepth)
+		Scan(data.Host, data.HostID, scanDepth)
 	}()
-
-	// 异步通知监测器更新监测网站
 	go func() {
 		NoticeUpdateWebsite(data.HostID)
 	}()
-
-	return err
 }
 
+// GetAlarmRule 读取站点报警规则，缺省值由调用方兜底。
 func (w *websiteDao) GetAlarmRule(hostID string) (*entity.WebsiteAlarmRule, error) {
 	value := &entity.WebsiteAlarmRule{}
 	err := DB.Get(WebsiteAlarmRuleTable, hostID, &value)
 	return value, err
 }
 
+// GetScanCheckUp 读取站点扫描配置。
 func (w *websiteDao) GetScanCheckUp(hostID string) (*entity.WebsiteScanCheckUp, error) {
 	value := &entity.WebsiteScanCheckUp{}
 	err := DB.Get(WebsiteScanCheckUpTable, hostID, &value)
@@ -179,23 +174,49 @@ func (w *websiteDao) addWebsiteScanCheckUp(scan *entity.WebsiteScanCheckUp) erro
 	return DB.Set(WebsiteScanCheckUpTable, scan.HostID, scan)
 }
 
+// Del 删除站点及其报警规则、扫描配置、采集信息、监测点与 URL 池。
 func (w *websiteDao) Del(hostID string) error {
-	// 删除 Website
-	err := DB.Delete(WebSiteTable, hostID)
+	if hostID == "" {
+		return fmt.Errorf("站点ID不能为空")
+	}
 
-	// 删除 WebsiteAlarmRule
-	err = DB.Delete(WebsiteAlarmRuleTable, hostID)
+	// 站点配置、报警与运行状态在一个事务里删除，避免留下孤儿数据
+	err := DB.Update(func(tx *bolt.Tx) error {
+		for _, table := range []string{
+			WebSiteTable,
+			WebsiteAlarmRuleTable,
+			WebsiteScanCheckUpTable,
+			WebSiteInfoTable,
+			WebSiteUrlPointTable,
+			WebSiteURITable,
+		} {
+			if b := tx.Bucket([]byte(table)); b != nil {
+				if err := b.Delete([]byte(hostID)); err != nil {
+					return err
+				}
+			}
+		}
 
-	// 删除 WebsiteScanCheckUp
-	err = DB.Delete(WebsiteScanCheckUpTable, hostID)
+		// 该站点的报警记录与站点报警索引
+		if err := deleteHostAlertsInTx(tx, hostID); err != nil {
+			return err
+		}
+		// 运行状态与冷却键（key 形如 hostID|probe）
+		if err := deletePrefixInTx(tx, WebsiteStatusTable, hostID+"|"); err != nil {
+			return err
+		}
+		return deletePrefixInTx(tx, AlertCooldownTable, hostID+"|")
+	})
 
-	// 删除 WebsiteInfo
-	err = DB.Delete(WebSiteInfoTable, hostID)
+	// 日志文件不在事务里；失败不影响配置删除，但要记录
+	if logErr := NewMonitorLogDao().DeleteLog(hostID); logErr != nil {
+		log.Error("删除站点日志失败: ", logErr)
+		if err == nil {
+			err = logErr
+		}
+	}
 
-	// 删除监测点 Website
-	err = DB.Delete(WebSiteUrlPointTable, hostID)
-
-	// 通知更新监测网站
+	// 通知在线探针移除该站点
 	go func() {
 		NoticeDelWebsite(hostID)
 	}()
@@ -203,14 +224,44 @@ func (w *websiteDao) Del(hostID string) error {
 	return err
 }
 
+// Edit 保存站点配置，并通知探针重新拉取。
+//
+// 安全约束：只允许修改已存在站点的配置，且不允许改 Host。
+// 否则知道 hostID 的调用方可以凭空写入任意站点（DB.Set 就是 Put），
+// 或把已有站点指向别的域名，从而接管日志与报警。
 func (w *websiteDao) Edit(base *entity.Website, alarmRule *entity.WebsiteAlarmRule, scan *entity.WebsiteScanCheckUp) error {
-	if err := w.addWebsite(base); err != nil {
-		return err
+	if base == nil || base.HostID == "" {
+		return fmt.Errorf("站点ID不能为空")
 	}
-	if err := w.addWebsiteAlarmRule(alarmRule); err != nil {
-		return err
+	if alarmRule == nil || scan == nil {
+		return fmt.Errorf("站点配置不能为空")
 	}
-	if err := w.addWebsiteScanCheckUp(scan); err != nil {
+
+	old, err := w.Select(base.HostID)
+	if err != nil || old.Host == "" {
+		return fmt.Errorf("站点不存在或已被删除")
+	}
+	if old.Host != base.Host {
+		return fmt.Errorf("不允许修改站点地址，请删除后重新添加")
+	}
+
+	// 以库里的值为准，忽略请求体里可能伪造的 host / hostID / created
+	base.Host = old.Host
+	base.HostID = old.HostID
+	base.Created = old.Created
+
+	alarmRule.Host, alarmRule.HostID = old.Host, old.HostID
+	scan.Host, scan.HostID = old.Host, old.HostID
+
+	if err := DB.Update(func(tx *bolt.Tx) error {
+		if err := setJSONInTx(tx, WebSiteTable, base.HostID, base); err != nil {
+			return err
+		}
+		if err := setJSONInTx(tx, WebsiteAlarmRuleTable, base.HostID, alarmRule); err != nil {
+			return err
+		}
+		return setJSONInTx(tx, WebsiteScanCheckUpTable, base.HostID, scan)
+	}); err != nil {
 		return err
 	}
 
@@ -223,6 +274,7 @@ func (w *websiteDao) Edit(base *entity.Website, alarmRule *entity.WebsiteAlarmRu
 	return nil
 }
 
+// SelectList 返回全部站点与总数。
 func (w *websiteDao) SelectList() ([]*entity.Website, int, error) {
 	count := 0
 	data := make([]*entity.Website, 0)
@@ -251,12 +303,14 @@ func (w *websiteDao) SelectList() ([]*entity.Website, int, error) {
 	return data, count, err
 }
 
+// Select 按 hostID 读取单个站点；不存在时返回 ISNULL。
 func (w *websiteDao) Select(host string) (*entity.Website, error) {
 	website := &entity.Website{}
 	err := DB.Get(WebSiteTable, host, &website)
 	return website, err
 }
 
+// Collect 采集站点 TDK、DNS、IP 属地、证书、Whois 与 ICP 信息。
 func (w *websiteDao) Collect(host string) *entity.WebsiteInfo {
 	log.Info("Collect --> ", host)
 	info := &entity.WebsiteInfo{
@@ -308,38 +362,47 @@ func (w *websiteDao) SaveCollectInfo(host, hostID string) error {
 	return DB.Set(WebSiteInfoTable, hostID, info)
 }
 
+// GetInfo 读取已保存的站点信息。
 func (w *websiteDao) GetInfo(hostID string) (*entity.WebsiteInfo, error) {
 	info := &entity.WebsiteInfo{}
 	err := DB.Get(WebSiteInfoTable, hostID, info)
 	return info, err
 }
 
+// responseHeaders 读取页面响应头；请求失败时返回空 Header。
+// 走 SafeGet：校验 TLS、限制响应体、重定向做 SSRF 校验。
 func (w *websiteDao) responseHeaders(url string) http.Header {
-	ctx, _ := gt.Get(url, gt.Header{
-		"Accept-Encoding": "gzip, deflate, br",
-		"Accept-Language": "zh-CN,zh;q=0.9",
-	})
-	return ctx.Resp.Header
+	res, err := SafeGetTarget(url)
+	if err != nil {
+		return http.Header{}
+	}
+	return res.Header
 }
 
+// CollectTDK 采集页面 title/keyword/description 与 favicon。
 func (w *websiteDao) CollectTDK(host string) *entity.TDKI {
 	host = urlStr(host)
 	tdkI := &entity.TDKI{
 		Icon: host + "/favicon.ico",
 	}
 
-	ctx, _ := gt.Get(host)
-	title := gt.RegHtmlTitleTxt(ctx.Html)
+	res, err := SafeGetTarget(host)
+	if err != nil {
+		log.Error("采集 TDK 失败: ", host, " err=", err)
+		return tdkI
+	}
+	html := string(res.Body)
+	title := gt.RegHtmlTitleTxt(html)
 	if len(title) > 0 {
 		tdkI.Title = title[0]
 	}
 
-	keyword := gt.RegHtmlKeywordTxt(ctx.Html)
+	keyword := gt.RegHtmlKeywordTxt(html)
 	if len(keyword) > 0 {
 		tdkI.Keywords = keyword[0]
 	}
 
-	description := gt.RegHtmlDescriptionTxt(ctx.Html)
+	description := gt.RegHtmlDescriptionTxt(html)
 	if len(description) > 0 {
 		tdkI.Description = description[0]
 	}
@@ -347,73 +410,14 @@ func (w *websiteDao) CollectTDK(host string) *entity.TDKI {
 	return tdkI
 }
 
-func (w *websiteDao) CollectDNS(host string) error {
-	info, err := w.GetInfo(host)
-	if err != nil {
-		return err
-	}
-
-	info.DNS = NsLookUpLocal(host)
-	return DB.Set(WebSiteInfoTable, host, info)
-}
-
-func (w *websiteDao) CollectIPAddr(host string) error {
-	info, err := w.GetInfo(host)
-	if err != nil {
-		return err
-	}
-
-	ipAddr := make([]*entity.IPAddr, 0)
-	for _, v := range info.DNS.IPs {
-		addr := GetIP(v)
-		ipAddr = append(ipAddr, &entity.IPAddr{IP: v, Address: addr})
-	}
-
-	info.IPAddr = ipAddr
-
-	return DB.Set(WebSiteInfoTable, host, info)
-}
-
-func (w *websiteDao) CollectSSLCertificateInfo(host string) error {
-	info, err := w.GetInfo(host)
-	if err != nil {
-		return err
-	}
-
-	info.SSLCertificateInfo, _ = GetCertificateInfo(host)
-	return DB.Set(WebSiteInfoTable, host, info)
-}
-
-func (w *websiteDao) CollectWhois(host string) error {
-	info, err := w.GetInfo(host)
-	if err != nil {
-		return err
-	}
-
-	info.Whois = Whois(host)
-	return DB.Set(WebSiteInfoTable, host, info)
-}
-
-func (w *websiteDao) CollectICP(host string) error {
-	info, err := w.GetInfo(host)
-	if err != nil {
-		return err
-	}
-
-	info.IPC = GetICP(host)
-	return DB.Set(WebSiteInfoTable, host, info)
-}
-
-func (w *websiteDao) AlertList() {
-
-}
-
+// GetWebSiteUrl 读取站点采集到的 URL 结果。
 func (w *websiteDao) GetWebSiteUrl(hostId string) (*entity.WebSiteUrl, error) {
 	urlData := &entity.WebSiteUrl{}
 	err := DB.Get(WebSiteURITable, hostId, &urlData)
 	return urlData, err
 }
 
+// SetPoint 追加一个监测点 URL，重复添加返回错误。
 func (w *websiteDao) SetPoint(hostID, url string) error {
 	data, err := w.GetPoint(hostID)
 
@@ -441,6 +445,7 @@ func (w *websiteDao) SetPoint(hostID, url string) error {
 	return err
 }
 
+// GetPoint 读取监测点列表；无数据时返回空对象而不是 ISNULL。
 func (w *websiteDao) GetPoint(hostID string) (*entity.WebSitePoint, error) {
 	data := &entity.WebSitePoint{
 		HostID: hostID,
@@ -453,6 +458,7 @@ func (w *websiteDao) GetPoint(hostID string) (*entity.WebSitePoint, error) {
 	return data, err
 }
 
+// DelPoint 删除指定监测点并通知探针刷新。
 func (w *websiteDao) DelPoint(hostID, url string) error {
 	data, err := w.GetPoint(hostID)
 	if err != nil && !errors.Is(err, ISNULL) {
@@ -479,6 +485,7 @@ func (w *websiteDao) DelPoint(hostID, url string) error {
 	return err
 }
 
+// ClearPoint 清空站点的全部监测点。
 func (w *websiteDao) ClearPoint(hostID string) error {
 	err := DB.Delete(WebSiteUrlPointTable, hostID)
 	if err == nil {
@@ -491,14 +498,33 @@ func (w *websiteDao) ClearPoint(hostID string) error {
 	return err
 }
 
-func (w *websiteDao) GetConfAlarmRule(hostID string) (*entity.WebsiteAlarmRule, error) {
-	data := &entity.WebsiteAlarmRule{}
-	err := DB.Get(WebsiteAlarmRuleTable, hostID, data)
-	return data, err
+// MarkScan 记录站点本次扫描开始时间，供下次计算扫描计划。
+func (w *websiteDao) MarkScan(hostID string, at int64) error {
+	return DB.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(WebsiteScanCheckUpTable))
+		if b == nil {
+			return fmt.Errorf("扫描配置不存在")
+		}
+		raw := b.Get([]byte(hostID))
+		if raw == nil {
+			return fmt.Errorf("扫描配置不存在")
+		}
+
+		scan := &entity.WebsiteScanCheckUp{}
+		if err := json.Unmarshal(raw, scan); err != nil {
+			return err
+		}
+		scan.LastScan = at
+		return setJSONInTx(tx, WebsiteScanCheckUpTable, hostID, scan)
+	})
 }
 
+// GetConfAlarmRule 与 GetAlarmRule 等价，保留旧名字给配置页使用。
+func (w *websiteDao) GetConfAlarmRule(hostID string) (*entity.WebsiteAlarmRule, error) {
+	return w.GetAlarmRule(hostID)
+}
+
+// GetConfScanCheckUp 与 GetScanCheckUp 等价，保留旧名字给配置页使用。
 func (w *websiteDao) GetConfScanCheckUp(hostID string) (*entity.WebsiteScanCheckUp, error) {
-	data := &entity.WebsiteScanCheckUp{}
-	err := DB.Get(WebsiteScanCheckUpTable, hostID, data)
-	return data, err
+	return w.GetScanCheckUp(hostID)
 }

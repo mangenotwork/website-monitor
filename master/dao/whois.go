@@ -15,6 +15,7 @@ import (
 
 var RootWhoisServers = "whois.iana.org:43"
 
+// Whois 查询域名的 whois 信息（自动取 eTLD+1）。
 func Whois(host string) *entity.WhoisInfo {
 	info := &entity.WhoisInfo{}
 
@@ -62,6 +63,7 @@ func whois(server, host string) string {
 	return string(buf)
 }
 
+// RegFindAll 返回正则的全部子匹配。
 func RegFindAll(regStr, rest string) [][]string {
 	reg := regexp.MustCompile(regStr)
 	List := reg.FindAllStringSubmatch(rest, -1)

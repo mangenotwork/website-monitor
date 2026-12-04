@@ -1,12 +1,13 @@
 package dao
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/boltdb/bolt"
 	"github.com/mangenotwork/common/log"
@@ -15,6 +16,7 @@ import (
 	"website-monitor/master/entity"
 )
 
+// AlertEr 报警数据访问接口。
 type AlertEr interface {
 	Get(alertId string) (*entity.AlertData, error)                   // 指定获取报警信息
 	GetList() ([]*entity.AlertData, error)                           // 获取所有报警信息列表
@@ -54,6 +56,7 @@ type AlertPageData struct {
 	Hosts  []AlertHost
 }
 
+// NewAlert 返回报警 DAO 实例。
 func NewAlert() AlertEr {
 	return new(alertDao)
 }
@@ -62,26 +65,33 @@ type alertDao struct {
 }
 
 func (a *alertDao) set(data *entity.AlertData) error {
+	// 报警记录与站点索引必须同一事务写入，避免出现“有报警没索引”或反之
+	return DB.Update(func(tx *bolt.Tx) error {
+		if err := setJSONInTx(tx, AlertTable, data.AlertId, data); err != nil {
+			return err
+		}
 
-	err := DB.Set(AlertTable, data.AlertId, data)
-	if err != nil {
-		return err
-	}
+		hostBucket := tx.Bucket([]byte(AlertWebsiteTable))
+		if hostBucket == nil {
+			var err error
+			hostBucket, err = tx.CreateBucket([]byte(AlertWebsiteTable))
+			if err != nil {
+				return err
+			}
+		}
 
-	list, err := a.getAtHostID(data.HostId)
-	if err != nil && !errors.Is(err, ISNULL) {
-		log.Error("getAtHostID err = ", err)
-		return err
-	}
+		ids := make([]string, 0)
+		if raw := hostBucket.Get([]byte(data.HostId)); raw != nil {
+			_ = json.Unmarshal(raw, &ids)
+		}
+		ids = append(ids, data.AlertId)
 
-	list = append(list, data.AlertId)
-
-	err = DB.Set(AlertWebsiteTable, data.HostId, list)
-	if err != nil {
-		return err
-	}
-
-	return nil
+		value, err := utils.AnyToJsonB(ids)
+		if err != nil {
+			return err
+		}
+		return hostBucket.Put([]byte(data.HostId), value)
+	})
 }
 
 func (a *alertDao) update(data *entity.AlertData) error {
@@ -99,6 +109,7 @@ func (a *alertDao) getAtHostID(hostId string) ([]string, error) {
 	return data, err
 }
 
+// Get 读取单条报警；老数据会按消息内容补齐 AlertType。
 func (a *alertDao) Get(alertId string) (*entity.AlertData, error) {
 	data := &entity.AlertData{}
 	err := DB.Get(AlertTable, alertId, &data)
@@ -108,6 +119,7 @@ func (a *alertDao) Get(alertId string) (*entity.AlertData, error) {
 	return data, err
 }
 
+// GetList 读取全部报警，并补齐老数据的 AlertType。
 func (a *alertDao) GetList() ([]*entity.AlertData, error) {
 	list := make([]*entity.AlertData, 0)
 
@@ -137,30 +149,38 @@ func (a *alertDao) GetList() ([]*entity.AlertData, error) {
 	return list, err
 }
 
+// GetAtWebsite 按站点返回报警详情，依赖 AlertWebsiteTable 索引。
 func (a *alertDao) GetAtWebsite(hostId string) ([]*entity.AlertData, error) {
-	data := make([]*entity.AlertData, 0)
-
-	alertIDList, err := a.getAtHostID(hostId)
-	if err != nil {
-		return data, err
+	ids, err := a.getAtHostID(hostId)
+	if err != nil && !errors.Is(err, ISNULL) {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return make([]*entity.AlertData, 0), nil
 	}
 
-	alertList, err := a.GetList()
-	if err != nil {
-		return data, err
-	}
-
-	for _, id := range alertIDList {
-
-		for _, v := range alertList {
-			if id == utils.AnyToString(v.AlertId) {
-				data = append(data, v)
-			}
+	// 按 ID 直接取记录（bolt 的 Get 是 B+Tree 查找），不再全表读 + 双层遍历
+	out := make([]*entity.AlertData, 0, len(ids))
+	err = DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(AlertTable))
+		if b == nil {
+			return nil
 		}
-
-	}
-
-	return data, nil
+		for _, id := range ids {
+			raw := b.Get([]byte(id))
+			if raw == nil {
+				continue
+			}
+			item := &entity.AlertData{}
+			if err := json.Unmarshal(raw, item); err != nil {
+				continue
+			}
+			item.AlertType = alertTypeOf(item)
+			out = append(out, item)
+		}
+		return nil
+	})
+	return out, err
 }
 
 func (a *alertDao) GetWebsiteAlertIDList(hostId string) ([]string, error) {
@@ -211,88 +231,127 @@ func alertTypeOf(v *entity.AlertData) string {
 }
 
 // Page 分页查询报警。
-// 报警总量在当前量级下很小（千级），一次性读出后在内存中过滤/排序，
-// 保证筛选、计数、站点下拉都是全量准确；对外只吐 size 条。
+// 单次遍历 bucket 完成统计与过滤，避免先 GetList 全量解码、再二次遍历。
+// 报警量级较小（千级），仍在内存中排序分页。
 func (a *alertDao) Page(page, size int, filter AlertFilter) (*AlertPageData, error) {
-	all, err := a.GetList()
+	out := &AlertPageData{
+		List:   make([]*entity.AlertData, 0),
+		Counts: map[string]int{"all": 0, "unread": 0, "timeout": 0, "code": 0},
+		Hosts:  make([]AlertHost, 0),
+	}
+
+	kw := strings.ToLower(strings.TrimSpace(filter.Kw))
+	hostMap := make(map[string]string)
+	list := make([]*entity.AlertData, 0, 64)
+
+	err := DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(AlertTable))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(_, raw []byte) error {
+			v := &entity.AlertData{}
+			if json.Unmarshal(raw, v) != nil {
+				return nil // 跳过脏数据，不影响整体列表
+			}
+			v.AlertType = alertTypeOf(v)
+
+			out.Counts["all"]++
+			if v.Read == 0 {
+				out.Unread++
+				out.Counts["unread"]++
+			}
+			switch v.AlertType {
+			case constname.AlertTypeTimeout:
+				out.Counts["timeout"]++
+			case constname.AlertTypeCode:
+				out.Counts["code"]++
+			}
+			hostMap[v.HostId] = v.Host
+
+			if matchAlert(v, filter, kw) {
+				list = append(list, v)
+			}
+			return nil
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	out := &AlertPageData{
-		List:   make([]*entity.AlertData, 0),
-		Counts: map[string]int{"all": len(all), "unread": 0, "timeout": 0, "code": 0},
-		Hosts:  make([]AlertHost, 0),
-	}
-	hostMap := make(map[string]string, len(all))
-	for _, v := range all {
-		if v.Read == 0 {
-			out.Unread++
-			out.Counts["unread"]++
-		}
-		switch v.AlertType {
-		case constname.AlertTypeTimeout:
-			out.Counts["timeout"]++
-		case constname.AlertTypeCode:
-			out.Counts["code"]++
-		}
-		hostMap[v.HostId] = v.Host
-	}
 	for id, host := range hostMap {
 		out.Hosts = append(out.Hosts, AlertHost{ID: id, Host: host})
 	}
 	sort.Slice(out.Hosts, func(i, j int) bool { return out.Hosts[i].Host < out.Hosts[j].Host })
 
-	kw := strings.ToLower(strings.TrimSpace(filter.Kw))
-	list := make([]*entity.AlertData, 0, len(all))
-	for _, v := range all {
-		switch filter.Seg {
-		case "unread":
-			if v.Read != 0 {
-				continue
-			}
-		case "timeout":
-			if v.AlertType != constname.AlertTypeTimeout {
-				continue
-			}
-		case "code":
-			if v.AlertType != constname.AlertTypeCode {
-				continue
-			}
-		}
-		if filter.Host != "" && v.HostId != filter.Host {
-			continue
-		}
-		if kw != "" {
-			text := strings.ToLower(v.Host + " " + v.Uri + " " + v.Msg)
-			if !strings.Contains(text, kw) {
-				continue
-			}
-		}
-		list = append(list, v)
-	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Date > list[j].Date })
-
 	out.Total = len(list)
+	out.List = paginateAlerts(list, page, size)
+	return out, nil
+}
+
+// matchAlert 判断单条报警是否命中筛选条件；关键字同时匹配站点、URI 与内容。
+func matchAlert(v *entity.AlertData, filter AlertFilter, kw string) bool {
+	switch filter.Seg {
+	case "unread":
+		if v.Read != 0 {
+			return false
+		}
+	case "timeout":
+		if v.AlertType != constname.AlertTypeTimeout {
+			return false
+		}
+	case "code":
+		if v.AlertType != constname.AlertTypeCode {
+			return false
+		}
+	}
+	if filter.Host != "" && v.HostId != filter.Host {
+		return false
+	}
+	if kw != "" {
+		text := strings.ToLower(v.Host + " " + v.Uri + " " + v.Msg)
+		if !strings.Contains(text, kw) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchAlertSeg(v *entity.AlertData, seg string) bool {
+	switch seg {
+	case "unread":
+		return v.Read == 0
+	case "timeout":
+		return v.AlertType == constname.AlertTypeTimeout
+	case "code":
+		return v.AlertType == constname.AlertTypeCode
+	}
+	return true
+}
+
+// paginateAlerts 截取一页数据；size<=0 返回全部（兼容旧调用），越界返回空列表。
+func paginateAlerts(list []*entity.AlertData, page, size int) []*entity.AlertData {
 	if size <= 0 {
-		out.List = list
-		return out, nil
+		return list
 	}
 	if page < 1 {
 		page = 1
 	}
+
 	start := (page - 1) * size
-	if start >= out.Total {
-		return out, nil
+	if start >= len(list) {
+		return []*entity.AlertData{}
 	}
+
 	end := start + size
-	if end > out.Total {
-		end = out.Total
+	if end > len(list) {
+		end = len(list)
 	}
-	out.List = list[start:end]
-	return out, nil
+	return list[start:end]
 }
 
+// Read 标记单条报警为已读。
 func (a *alertDao) Read(id string) error {
 	alert, err := a.Get(id)
 	if err != nil {
@@ -412,6 +471,7 @@ func (a *alertDao) ReadAll() error {
 	})
 }
 
+// Del 删除单条报警，并同步维护站点报警索引。
 func (a *alertDao) Del(id string) error {
 	alert, err := a.Get(id)
 	if err != nil {
@@ -439,7 +499,8 @@ func (a *alertDao) Del(id string) error {
 	return DB.Delete(AlertTable, id)
 }
 
-// DelBatch 批量删除报警，并在同一事务里维护站点的报警 ID 索引
+// DelBatch 批量删除报警，并在同一事务里维护站点的报警 ID 索引。
+// 不存在的 ID 会跳过，返回值是实际删除条数。
 func (a *alertDao) DelBatch(ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
@@ -451,106 +512,214 @@ func (a *alertDao) DelBatch(ids []string) (int, error) {
 		if alertBucket == nil {
 			return fmt.Errorf("%s 表不存在", AlertTable)
 		}
-		hostBucket := tx.Bucket([]byte(AlertWebsiteTable))
 
+		// 先删报警，同时记录每个站点被删掉的 ID，供后面维护索引
 		removedByHost := make(map[string]map[string]struct{})
-		for _, id := range ids {
-			raw := alertBucket.Get([]byte(id))
-			if raw == nil {
-				continue
-			}
-
-			alert := &entity.AlertData{}
-			if err := json.Unmarshal(raw, alert); err != nil {
-				continue
-			}
-			if err := alertBucket.Delete([]byte(id)); err != nil {
-				return err
-			}
-			deleted++
-
-			if alert.HostId != "" {
-				if removedByHost[alert.HostId] == nil {
-					removedByHost[alert.HostId] = make(map[string]struct{})
-				}
-				removedByHost[alert.HostId][id] = struct{}{}
-			}
+		n, delErr := deleteAlertsInTx(alertBucket, ids, removedByHost)
+		deleted = n
+		if delErr != nil {
+			return delErr
 		}
 
+		hostBucket := tx.Bucket([]byte(AlertWebsiteTable))
 		if hostBucket == nil {
 			return nil
 		}
-
-		for hostID, removed := range removedByHost {
-			raw := hostBucket.Get([]byte(hostID))
-			if raw == nil {
-				continue
-			}
-
-			alertIDs := make([]string, 0)
-			if err := json.Unmarshal(raw, &alertIDs); err != nil {
-				continue
-			}
-
-			next := make([]string, 0, len(alertIDs))
-			for _, id := range alertIDs {
-				if _, drop := removed[id]; drop {
-					continue
-				}
-				next = append(next, id)
-			}
-
-			if len(next) == 0 {
-				if err := hostBucket.Delete([]byte(hostID)); err != nil {
-					return err
-				}
-				continue
-			}
-
-			value, err := utils.AnyToJsonB(next)
-			if err != nil {
-				return err
-			}
-			if err := hostBucket.Put([]byte(hostID), value); err != nil {
-				return err
-			}
-		}
-
-		return nil
+		return pruneHostIndex(hostBucket, removedByHost)
 	})
 
 	return deleted, err
 }
 
+// deleteAlertsInTx 删除报警并收集 hostID -> 被删 ID 集合；脏数据直接跳过不阻断。
+func deleteAlertsInTx(alertBucket *bolt.Bucket, ids []string, removedByHost map[string]map[string]struct{}) (int, error) {
+	deleted := 0
+	for _, id := range ids {
+		raw := alertBucket.Get([]byte(id))
+		if raw == nil {
+			continue
+		}
+
+		alert := &entity.AlertData{}
+		if err := json.Unmarshal(raw, alert); err != nil {
+			continue
+		}
+		if err := alertBucket.Delete([]byte(id)); err != nil {
+			return deleted, err
+		}
+		deleted++
+
+		if alert.HostId == "" {
+			continue
+		}
+		if removedByHost[alert.HostId] == nil {
+			removedByHost[alert.HostId] = make(map[string]struct{})
+		}
+		removedByHost[alert.HostId][id] = struct{}{}
+	}
+	return deleted, nil
+}
+
+// pruneHostIndex 从站点报警索引里剔除已删除的 ID；索引为空时直接删掉该站点 key。
+func pruneHostIndex(hostBucket *bolt.Bucket, removedByHost map[string]map[string]struct{}) error {
+	for hostID, removed := range removedByHost {
+		raw := hostBucket.Get([]byte(hostID))
+		if raw == nil {
+			continue
+		}
+
+		alertIDs := make([]string, 0)
+		if err := json.Unmarshal(raw, &alertIDs); err != nil {
+			continue
+		}
+
+		next := make([]string, 0, len(alertIDs))
+		for _, id := range alertIDs {
+			if _, drop := removed[id]; drop {
+				continue
+			}
+			next = append(next, id)
+		}
+
+		if len(next) == 0 {
+			if err := hostBucket.Delete([]byte(hostID)); err != nil {
+				return err
+			}
+			continue
+		}
+
+		value, err := utils.AnyToJsonB(next)
+		if err != nil {
+			return err
+		}
+		if err := hostBucket.Put([]byte(hostID), value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteHostAlertsInTx 删除某站点的全部报警记录与索引，调用方负责事务。
+func deleteHostAlertsInTx(tx *bolt.Tx, hostID string) error {
+	hostBucket := tx.Bucket([]byte(AlertWebsiteTable))
+	if hostBucket == nil {
+		return nil
+	}
+
+	raw := hostBucket.Get([]byte(hostID))
+	if raw == nil {
+		return hostBucket.Delete([]byte(hostID))
+	}
+
+	ackBucket := tx.Bucket([]byte(AlertTable))
+	if ackBucket != nil {
+		ids := make([]string, 0)
+		if err := json.Unmarshal(raw, &ids); err == nil {
+			for _, id := range ids {
+				if err := ackBucket.Delete([]byte(id)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return hostBucket.Delete([]byte(hostID))
+}
+
+// resetHostAlertStateInTx 清空某站点报警后重置报警开启状态，
+// 否则站点仍在故障时，后续失败因为 AlertOpen=true 不会再产生新报警。
+func resetHostAlertStateInTx(tx *bolt.Tx, hostID string) error {
+	b := tx.Bucket([]byte(WebsiteStatusTable))
+	if b == nil {
+		return nil
+	}
+
+	prefix := []byte(hostID + "|")
+	type pair struct{ k, v []byte }
+	items := make([]pair, 0)
+
+	_ = b.ForEach(func(k, v []byte) error {
+		if bytes.HasPrefix(k, prefix) {
+			items = append(items, pair{append([]byte(nil), k...), append([]byte(nil), v...)})
+		}
+		return nil
+	})
+
+	for _, it := range items {
+		st := &MonitorStatus{}
+		if err := json.Unmarshal(it.v, st); err != nil {
+			continue
+		}
+		st.AlertOpen = false
+		st.Consecutive = 0
+		st.FirstAlert = 0
+		value, err := utils.AnyToJsonB(st)
+		if err != nil {
+			return err
+		}
+		if err := b.Put(it.k, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resetAllAlertStateInTx 清空全部报警后重置所有站点的报警开启状态。
+func resetAllAlertStateInTx(tx *bolt.Tx) error {
+	b := tx.Bucket([]byte(WebsiteStatusTable))
+	if b == nil {
+		return nil
+	}
+
+	type pair struct{ k, v []byte }
+	items := make([]pair, 0)
+	_ = b.ForEach(func(k, v []byte) error {
+		items = append(items, pair{append([]byte(nil), k...), append([]byte(nil), v...)})
+		return nil
+	})
+
+	for _, it := range items {
+		st := &MonitorStatus{}
+		if err := json.Unmarshal(it.v, st); err != nil {
+			continue
+		}
+		st.AlertOpen = false
+		st.Consecutive = 0
+		st.FirstAlert = 0
+		value, err := utils.AnyToJsonB(st)
+		if err != nil {
+			return err
+		}
+		if err := b.Put(it.k, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Clear 清空指定站点的报警，并重置该站点的报警开启状态与冷却键。
 func (a *alertDao) Clear(hostId string) error {
-	alertList, err := a.getAtHostID(hostId)
-	if err != nil {
-		return err
-	}
-	for _, v := range alertList {
-		_ = DB.Delete(AlertTable, v)
-	}
-	return DB.Delete(AlertWebsiteTable, hostId)
+	return DB.Update(func(tx *bolt.Tx) error {
+		if err := deleteHostAlertsInTx(tx, hostId); err != nil {
+			return err
+		}
+		if err := deletePrefixInTx(tx, AlertCooldownTable, hostId+"|"); err != nil {
+			return err
+		}
+		return resetHostAlertStateInTx(tx, hostId)
+	})
 }
 
+// ClearAll 清空全部报警、索引、冷却键，并重置所有站点的报警开启状态。
 func (a *alertDao) ClearAll() error {
-	return DB.ClearTable(AlertTable)
-}
-
-// AlertTimeInfoMap 记录报警超时次数
-var AlertTimeInfoMap sync.Map
-
-func getAlertTimeInfoData(key string) []*entity.MonitorLog {
-	v, ok := AlertTimeInfoMap.Load(key)
-	if ok {
-		return v.([]*entity.MonitorLog)
-	}
-
-	return make([]*entity.MonitorLog, 0)
-}
-
-func setAlertTimeInfoData(key string, data []*entity.MonitorLog) {
-	AlertTimeInfoMap.Store(key, data)
+	return DB.Update(func(tx *bolt.Tx) error {
+		// 用逐 key 删除而不是 DeleteBucket：bucket 保留，读接口不会报“表不存在”
+		for _, table := range []string{AlertTable, AlertWebsiteTable, AlertCooldownTable} {
+			if err := clearBucketInTx(tx, table); err != nil {
+				return err
+			}
+		}
+		return resetAllAlertStateInTx(tx)
+	})
 }
 
 func AddAlert(mLog *entity.MonitorLog) {
@@ -636,6 +805,7 @@ type AlertBody struct {
 	Tr       []*AlertTd
 }
 
+// AlertTd 邮件表格中的一行。
 type AlertTd struct {
 	Date       string
 	Host       string
@@ -648,12 +818,15 @@ type AlertTd struct {
 }
 
 func (a *AlertBody) Html() string {
+	// 站点、URI、报警信息都来自探针上报，属于不可信输入，
+	// 必须转义后再拼进 HTML，否则消息里的标签会破坏邮件结构。
 	body := ""
-	synopsis := fmt.Sprintf("<h3>%s</h3>", a.Synopsis)
+	synopsis := fmt.Sprintf("<h3>%s</h3>", html.EscapeString(a.Synopsis))
 	tr := ""
 	for _, v := range a.Tr {
 		tr += fmt.Sprintf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%dms</td><td>%s</td><td>%s</td><td>%s</td></tr>",
-			v.Date, v.Host, v.Uri, v.Code, v.Ms, v.NetworkEnv, v.Msg, v.Monitor)
+			html.EscapeString(v.Date), html.EscapeString(v.Host), html.EscapeString(v.Uri),
+			v.Code, v.Ms, html.EscapeString(v.NetworkEnv), html.EscapeString(v.Msg), html.EscapeString(v.Monitor))
 	}
 
 	thead := `<thead><tr>
@@ -688,6 +861,7 @@ func createAlertBody(mLog *entity.MonitorLog) *AlertTd {
 	return td
 }
 
+// NewAlertBody 生成单条报警的邮件 HTML。
 func NewAlertBody(mLog *entity.MonitorLog) string {
 	alert := &AlertBody{
 		Synopsis: "监测到" + mLog.Host + "网站出现问题，请快速前往检查并处理!",
@@ -699,6 +873,7 @@ func NewAlertBody(mLog *entity.MonitorLog) string {
 	return alert.Html()
 }
 
+// NewAlertBodyAtList 生成多条报警的邮件 HTML。
 func NewAlertBodyAtList(mLogs []*entity.MonitorLog) (string, error) {
 	if len(mLogs) < 1 {
 		return "", fmt.Errorf("报警日志为空")

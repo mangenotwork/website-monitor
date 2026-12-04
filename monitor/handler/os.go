@@ -7,6 +7,7 @@ import (
 	"runtime"
 )
 
+// OSInfo 探针宿主机的系统信息。
 type OSInfo struct {
 	HostName      string
 	OSType        string
@@ -39,6 +40,7 @@ func GetCpuCoreNumber() string {
 	return fmt.Sprintf("%d核", runtime.GOMAXPROCS(0))
 }
 
+// GetInterfaceInfo 返回网卡地址摘要。
 func GetInterfaceInfo() string {
 	rse := ""
 	iFaces, _ := net.Interfaces()

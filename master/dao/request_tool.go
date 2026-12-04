@@ -11,6 +11,7 @@ import (
 	"website-monitor/master/entity"
 )
 
+// RequestToolEr 请求器历史与标签页的数据访问接口。
 type RequestToolEr interface {
 	Add(data *entity.RequestTool) error
 	GetAtID(id string) (*entity.RequestTool, error)
@@ -24,12 +25,14 @@ type RequestToolEr interface {
 	DelRequestNowList(id string) error
 }
 
+// NewRequestTool 返回请求器 DAO 实例。
 func NewRequestTool() RequestToolEr {
 	return new(requestToolDao)
 }
 
 type requestToolDao struct{}
 
+// Add 保存一次请求结果。
 func (r *requestToolDao) Add(data *entity.RequestTool) error {
 	err := DB.Set(RequestTable, data.ID, data)
 	if err != nil {
@@ -45,6 +48,7 @@ func (r *requestToolDao) Add(data *entity.RequestTool) error {
 	})
 }
 
+// GetAtID 按 ID 读取请求结果。
 func (r *requestToolDao) GetAtID(id string) (*entity.RequestTool, error) {
 	data := &entity.RequestTool{}
 
@@ -57,6 +61,7 @@ func (r *requestToolDao) GetAtID(id string) (*entity.RequestTool, error) {
 	return data, err
 }
 
+// History 返回请求历史（按时间倒序）。
 func (r *requestToolDao) History() ([]*entity.RequestTool, error) {
 	list := make([]*entity.RequestTool, 0)
 	err := DB.View(func(tx *bolt.Tx) error {
@@ -83,10 +88,12 @@ func (r *requestToolDao) History() ([]*entity.RequestTool, error) {
 	return list, err
 }
 
+// HistoryDelete 删除一条请求历史。
 func (r *requestToolDao) HistoryDelete(id string) error {
 	return DB.Delete(RequestTable, id)
 }
 
+// SetRequestNowList 保存当前打开的标签页。
 func (r *requestToolDao) SetRequestNowList(data *entity.RequestNowList) error {
 	return DB.Set(RequestNowListTable, data.Id, data)
 }
@@ -102,6 +109,7 @@ func (r *requestToolDao) initRequestNowList() (*entity.RequestNowList, error) {
 	return data, err
 }
 
+// GetRequestNowList 读取当前打开的标签页。
 func (r *requestToolDao) GetRequestNowList() ([]*entity.RequestNowList, error) {
 	list := make([]*entity.RequestNowList, 0)
 

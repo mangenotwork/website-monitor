@@ -2,6 +2,8 @@ package dao
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +14,34 @@ import (
 
 var Servers *udp.Servers
 
+// 库内置默认值与历史示例值，出现在配置里直接拒绝启动。
+var weakUDPSecrets = map[string]struct{}{
+	"":         {},
+	"12345678": {},
+	"abc123!@": {},
+	"password": {},
+	"00000000": {},
+}
+
+// CheckUDPConf 校验探针通道的 connCode/connSecret。
+// connSecret 同时是 DES 密钥，长度必须为 8；弱口令直接拒绝启动，
+// 避免“能连通但实际没有安全性”的假象。
+func CheckUDPConf(code, secret string) error {
+	code = strings.TrimSpace(code)
+	secret = strings.TrimSpace(secret)
+
+	if len(secret) != 8 {
+		return fmt.Errorf("connSecret 必须是 8 个字符（当前 %d）", len(secret))
+	}
+	if _, weak := weakUDPSecrets[secret]; weak {
+		return fmt.Errorf("connSecret 使用了默认/示例弱口令，请修改")
+	}
+	if code == "" || code == "c" || code == "qwert" {
+		return fmt.Errorf("connCode 不能为空或使用默认值")
+	}
+	return nil
+}
+
 // NoticeUpdateWebsite 有新的监测网站，通知拉取并更新监测网站列表
 func NoticeUpdateWebsite(hostID string) {
 	if Servers == nil {
@@ -20,6 +50,7 @@ func NoticeUpdateWebsite(hostID string) {
 	Servers.NoticeAll(constname.NoticeUpdateWebsiteLabel, []byte(hostID), Servers.SetNoticeRetry(2, 3000))
 }
 
+// NoticeDelWebsite 通知在线探针移除指定站点。
 func NoticeDelWebsite(hostID string) {
 	if Servers == nil {
 		return
@@ -184,6 +215,7 @@ func getIPAddr(name, ip string, timeout int) (string, string) {
 	return ipInfo.IP, ipInfo.Address
 }
 
+// OSInfo 探针上报的系统信息。
 type OSInfo struct {
 	HostName      string `json:"hostName"`
 	OSType        string `json:"osType"`
@@ -205,25 +237,4 @@ func getOSInfo(name, ip string, timeout int) *OSInfo {
 		return nil
 	}
 	return osInfo
-}
-
-func GetClientList2() {
-	table := Servers.OnLineTable()
-
-	for k, v := range table {
-		log.Info(k, v)
-		data, err := Servers.GetAtIP("ipAddr", v.Name, v.IP, []byte(""))
-		if err != nil {
-			log.Error(err)
-		}
-
-		inInfo := &IPInfo{}
-		err = json.Unmarshal(data, &inInfo)
-		if err != nil {
-			log.Error(err)
-		}
-
-		log.Info("inInfo = ", inInfo)
-	}
-
 }

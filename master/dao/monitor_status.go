@@ -52,6 +52,28 @@ func RecordHealthReport(hostID, probe string) {
 	lastHealthReport.Store(statusKey(hostID, probe), time.Now().Unix())
 }
 
+// LoadHealthReportsFromDB 启动时用状态表里的 LastCheck 恢复上报时间，
+// 避免 master 重启后把“正在工作的外部探针”误判为从未上报，从而让内置探针重复接管。
+func LoadHealthReportsFromDB() {
+	statuses, err := GetMonitorStatuses()
+	if err != nil {
+		log.Error("恢复探针上报时间失败: ", err)
+		return
+	}
+
+	restored := 0
+	for _, st := range statuses {
+		if st == nil || st.LastCheck <= 0 || st.Probe == "" {
+			continue
+		}
+		lastHealthReport.Store(statusKey(st.HostID, st.Probe), st.LastCheck)
+		restored++
+	}
+	if restored > 0 {
+		log.Info("已恢复探针上报时间记录: ", restored)
+	}
+}
+
 // LastHealthReport 返回探针最近一次上报该站点 Health 的时间；没有返回 0。
 func LastHealthReport(hostID, probe string) int64 {
 	if hostID == "" || probe == "" {

@@ -89,7 +89,7 @@ const app = createApp({
         },
         closeTab: function (id) {
             let t = this;
-            common.AjaxGet(t.closeTabApi(id), function (data){
+            common.AjaxPost(t.closeTabApi(id), {}, function (data){
                 if (data.code !== 0) { UI.toast(data.msg || "关闭标签失败"); return; }
 
                 const wasActive = t.param.reqId === id;
@@ -115,7 +115,7 @@ const app = createApp({
         },
         createTab: function () {
             let t = this;
-            common.AjaxGet(t.createTabApi, function (data){
+            common.AjaxPost(t.createTabApi, {}, function (data){
                 if (data.code === 0) {
                     t.getNowReqList()
                     $('.gdtiao').scrollLeft(0);
@@ -145,7 +145,7 @@ const app = createApp({
         deleteHistory: function (id) {
             let t = this;
             UI.confirm("删除历史请求", "删除后不可恢复，确定删除这条历史记录？", function () {
-                common.AjaxGet(t.deleteHistoryApi(id), function (data){
+                common.AjaxPost(t.deleteHistoryApi(id), {}, function (data){
                     if (data.code === 0) {
                         t.getHistory();
                     } else {
@@ -280,7 +280,7 @@ const app = createApp({
         openHistory: function (item) {
             const t = this;
             if (!item || !item.id) return;
-            common.AjaxGet("/api/requester/history/open/" + item.id, function (data) {
+            common.AjaxPost("/api/requester/history/open/" + item.id, {}, function (data) {
                 if (data.code !== 0) { UI.toast(data.msg || "打开历史请求失败"); return; }
                 t.getNowReqList();
                 t.getHistory();

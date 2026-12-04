@@ -1,10 +1,14 @@
 package dao
 
 import (
+	"errors"
 	"math/rand"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/boltdb/bolt"
 
 	"website-monitor/master/entity"
 
@@ -12,6 +16,7 @@ import (
 	gt "github.com/mangenotwork/gathertool"
 )
 
+// HostScanUrl 一次站点扫描的中间结果。
 type HostScanUrl struct {
 	Host     string              //
 	Depth    int64               // 页面深度
@@ -26,10 +31,77 @@ type HostScanUrl struct {
 	MaxCount int64               // 采集到的最大数量
 }
 
+// scanLocks 保证同一站点不会并发扫描（定时任务与手动触发可能撞车）。
+var scanLocks sync.Map // hostID -> *sync.Mutex
+
+func lockScan(hostID string) (*sync.Mutex, bool) {
+	v, _ := scanLocks.LoadOrStore(hostID, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	if !mu.TryLock() {
+		return nil, false
+	}
+	return mu, true
+}
+
+// Scan 采集站点内链、静态资源、外链与死链，结果写入 WebSiteURITable，
+// 并通知在线探针刷新随机 URI 池。
 func Scan(host, id string, depth int64) {
-	hostScan := &HostScanUrl{
+	mu, ok := lockScan(id)
+	if !ok {
+		log.Warn("站点正在扫描中，跳过本次: ", host)
+		return
+	}
+	defer mu.Unlock()
+
+	hostScan := newHostScan(host, depth)
+	hostScan.Run()
+
+	websiteUrl := hostScan.toWebSiteUrl(id, host)
+
+	// 扫描耗时可能很长，期间站点可能已被删除。
+	// 在同一个写事务里确认站点仍存在，避免把结果写回已删除的站点。
+	err := DB.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(WebSiteTable))
+		if b == nil || b.Get([]byte(id)) == nil {
+			return errSiteGone
+		}
+		return setJSONInTx(tx, WebSiteURITable, id, websiteUrl)
+	})
+	if errors.Is(err, errSiteGone) {
+		log.Info("站点已删除，丢弃本次扫描结果: ", host)
+		return
+	}
+	if err != nil {
+		log.Error("保存扫描的数据失败 err = ", err)
+		return
+	}
+
+	// 扫描结果更新后通知在线探针重新拉取随机 URI 池
+	go NoticeUpdateWebsiteAllUrl(id)
+}
+
+// errSiteGone 表示扫描结束时站点已被删除。
+var errSiteGone = errors.New("站点已删除")
+
+const (
+	// defaultScanMaxPages 单次扫描最多抓取的页面数，防止大站/链接陷阱把扫描拖垮。
+	defaultScanMaxPages int64 = 2000
+	// maxScanDepth 递归深度上限，避免无限层级。
+	maxScanDepth int64 = 5
+)
+
+func newHostScan(host string, depth int64) *HostScanUrl {
+	if depth < 0 {
+		depth = 0
+	}
+	if depth > maxScanDepth {
+		depth = maxScanDepth
+	}
+
+	return &HostScanUrl{
 		Host:     host,
 		Depth:    depth,
+		MaxCount: defaultScanMaxPages,
 		UrlSet:   make(map[string]struct{}),
 		CssLinks: make(map[string]struct{}),
 		JsLinks:  make(map[string]struct{}),
@@ -38,9 +110,11 @@ func Scan(host, id string, depth int64) {
 		BadLinks: make(map[string]struct{}),
 		NoneTDK:  make(map[string]string),
 	}
+}
 
-	hostScan.Run()
-
+// toWebSiteUrl 把扫描结果转成落库结构。
+// host 用调用方传入的原始值，保持与历史数据一致；已知 404 的页面不进随机监测池。
+func (scan *HostScanUrl) toWebSiteUrl(id, host string) *entity.WebSiteUrl {
 	websiteUrl := &entity.WebSiteUrl{
 		Host:    host,
 		HostID:  id,
@@ -53,49 +127,35 @@ func Scan(host, id string, depth int64) {
 		ImgLink: make([]string, 0),
 	}
 
-	log.Info("扫描完成....")
-	for u, _ := range hostScan.UrlSet {
-		// 已知 404 的页面不再进入随机监测池，死链由 BadLink 单独展示
-		if _, bad := hostScan.BadLinks[u]; bad {
+	for u := range scan.UrlSet {
+		// 死链由 BadLink 单独展示，不参与随机监测
+		if _, bad := scan.BadLinks[u]; bad {
 			continue
 		}
 		websiteUrl.AllUri = append(websiteUrl.AllUri, cleanUrl(u))
 	}
-
-	for e, _ := range hostScan.ExtLinks {
+	for e := range scan.ExtLinks {
 		websiteUrl.ExtLink = append(websiteUrl.ExtLink, cleanUrl(e))
 	}
-
-	for b, _ := range hostScan.BadLinks {
+	for b := range scan.BadLinks {
 		websiteUrl.BadLink = append(websiteUrl.BadLink, cleanUrl(b))
 	}
-
-	for k, v := range hostScan.NoneTDK {
+	for k, v := range scan.NoneTDK {
 		websiteUrl.NoneTDK[k] = v
 	}
-
-	for j, _ := range hostScan.JsLinks {
+	for j := range scan.JsLinks {
 		websiteUrl.JsLink = append(websiteUrl.JsLink, j)
 	}
-
-	for c, _ := range hostScan.CssLinks {
+	for c := range scan.CssLinks {
 		websiteUrl.CssLink = append(websiteUrl.CssLink, c)
 	}
-
-	for i, _ := range hostScan.ImgLinks {
+	for i := range scan.ImgLinks {
 		websiteUrl.ImgLink = append(websiteUrl.ImgLink, i)
 	}
-
-	err := DB.Set(WebSiteURITable, id, websiteUrl)
-	if err != nil {
-		log.Error("保存扫描的数据失败 err = ", err)
-		return
-	}
-
-	// 扫描结果更新后通知在线探针重新拉取随机 URI 池
-	go NoticeUpdateWebsiteAllUrl(id)
+	return websiteUrl
 }
 
+// Run 补齐协议后从站点首页开始扫描。
 func (scan *HostScanUrl) Run() {
 	host := scan.Host
 	if !strings.Contains(host, "://") {
@@ -105,6 +165,8 @@ func (scan *HostScanUrl) Run() {
 	scan.do(host, host, 0)
 }
 
+// do 递归抓取页面：解析地址 -> 站外只记录 -> 站内抓取并采集资源 -> 递归子链接。
+// baseUrl 用于解析相对地址，rawUrl 是当前待处理链接，df 是当前深度。
 func (scan *HostScanUrl) do(baseUrl, rawUrl string, df int64) {
 	if df > scan.Depth {
 		return
@@ -121,71 +183,76 @@ func (scan *HostScanUrl) do(baseUrl, rawUrl string, df int64) {
 		return
 	}
 
-	if _, ok := scan.UrlSet[caseUrl]; ok {
+	if _, visited := scan.UrlSet[caseUrl]; visited {
+		return
+	}
+	if scan.MaxCount > 0 && scan.Count >= scan.MaxCount {
 		return
 	}
 
 	log.Info("执行扫描网站 --> ", caseUrl)
+	// 随机休眠，避免扫描过快给站点造成压力
 	sleepMs(500, 2500)
 
-	ctx, err := gt.Get(caseUrl)
+	// 用安全客户端：校验 TLS、限制 2MB 响应、重定向逐跳做 SSRF 校验
+	res, err := SafeGetTarget(caseUrl)
 	if err != nil {
-		log.Error(err)
+		log.Error("扫描请求失败: ", caseUrl, " err=", err)
 		return
 	}
 
 	// 记录死链接
-	if ctx.StateCode >= 400 {
+	if res.Code >= 400 {
 		scan.BadLinks[caseUrl] = struct{}{}
 	}
 
-	// 检查空TDK
-	contentType := ctx.Resp.Header.Get("Content-Type")
-	if strings.Index(contentType, "text/html") != -1 {
-		rse := checkTDK(ctx.Html)
-		if len(rse) > 0 {
-			scan.NoneTDK[caseUrl] = rse
-		}
+	html := string(res.Body)
+	scan.checkTDK(caseUrl, res.Header.Get("Content-Type"), html)
+	scan.collectAssets(html)
+
+	scan.UrlSet[caseUrl] = struct{}{}
+	scan.Count++
+
+	scan.followLinks(caseUrl, html, df)
+}
+
+// checkTDK 记录缺少 title/description/keyword 的页面，只检查 HTML 响应。
+func (scan *HostScanUrl) checkTDK(caseUrl, contentType, html string) {
+	if !strings.Contains(contentType, "text/html") {
+		return
 	}
+	if rse := checkTDK(html); len(rse) > 0 {
+		scan.NoneTDK[caseUrl] = rse
+	}
+}
 
-	// 采集 img, js
-	srcList := gt.RegHtmlSrcTxt(ctx.Html)
-	for _, v := range srcList {
-
+// collectAssets 采集页面里的图片、JS 与 CSS 资源地址。
+func (scan *HostScanUrl) collectAssets(html string) {
+	for _, v := range gt.RegHtmlSrcTxt(html) {
 		if isImg(v) {
 			scan.ImgLinks[v] = struct{}{}
 		}
-
 		if isJs(v) {
 			scan.JsLinks[v] = struct{}{}
 		}
 	}
 
-	// 采集 css
-	hrefList := gt.RegHtmlHrefTxt(ctx.Html)
-	for _, v := range hrefList {
-
+	for _, v := range gt.RegHtmlHrefTxt(html) {
 		if isCss(v) {
 			scan.CssLinks[v] = struct{}{}
 		}
 	}
+}
 
-	scan.UrlSet[caseUrl] = struct{}{}
-	scan.Count++
-	a := gt.RegHtmlA(ctx.Html)
-
-	for _, v := range a {
-
-		links := gt.RegHtmlHrefTxt(v)
+// followLinks 递归抓取页面内的站内链接，相对地址以当前页面为基准解析。
+func (scan *HostScanUrl) followLinks(caseUrl, html string, df int64) {
+	for _, a := range gt.RegHtmlA(html) {
+		links := gt.RegHtmlHrefTxt(a)
 		if len(links) < 1 {
 			continue
 		}
-
-		// 相对地址要以当前页面为基准解析，不能一律拼站点根
 		scan.do(caseUrl, links[0], df+1)
-
 	}
-
 }
 
 // resolveScanUrl 解析链接，返回绝对地址、是否站内、是否有效。
@@ -344,19 +411,29 @@ func checkTDK(html string) string {
 	return rse
 }
 
-func init() {
-	rand.New(rand.NewSource(time.Now().UnixNano()))
+// 扫描并发执行，*rand.Rand 不是并发安全的，这里用锁保护。
+var (
+	randMu  sync.Mutex
+	randSrc = rand.New(rand.NewSource(time.Now().UnixNano()))
+)
+
+func randomIntn(n int) int {
+	randMu.Lock()
+	defer randMu.Unlock()
+	return randSrc.Intn(n)
 }
 
-var randEr = rand.New(rand.NewSource(time.Now().UnixNano()))
-
-// SetSleepMs 设置请求随机休眠时间， 单位毫秒
+// sleepMs 随机休眠 min~min+max 毫秒，避免扫描节奏过于规律。
 func sleepMs(min, max int) {
-	r := randEr.Intn(max) + min
-	time.Sleep(time.Duration(r) * time.Millisecond)
+	if max <= 0 {
+		max = 1
+	}
+	time.Sleep(time.Duration(min+randomIntn(max)) * time.Millisecond)
 }
 
 func isExt(str string, extList []string) bool {
+	// 扩展名判断忽略大小写，.CSS / .PNG 也要能识别
+	str = strings.ToLower(str)
 	strList := strings.Split(str, "?")
 	sList := strings.Split(strList[0], ".")
 
@@ -376,7 +453,7 @@ func isExt(str string, extList []string) bool {
 
 func isImg(str string) bool {
 	return isExt(str, []string{
-		"jpg", "png", "jpeg", "git", "webp", "svg", "ico",
+		"jpg", "png", "jpeg", "gif", "webp", "svg", "ico",
 	})
 }
 

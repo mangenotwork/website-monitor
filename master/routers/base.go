@@ -2,7 +2,10 @@ package routers
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 
+	"website-monitor/master/auth"
 	"website-monitor/master/constname"
 	"website-monitor/master/handler"
 
@@ -10,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/mangenotwork/common/conf"
 	"github.com/mangenotwork/common/ginHelper"
-	"github.com/mangenotwork/common/utils"
 )
 
 var Router *gin.Engine
@@ -20,6 +22,19 @@ func init() {
 }
 
 func Routers() *gin.Engine {
+	// 默认不信任任何代理头，避免伪造 X-Forwarded-For 绕过登录限流；
+	// 部署在 nginx 后面时可在 app.yaml 配置 trustedProxies。
+	if trusted := splitProxyList(yamlConf("trustedProxies")); len(trusted) == 0 {
+		_ = Router.SetTrustedProxies(nil)
+	} else {
+		_ = Router.SetTrustedProxies(trusted)
+	}
+
+	// 覆盖 common 库的公开默认 CSRF 密钥
+	if key := auth.SigningKey(); key != "" {
+		ginHelper.CsrfAuthKey = key
+	}
+
 	Router.Use(gzip.Gzip(gzip.DefaultCompression))
 	Router.StaticFS("/static", http.Dir("./static"))
 	Router.Delims("{[", "]}")
@@ -63,27 +78,29 @@ func Page() {
 }
 
 func API() {
-	api := Router.Group("/api").Use(AuthAPI())
-	api.GET("/out", handler.Out)
+	// OriginGuard：非幂等方法校验 Origin/Referer，挡住跨站表单/请求；
+	// 配合 SameSite=Lax 的会话 cookie 与“破坏性操作只允许 POST”构成 CSRF 防护。
+	api := Router.Group("/api").Use(AuthAPI(), OriginGuard())
+	api.POST("/out", handler.Out)
 	api.GET("/nav/counts", ginHelper.Handle(handler.NavCounts)) // 全局导航计数
 
 	// website
-	api.POST("/website/add", ginHelper.Handle(handler.WebsiteAdd))                       // 创建网站监测
-	api.GET("/website/list", ginHelper.Handle(handler.WebsiteList))                      // 监测网站列表
-	api.GET("/website/conf/:hostId", ginHelper.Handle(handler.WebsiteConf))              // 监测网站的监测配置信息
-	api.GET("/website/info/:hostId", ginHelper.Handle(handler.WebsiteInfo))              // 监测网站详情
-	api.GET("/website/info/refresh", ginHelper.Handle(handler.WebsiteInfoRefresh))       // 监测网站详情刷新
-	api.GET("/website/delete/:hostId", ginHelper.Handle(handler.WebsiteDelete))          // 删除网站监测
-	api.GET("/website/urls/:hostId", ginHelper.Handle(handler.WebsiteUrls))              // 监测网站采集到url
-	api.POST("/website/edit/:hostId", ginHelper.Handle(handler.WebsiteEdit))             // 监测设置
-	api.GET("/website/chart/:hostId", ginHelper.Handle(handler.WebsiteChart))            // 图表
-	api.GET("/website/log/:hostId", ginHelper.Handle(handler.MonitorLog))                // 获取监测日志
-	api.GET("/website/log/list/:hostId", ginHelper.Handle(handler.MonitorLogList))       // 获取监测日志列表
-	api.GET("/website/log/upload/:hostId", ginHelper.Handle(handler.MonitorLogUpload))   // 日志文件下载
-	api.POST("/website/point/add/:hostId", ginHelper.Handle(handler.WebsitePointAdd))    // 添加监测点
-	api.GET("/website/point/list/:hostId", ginHelper.Handle(handler.WebsitePointList))   // 获取监测点
-	api.POST("/website/point/del/:hostId", ginHelper.Handle(handler.WebsitePointDel))    // 删除监测点
-	api.GET("/website/point/clear/:hostId", ginHelper.Handle(handler.WebsitePointClear)) // 清空监测点
+	api.POST("/website/add", ginHelper.Handle(handler.WebsiteAdd))                        // 创建网站监测
+	api.GET("/website/list", ginHelper.Handle(handler.WebsiteList))                       // 监测网站列表
+	api.GET("/website/conf/:hostId", ginHelper.Handle(handler.WebsiteConf))               // 监测网站的监测配置信息
+	api.GET("/website/info/:hostId", ginHelper.Handle(handler.WebsiteInfo))               // 监测网站详情
+	api.GET("/website/info/refresh", ginHelper.Handle(handler.WebsiteInfoRefresh))        // 监测网站详情刷新
+	api.POST("/website/delete/:hostId", ginHelper.Handle(handler.WebsiteDelete))          // 删除网站监测
+	api.GET("/website/urls/:hostId", ginHelper.Handle(handler.WebsiteUrls))               // 监测网站采集到url
+	api.POST("/website/edit/:hostId", ginHelper.Handle(handler.WebsiteEdit))              // 监测设置
+	api.GET("/website/chart/:hostId", ginHelper.Handle(handler.WebsiteChart))             // 图表
+	api.GET("/website/log/:hostId", ginHelper.Handle(handler.MonitorLog))                 // 获取监测日志
+	api.GET("/website/log/list/:hostId", ginHelper.Handle(handler.MonitorLogList))        // 获取监测日志列表
+	api.GET("/website/log/upload/:hostId", ginHelper.Handle(handler.MonitorLogUpload))    // 日志文件下载
+	api.POST("/website/point/add/:hostId", ginHelper.Handle(handler.WebsitePointAdd))     // 添加监测点
+	api.GET("/website/point/list/:hostId", ginHelper.Handle(handler.WebsitePointList))    // 获取监测点
+	api.POST("/website/point/del/:hostId", ginHelper.Handle(handler.WebsitePointDel))     // 删除监测点
+	api.POST("/website/point/clear/:hostId", ginHelper.Handle(handler.WebsitePointClear)) // 清空监测点
 
 	// mail
 	api.GET("/mail/init", ginHelper.Handle(handler.MailInit))          // 是否设置邮件
@@ -94,19 +111,19 @@ func API() {
 	// alert
 	api.GET("/alert/list", ginHelper.Handle(handler.AlertList))               // 报警列表
 	api.GET("/alert/website/:hostId", ginHelper.Handle(handler.AlertWebsite)) // 指定网站的报警信息
-	api.GET("/alert/read/:id", ginHelper.Handle(handler.AlertRead))           // 报警信息已读
+	api.POST("/alert/read/:id", ginHelper.Handle(handler.AlertRead))          // 报警信息已读
 	api.POST("/alert/batch/read", ginHelper.Handle(handler.AlertBatchRead))   // 批量标记已读
-	api.GET("/alert/all/read", ginHelper.Handle(handler.AlertReadAll))        // 全部标记已读
+	api.POST("/alert/all/read", ginHelper.Handle(handler.AlertReadAll))       // 全部标记已读
 	api.GET("/alert/info/:id", ginHelper.Handle(handler.AlertInfo))           // 报警消息详细信息
-	api.GET("/alert/del/:id", ginHelper.Handle(handler.AlertDel))             // 报警消息删除
+	api.POST("/alert/del/:id", ginHelper.Handle(handler.AlertDel))            // 报警消息删除
 	api.POST("/alert/batch/del", ginHelper.Handle(handler.AlertBatchDel))     // 批量删除
-	api.GET("/alert/clear/:hostId", ginHelper.Handle(handler.AlertClear))     // 指定网站的报警信息清空
-	api.GET("/alert/all/clear", ginHelper.Handle(handler.AlertAllClear))      // 指定网站的报警信息清空
+	api.POST("/alert/clear/:hostId", ginHelper.Handle(handler.AlertClear))    // 指定网站的报警信息清空
+	api.POST("/alert/all/clear", ginHelper.Handle(handler.AlertAllClear))     // 指定网站的报警信息清空
 
 	// tool
 	api.POST("/tool/history", ginHelper.Handle(handler.ToolHistorySet))            // 记录历史记录
 	api.GET("/tool/history", ginHelper.Handle(handler.ToolHistoryGet))             // 获取历史记录
-	api.GET("/tool/history/clear", ginHelper.Handle(handler.ToolHistoryClear))     // 清空历史记录
+	api.POST("/tool/history/clear", ginHelper.Handle(handler.ToolHistoryClear))    // 清空历史记录
 	api.GET("/tool/certificate", ginHelper.Handle(handler.GetSSLCertificate))      // 获取证书
 	api.GET("/tool/nsLookUp", ginHelper.Handle(handler.DNSLookUp))                 // 查询dns
 	api.GET("/tool/nsLookUp/all", ginHelper.Handle(handler.DNSLookUpAll))          // 查询dns
@@ -120,52 +137,127 @@ func API() {
 	// TODO 网站宿主ip端口扫描
 
 	// monitor
-	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList))     // 监测器列表，在线情况
-	api.GET("/monitor/ipaddr", ginHelper.Handle(handler.MonitorIPAddr)) // 测试获取ip地址属地信息
+	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
 
 	// requester
-	api.GET("/requester/create/tab", ginHelper.Handle(handler.RequesterCreateTab))                // 创建一个新请求标签页
-	api.GET("/requester/close/tab/:reqId", ginHelper.Handle(handler.RequesterCloseTab))           // 删除一个标签页
-	api.POST("/requester/execute", ginHelper.Handle(handler.RequesterExecute))                    // TODO 请求调试执行
-	api.GET("/requester/data/:reqId", ginHelper.Handle(handler.RequesterGetData))                 // 获取指定请求数据
-	api.GET("/requester/list", ginHelper.Handle(handler.RequesterList))                           // 请求调试列表
-	api.GET("/requester/history/list", ginHelper.Handle(handler.RequesterHistoryList))            // 请求调试历史列表
-	api.GET("/requester/history/open/:reqId", ginHelper.Handle(handler.RequesterHistoryOpen))     // 历史请求重新打开为标签
-	api.GET("/requester/history/delete/:reqId", ginHelper.Handle(handler.RequesterHistoryDelete)) // 请求调试历史删除
-	api.GET("/requester/history/creat", ginHelper.Handle(handler.RequesterHistoryDelete))         // TODO 请求调试历史删除
-	api.GET("/requester/dir/creat", ginHelper.Handle(handler.RequesterDirCreat))                  // TODO 请求目录-创建
-	api.GET("/requester/dir/list", ginHelper.Handle(handler.RequesterDirList))                    // TODO 请求目录-列表
-	api.GET("/requester/dir/join", ginHelper.Handle(handler.RequesterDirJoin))                    // TODO 请求目录-加入
-	api.POST("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderSet))      // 设置全局Header
-	api.GET("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderGet))       // 获取全局Header
-	api.GET("/requester/global/header/del", ginHelper.Handle(handler.RequesterGlobalHeaderDel))   // 删除指定Header
+	api.POST("/requester/create/tab", ginHelper.Handle(handler.RequesterCreateTab))                // 创建一个新请求标签页
+	api.POST("/requester/close/tab/:reqId", ginHelper.Handle(handler.RequesterCloseTab))           // 删除一个标签页
+	api.POST("/requester/execute", ginHelper.Handle(handler.RequesterExecute))                     // TODO 请求调试执行
+	api.GET("/requester/data/:reqId", ginHelper.Handle(handler.RequesterGetData))                  // 获取指定请求数据
+	api.GET("/requester/list", ginHelper.Handle(handler.RequesterList))                            // 请求调试列表
+	api.GET("/requester/history/list", ginHelper.Handle(handler.RequesterHistoryList))             // 请求调试历史列表
+	api.POST("/requester/history/open/:reqId", ginHelper.Handle(handler.RequesterHistoryOpen))     // 历史请求重新打开为标签
+	api.POST("/requester/history/delete/:reqId", ginHelper.Handle(handler.RequesterHistoryDelete)) // 请求调试历史删除
+	api.GET("/requester/dir/creat", ginHelper.Handle(handler.RequesterDirCreat))                   // TODO 请求目录-创建
+	api.GET("/requester/dir/list", ginHelper.Handle(handler.RequesterDirList))                     // TODO 请求目录-列表
+	api.GET("/requester/dir/join", ginHelper.Handle(handler.RequesterDirJoin))                     // TODO 请求目录-加入
+	api.POST("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderSet))       // 设置全局Header
+	api.GET("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderGet))        // 获取全局Header
+	api.POST("/requester/global/header/del", ginHelper.Handle(handler.RequesterGlobalHeaderDel))   // 删除指定Header
 
 }
 
 func Data() {
-	// 提供监测器获取数据
-	data := Router.Group("/data")
+	// 提供监测器获取数据。
+	// 探针必须携带 X-Monitor-Token（值为 connSecret/dataToken），
+	// 否则任何人都能通过 /data 拉走全部站点配置与 URL 池。
+	data := Router.Group("/data").Use(DataAuth())
 	data.GET("/allUrl/:hostId", ginHelper.Handle(handler.WebsiteAllUrl))           // 获取网站下的所有url
 	data.GET("/all/website", ginHelper.Handle(handler.AllWebsite))                 // 获取所有需要监测的网站
 	data.GET("/website/point/:hostId", ginHelper.Handle(handler.WebsitePointList)) // 获取网站监测点
 	data.GET("/website/:hostId", ginHelper.Handle(handler.GetWebsiteData))         // 获取指定网站信息
 }
 
+// DataAuth 校验探针访问 /data 的共享口令。
+// 口令来自 app.yaml 的 dataToken，未配置时复用 connSecret。
+func DataAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// 只接受 header，避免口令出现在访问日志/浏览器历史里
+		token := c.GetHeader("X-Monitor-Token")
+		if !auth.VerifyDataToken(token) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"code": 403,
+				"msg":  "数据接口鉴权失败，请检查探针 connSecret/dataToken 配置",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 func Test() {
-	test := Router.Group("/test")
+	// 调试接口会触发通知等副作用，必须要求登录
+	test := Router.Group("/test").Use(AuthAPI())
 	test.GET("/NoticeUpdateWebsite", ginHelper.Handle(handler.NoticeUpdateWebsiteTest))
 	test.GET("/NoticeUpdateWebsiteAllUrl", ginHelper.Handle(handler.NoticeUpdateWebsiteAllUrlTest))
 	test.GET("/NoticeUpdateWebsitePoint", ginHelper.Handle(handler.NoticeUpdateWebsitePointTest))
 }
 
-// AuthPG 权限验证中间件
-func AuthPG() gin.HandlerFunc {
-
+// OriginGuard 校验非幂等请求的来源，阻断跨站请求伪造。
+// 浏览器跨站 POST 一定带 Origin；同站请求 Origin 与 Host 一致。
+// 不带 Origin/Referer 的请求（curl、探针、脚本）放行，由登录态把守。
+func OriginGuard() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token, _ := c.Cookie(constname.UserToken)
+		switch c.Request.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			c.Next()
+			return
+		}
 
-		j := utils.NewJWT(conf.Conf.Default.Jwt.Secret, conf.Conf.Default.Jwt.Expire)
-		if err := j.ParseToken(token); err == nil {
+		origin := c.GetHeader("Origin")
+		if origin == "" {
+			origin = c.GetHeader("Referer")
+		}
+		if origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || !strings.EqualFold(u.Host, c.Request.Host) {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+					"code": 403,
+					"msg":  "跨站请求被拒绝",
+				})
+				return
+			}
+		}
+		c.Next()
+	}
+}
+
+// splitProxyList 解析逗号分隔的代理 IP 列表。
+func splitProxyList(v string) []string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// yamlConf 读取 app.yaml 的字符串配置。
+func yamlConf(key string) string {
+	v, err := conf.YamlGetString(key)
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+// validSession 校验请求携带的会话 cookie。
+func validSession(c *gin.Context) bool {
+	token, _ := c.Cookie(constname.UserToken)
+	_, err := auth.Parse(token)
+	return err == nil
+}
+
+// AuthPG 页面鉴权：未登录跳转登录页。
+func AuthPG() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if validSession(c) {
 			c.Next()
 			return
 		}
@@ -174,17 +266,12 @@ func AuthPG() gin.HandlerFunc {
 		c.Abort()
 		return
 	}
-
 }
 
-// AuthAPI 权限验证中间件
+// AuthAPI 接口鉴权：未登录返回 403。
 func AuthAPI() gin.HandlerFunc {
-
 	return func(c *gin.Context) {
-
-		token, _ := c.Cookie(constname.UserToken)
-		j := utils.NewJWT(conf.Conf.Default.Jwt.Secret, conf.Conf.Default.Jwt.Expire)
-		if err := j.ParseToken(token); err == nil {
+		if validSession(c) {
 			c.Next()
 			return
 		}
@@ -192,7 +279,5 @@ func AuthAPI() gin.HandlerFunc {
 		ginHelper.AuthErrorOut(c)
 		c.Abort()
 		return
-
 	}
-
 }

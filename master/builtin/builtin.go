@@ -51,12 +51,46 @@ func Start() {
 	}
 
 	masterHTTP := "http://127.0.0.1:" + httpPort
-	// main 中 HTTP 服务在 Start 之后才 ListenAndServe，这里等它就绪再拉配置
-	if !waitHTTP(masterHTTP+"/data/all/website", 30*time.Second) {
-		log.Error("内置监测器启动失败：master HTTP 未就绪")
+	token := builtinDataToken()
+
+	// main 中 HTTP 服务在 Start 之后才 ListenAndServe，这里等它就绪再拉配置。
+	// /data 已启用共享口令，探活也必须带上，否则会一直 403。
+	if !waitHTTP(masterHTTP+"/data/all/website", token, 30*time.Second) {
+		log.Error("内置监测器启动失败：master HTTP 未就绪或 /data 鉴权不通过")
 		return
 	}
 
+	client, dataToken, err := newBuiltinClient(udpPort)
+	if err != nil {
+		log.Error("内置监测器创建 UDP 客户端失败: ", err)
+		return
+	}
+
+	configureMonitor(masterHTTP, dataToken)
+	// 拉取站点配置并启动监测循环
+	monitorBusiness.Initialize(client)
+
+	registerHandlers(client)
+	go client.Run()
+	startupSync()
+
+	log.Info("内置监测器已启动: ", displayName, " -> ", masterHTTP, " / udp ", udpPort)
+}
+
+// builtinDataToken 返回内置探针访问 /data 的口令：优先 dataToken，缺省复用 connSecret。
+func builtinDataToken() string {
+	if v, err := conf.YamlGetString("dataToken"); err == nil && v != "" {
+		return v
+	}
+	if v, err := conf.YamlGetString("connSecret"); err == nil && v != "" {
+		return v
+	}
+	return udp.DefaultSecretKey
+}
+
+// newBuiltinClient 创建连本机 UDP 服务的客户端，连接码/密钥缺省时用协议默认值。
+// 同时返回 /data 口令（dataToken，缺省复用 connSecret）。
+func newBuiltinClient(udpPort string) (*udp.Client, string, error) {
 	connectCode, err := conf.YamlGetString("connCode")
 	if err != nil || connectCode == "" {
 		connectCode = udp.DefaultConnectCode
@@ -71,29 +105,32 @@ func Start() {
 		ConnectCode: connectCode,
 		SecretKey:   secretKey,
 	})
-	if err != nil {
-		log.Error("内置监测器创建 UDP 客户端失败: ", err)
-		return
-	}
+	return client, builtinDataToken(), err
+}
 
-	// monitor/business 的全局配置：本机地址、内置探针名称
+// configureMonitor 覆盖 monitor/business 的全局配置，并设置按站点接管策略。
+//
+// 内置探针加载全部站点，再按站点判断是否接管：
+//  1. 显式指定 builtin/内置探针 -> 始终执行；
+//  2. 指定了外部探针且该探针正在上报该站点 -> 交给外部探针；
+//  3. 未指定探针时，任一外部探针正在上报该站点 -> 让出；
+//  4. 外部探针在 UDP 在线表里但从未上报、或上报已过期（例如启动时没拉到配置）
+//     -> 内置探针兜底，避免站点永久显示「等待探针」。
+func configureMonitor(masterHTTP, dataToken string) {
 	monitorBusiness.MasterHTTP = masterHTTP
+	// 内置探针与本机 master 使用同一份 /data 口令
+	monitorBusiness.DataToken = dataToken
 	monitorBusiness.GlobalName = displayName
 	monitorBusiness.MyIP = &monitorBusiness.IPInfo{IP: "127.0.0.1", Address: "master 内置"}
-	// 内置探针加载全部站点，再按站点判断是否接管：
-	// 1. 显式指定 builtin/内置探针 -> 始终执行；
-	// 2. 指定了外部探针且该探针正在上报该站点 -> 交给外部探针；
-	// 3. 未指定探针时，任一外部探针正在上报该站点 -> 让出；
-	// 4. 外部探针在 UDP 在线表里但从未上报、或上报已过期（例如启动时没拉到配置）
-	//    -> 内置探针兜底，避免站点永久显示「等待探针」。
+
 	monitorBusiness.DisableAssignmentFilter = true
 	monitorBusiness.MonitorEnabledFor = func(item *monitorBusiness.WebsiteItem) bool {
 		return monitorEnabledFor(item, defaultProbeView)
 	}
+}
 
-	// 拉取站点配置并启动监测循环
-	monitorBusiness.Initialize(client)
-
+// registerHandlers 注册探针页查询与配置变更通知的回调。
+func registerHandlers(client *udp.Client) {
 	// 响应 master 探针页的 IP/OS 查询
 	client.GetHandleFunc("ipAddr", monitorHandler.GetIPAddr)
 	client.GetHandleFunc("osInfo", monitorHandler.GetOSInfo)
@@ -104,14 +141,14 @@ func Start() {
 	client.NoticeHandleFunc("websiteDel", monitorHandler.NoticeDelWebsite)
 	client.NoticeHandleFunc("allUrl", monitorHandler.NoticeUpdateWebsiteAllUrl)
 	client.NoticeHandleFunc("point", monitorHandler.NoticeUpdateWebsitePoint)
+}
 
-	go client.Run()
-	// 客户端上线前的配置变更通知可能收不到，上线后补拉一次
+// startupSync 客户端上线前的配置变更通知可能收不到，上线后补拉一次站点配置。
+func startupSync() {
 	go func() {
 		time.Sleep(10 * time.Second)
 		monitorBusiness.StartWebsiteAllLoader("启动后补拉")
 	}()
-	log.Info("内置监测器已启动: ", displayName, " -> ", masterHTTP, " / udp ", udpPort)
 }
 
 // probeView 读取外部探针列表与「最近一次上报该站点 Health 的时间」，
@@ -199,12 +236,22 @@ func probeFreshSeconds(rate int64) int64 {
 	return ttl
 }
 
-func waitHTTP(url string, timeout time.Duration) bool {
+// waitHTTP 轮询 master 的 /data 接口，直到返回 200 或超时。
+// token 会通过 X-Monitor-Token 发送，与探针拉取配置时保持一致。
+func waitHTTP(url, token string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: 2 * time.Second}
 
 	for time.Now().Before(deadline) {
-		resp, err := client.Get(url)
+		req, err := http.NewRequest(http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		if token != "" {
+			req.Header.Set("X-Monitor-Token", token)
+		}
+
+		resp, err := client.Do(req)
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {

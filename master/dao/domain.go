@@ -42,6 +42,11 @@ var multiPartSuffixes = map[string]struct{}{
 
 // rootDomain 取可注册域名：www.example.com.cn -> example.com.cn
 func rootDomain(domain string) string {
+	// IP 没有 eTLD+1 概念，按标签截断会得到 "3.4" 这种错误结果
+	if net.ParseIP(domain) != nil {
+		return domain
+	}
+
 	parts := strings.Split(domain, ".")
 	if len(parts) <= 2 {
 		return domain

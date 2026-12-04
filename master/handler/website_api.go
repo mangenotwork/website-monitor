@@ -8,8 +8,6 @@ import (
 	"time"
 	"website-monitor/master/business"
 
-	gt "github.com/mangenotwork/gathertool"
-
 	"website-monitor/master/constname"
 	"website-monitor/master/dao"
 	"website-monitor/master/entity"
@@ -19,6 +17,7 @@ import (
 	"github.com/mangenotwork/common/utils"
 )
 
+// WebsiteAddParam 新增/编辑站点的请求参数。
 type WebsiteAddParam struct {
 	Host                     string `json:"host"`
 	Notes                    string `json:"notes"`
@@ -40,51 +39,81 @@ type WebsiteAddParam struct {
 
 func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 	param := &WebsiteAddParam{}
-	err := c.GetPostArgs(param)
-	if err != nil {
+	if err := c.GetPostArgs(param); err != nil {
 		return param, err
 	}
 
 	if len(param.Host) < 1 {
 		return param, fmt.Errorf("参数错误: host不能为空")
 	}
-	if param.MonitorRate < 1 {
+
+	// 参数校验原则：0 视为“未填写”用默认值；负数或超出合理范围直接报错，
+	// 不再静默改成默认值后返回成功。
+	checkRange := func(name string, v, min, max int64) error {
+		if v < 0 {
+			return fmt.Errorf("%s 不能为负数", name)
+		}
+		if v > 0 && (v < min || v > max) {
+			return fmt.Errorf("%s 需在 %d~%d 之间", name, min, max)
+		}
+		return nil
+	}
+
+	if err := checkRange("监测频率", param.MonitorRate, 1, 86400); err != nil {
+		return param, err
+	}
+	if err := checkRange("对照组超时", param.ContrastTime, 100, 60000); err != nil {
+		return param, err
+	}
+	if err := checkRange("Ping 超时", param.PingTime, 100, 60000); err != nil {
+		return param, err
+	}
+	if err := checkRange("扫描深度", param.UriDepth, 1, 5); err != nil {
+		return param, err
+	}
+	if err := checkRange("扫描频率", param.ScanRate, 1, 720); err != nil {
+		return param, err
+	}
+	if err := checkRange("慢响应阈值", param.WebsiteSlowResponseTime, 100, 600000); err != nil {
+		return param, err
+	}
+	if err := checkRange("连续失败次数", param.WebsiteSlowResponseCount, 1, 100); err != nil {
+		return param, err
+	}
+	if err := checkRange("证书到期阈值", param.SSLCertificateExpire, 1, 3650); err != nil {
+		return param, err
+	}
+
+	// 未填写时补默认值
+	if param.MonitorRate == 0 {
 		param.MonitorRate = constname.DefaultMonitorRate
 	}
-
-	// 对照组、Ping 允许留空：探针会跳过对应诊断，不阻断站点监测
-
-	if param.ContrastTime < 1 {
+	if param.ContrastTime == 0 {
 		param.ContrastTime = constname.DefaultContrastTime
 	}
-
-	if param.PingTime < 1 {
+	if param.PingTime == 0 {
 		param.PingTime = constname.DefaultPingTime
 	}
-
-	if param.UriDepth < 1 {
+	if param.UriDepth == 0 {
 		param.UriDepth = constname.DefaultUriDepth
 	}
-
-	if param.ScanRate < 1 {
+	if param.ScanRate == 0 {
 		param.ScanRate = constname.DefaultScanRate
 	}
-
-	if param.WebsiteSlowResponseTime < 100 {
-		return param, fmt.Errorf("网站响应慢不能小于100ms")
+	if param.WebsiteSlowResponseTime == 0 {
+		param.WebsiteSlowResponseTime = 3000
 	}
-
-	if param.WebsiteSlowResponseCount < 1 {
+	if param.WebsiteSlowResponseCount == 0 {
 		param.WebsiteSlowResponseCount = constname.DefaultWebsiteSlowResponseCount
 	}
-
-	if param.SSLCertificateExpire < 1 {
+	if param.SSLCertificateExpire == 0 {
 		param.SSLCertificateExpire = constname.DefaultSSLCertificateExpire
 	}
 
 	return param, nil
 }
 
+// WebsiteAdd 新增监测站点。
 func WebsiteAdd(c *ginHelper.GinCtx) {
 	param, err := analysisWebsiteAddParam(c)
 	if err != nil {
@@ -92,38 +121,11 @@ func WebsiteAdd(c *ginHelper.GinCtx) {
 		return
 	}
 
-	website := &entity.Website{
-		Host:          param.Host,
-		MonitorRate:   param.MonitorRate,
-		ContrastUrl:   param.ContrastUrl,
-		ContrastTime:  param.ContrastTime,
-		Ping:          param.Ping,
-		PingTime:      param.PingTime,
-		Notes:         param.Notes,
-		MonitorProbes: param.MonitorProbes,
-		Created:       time.Now().Unix(),
-	}
+	// HostID 由 dao.Add 根据 host 的 md5 生成，这里先留空
+	website := buildWebsite("", param)
+	website.Created = time.Now().Unix()
 
-	alarmRule := &entity.WebsiteAlarmRule{
-		Host:                     param.Host,
-		WebsiteSlowResponseTime:  param.WebsiteSlowResponseTime,
-		WebsiteSlowResponseCount: param.WebsiteSlowResponseCount,
-		SSLCertificateExpire:     param.SSLCertificateExpire,
-		NotTDK:                   param.ScanTDK,
-		BadLink:                  param.ScanBadLink,
-		ExtLinkChange:            param.ScanExtLinks,
-	}
-
-	scan := &entity.WebsiteScanCheckUp{
-		Host:         param.Host,
-		ScanDepth:    param.UriDepth,
-		ScanRate:     param.ScanRate,
-		ScanTDK:      param.ScanTDK,
-		ScanBadLink:  param.ScanBadLink,
-		ScanExtLinks: param.ScanExtLinks,
-	}
-
-	err = dao.NewWebsite().Add(website, alarmRule, scan)
+	err = dao.NewWebsite().Add(website, buildAlarmRule("", param), buildScanCheckUp("", param))
 	if err != nil {
 		c.APIOutPutError(err, "创建失败, err = "+err.Error())
 		return
@@ -133,12 +135,14 @@ func WebsiteAdd(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsiteListOutItem 站点列表项：站点配置 + 当前状态与报警数。
 type WebsiteListOutItem struct {
 	*entity.Website
 	AlertCount int `json:"alertCount"`
 	State      int `json:"state"` // 0:未执行(没有监测器连接)  1:监测中  2:有报警
 }
 
+// WebsiteList 返回站点列表，状态来自最近一次 Health 采样。
 func WebsiteList(c *ginHelper.GinCtx) {
 	data := make([]*WebsiteListOutItem, 0)
 	websiteList, _, err := dao.NewWebsite().SelectList()
@@ -188,6 +192,7 @@ func WebsiteList(c *ginHelper.GinCtx) {
 	return
 }
 
+// NavCountsOut 侧栏/顶栏的全局计数。
 type NavCountsOut struct {
 	Sites       int `json:"sites"`
 	Unread      int `json:"unread"`
@@ -224,12 +229,14 @@ func NavCounts(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsiteConfOut 站点配置页所需的全部配置。
 type WebsiteConfOut struct {
 	Base        *entity.Website            `json:"base"`
 	AlarmRule   *entity.WebsiteAlarmRule   `json:"alarmRule"`
 	ScanCheckUp *entity.WebsiteScanCheckUp `json:"scanCheckUp"`
 }
 
+// WebsiteConf 返回站点编辑弹窗所需的配置。
 func WebsiteConf(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 	website := dao.NewWebsite()
@@ -253,6 +260,7 @@ func WebsiteConf(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsiteDelete 删除站点及其关联数据。
 func WebsiteDelete(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -262,9 +270,7 @@ func WebsiteDelete(c *ginHelper.GinCtx) {
 		return
 	}
 
-	_ = dao.DeleteMonitorStatus(hostId)
-	// 通知在线探针（含 master 内置探针）移除该站点，避免继续监测已删除的站点
-	go dao.NoticeDelWebsite(hostId)
+	// 站点配置、报警、运行状态、日志文件与 URL 池由 Del 级联清理
 
 	c.APIOutPut("ok", "成功删除")
 	return
@@ -282,6 +288,7 @@ type WebsiteOutPut struct {
 	Date string `json:"date"`
 }
 
+// WebsiteInfo 返回站点采集详情。
 func WebsiteInfo(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 	website := dao.NewWebsite()
@@ -310,6 +317,7 @@ func WebsiteInfo(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsiteInfoRefresh 重新采集站点详情。
 func WebsiteInfoRefresh(c *ginHelper.GinCtx) {
 	host := c.GetQuery("host")
 	hostId := c.GetQuery("id")
@@ -328,64 +336,71 @@ func WebsiteInfoRefresh(c *ginHelper.GinCtx) {
 	return
 }
 
-func WebsiteUrls(c *ginHelper.GinCtx) {
-	hostId := c.Param("hostId")
+// loadSiteURLs 读取站点采集结果，并按站点 host 清洗历史脏 URL。
+// 站点配置读不到时（例如已被删除）返回未清洗数据，不影响原始展示。
+func loadSiteURLs(hostId string) (*entity.WebSiteUrl, *entity.Website, error) {
 	obj := dao.NewWebsite()
 
 	data, err := obj.GetWebSiteUrl(hostId)
 	if err != nil {
-		c.APIOutPutError(err, err.Error())
-		return
+		return nil, nil, err
 	}
 
-	// 兼容历史脏数据：site//otherHost/path 这类错误拼接会在读取时清理
-	if website, wErr := obj.Select(hostId); wErr == nil && website != nil {
+	website, wErr := obj.Select(hostId)
+	if wErr == nil && website != nil {
 		data.AllUri = dao.CleanWebsiteUrls(website.Host, data.AllUri)
 	}
-
-	c.APIOutPut(data, "")
-	return
+	return data, website, nil
 }
 
-func WebsiteAllUrl(c *ginHelper.GinCtx) {
-	hostId := c.Param("hostId")
-	obj := dao.NewWebsite()
-
-	data, err := obj.GetWebSiteUrl(hostId)
-	if err != nil {
-		c.APIOutPutError(err, err.Error())
-		return
-	}
-
+// randomPool 生成随机监测 URL 池：去掉首页（由 Health 覆盖）与已知死链。
+func randomPool(website *entity.Website, data *entity.WebSiteUrl) []string {
 	badSet := make(map[string]struct{}, len(data.BadLink))
 	for _, b := range data.BadLink {
 		badSet[b] = struct{}{}
 	}
 
-	website, _ := obj.Select(hostId)
-	all := data.AllUri
+	hostKey := ""
 	if website != nil {
-		all = dao.CleanWebsiteUrls(website.Host, all)
-
-		// 首页已经由 Health 监测覆盖；已知 404 的页面不再进入随机池
-		hostKey := strings.TrimRight(website.Host, "/")
-		filtered := make([]string, 0, len(all))
-		for _, u := range all {
-			if strings.TrimRight(u, "/") == hostKey {
-				continue
-			}
-			if _, bad := badSet[u]; bad {
-				continue
-			}
-			filtered = append(filtered, u)
-		}
-		all = filtered
+		hostKey = strings.TrimRight(website.Host, "/")
 	}
 
-	c.APIOutPut(all, "")
+	pool := make([]string, 0, len(data.AllUri))
+	for _, u := range data.AllUri {
+		if hostKey != "" && strings.TrimRight(u, "/") == hostKey {
+			continue
+		}
+		if _, bad := badSet[u]; bad {
+			continue
+		}
+		pool = append(pool, u)
+	}
+	return pool
+}
+
+// WebsiteUrls 返回站点采集到的 URL 结果。
+func WebsiteUrls(c *ginHelper.GinCtx) {
+	data, _, err := loadSiteURLs(c.Param("hostId"))
+	if err != nil {
+		c.APIOutPutError(err, err.Error())
+		return
+	}
+	c.APIOutPut(data, "")
 	return
 }
 
+// WebsiteAllUrl 返回探针随机监测用的 URL 池（已清洗、去首页、去死链）。
+func WebsiteAllUrl(c *ginHelper.GinCtx) {
+	data, website, err := loadSiteURLs(c.Param("hostId"))
+	if err != nil {
+		c.APIOutPutError(err, err.Error())
+		return
+	}
+	c.APIOutPut(randomPool(website, data), "")
+	return
+}
+
+// AllWebsite 供探针拉取全部站点配置（/data/all/website）。
 func AllWebsite(c *ginHelper.GinCtx) {
 	data := make([]*WebsiteDataOut, 0)
 	obj := dao.NewWebsite()
@@ -414,6 +429,7 @@ type WebsiteDataOut struct {
 	WebsiteSlowResponseTime int64 `json:"websiteSlowResponseTime"`
 }
 
+// GetWebsiteData 供探针拉取单个站点配置。
 func GetWebsiteData(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 	obj := dao.NewWebsite()
@@ -439,6 +455,49 @@ func GetWebsiteData(c *ginHelper.GinCtx) {
 	return
 }
 
+// buildWebsite 用请求参数构造站点实体。
+func buildWebsite(hostID string, param *WebsiteAddParam) *entity.Website {
+	return &entity.Website{
+		Host:          param.Host,
+		HostID:        hostID,
+		MonitorRate:   param.MonitorRate,
+		ContrastUrl:   param.ContrastUrl,
+		ContrastTime:  param.ContrastTime,
+		Ping:          param.Ping,
+		PingTime:      param.PingTime,
+		Notes:         param.Notes,
+		MonitorProbes: param.MonitorProbes,
+	}
+}
+
+// buildAlarmRule 用请求参数构造报警规则；扫描开关同时保存在规则里，供采集侧使用。
+func buildAlarmRule(hostID string, param *WebsiteAddParam) *entity.WebsiteAlarmRule {
+	return &entity.WebsiteAlarmRule{
+		Host:                     param.Host,
+		HostID:                   hostID,
+		WebsiteSlowResponseTime:  param.WebsiteSlowResponseTime,
+		WebsiteSlowResponseCount: param.WebsiteSlowResponseCount,
+		SSLCertificateExpire:     param.SSLCertificateExpire,
+		NotTDK:                   param.ScanTDK,
+		BadLink:                  param.ScanBadLink,
+		ExtLinkChange:            param.ScanExtLinks,
+	}
+}
+
+// buildScanCheckUp 用请求参数构造扫描配置。
+func buildScanCheckUp(hostID string, param *WebsiteAddParam) *entity.WebsiteScanCheckUp {
+	return &entity.WebsiteScanCheckUp{
+		Host:         param.Host,
+		HostID:       hostID,
+		ScanDepth:    param.UriDepth,
+		ScanRate:     param.ScanRate,
+		ScanTDK:      param.ScanTDK,
+		ScanBadLink:  param.ScanBadLink,
+		ScanExtLinks: param.ScanExtLinks,
+	}
+}
+
+// WebsiteEdit 保存站点配置，保留创建时间。
 func WebsiteEdit(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -448,47 +507,8 @@ func WebsiteEdit(c *ginHelper.GinCtx) {
 		return
 	}
 
-	// 编辑配置不能重置创建时间：扫描周期按 Created 计算，重置会让扫描计划整体漂移
-	created := time.Now().Unix()
-	if old, sErr := dao.NewWebsite().Select(hostId); sErr == nil && old.Created > 0 {
-		created = old.Created
-	}
-
-	website := &entity.Website{
-		Host:          param.Host,
-		HostID:        hostId,
-		MonitorRate:   param.MonitorRate,
-		ContrastUrl:   param.ContrastUrl,
-		ContrastTime:  param.ContrastTime,
-		Ping:          param.Ping,
-		PingTime:      param.PingTime,
-		Notes:         param.Notes,
-		MonitorProbes: param.MonitorProbes,
-		Created:       created,
-	}
-
-	alarmRule := &entity.WebsiteAlarmRule{
-		Host:                     param.Host,
-		HostID:                   hostId,
-		WebsiteSlowResponseTime:  param.WebsiteSlowResponseTime,
-		WebsiteSlowResponseCount: param.WebsiteSlowResponseCount,
-		SSLCertificateExpire:     param.SSLCertificateExpire,
-		NotTDK:                   param.ScanTDK,
-		BadLink:                  param.ScanBadLink,
-		ExtLinkChange:            param.ScanExtLinks,
-	}
-
-	scan := &entity.WebsiteScanCheckUp{
-		Host:         param.Host,
-		HostID:       hostId,
-		ScanDepth:    param.UriDepth,
-		ScanRate:     param.ScanRate,
-		ScanTDK:      param.ScanTDK,
-		ScanBadLink:  param.ScanBadLink,
-		ScanExtLinks: param.ScanExtLinks,
-	}
-
-	err = dao.NewWebsite().Edit(website, alarmRule, scan)
+	// 站点是否存在、host 是否被篡改、创建时间，统一由 dao.Edit 校验
+	err = dao.NewWebsite().Edit(buildWebsite(hostId, param), buildAlarmRule(hostId, param), buildScanCheckUp(hostId, param))
 	if err != nil {
 		c.APIOutPutError(err, "修改监测配置失败, err = "+err.Error())
 		return
@@ -512,6 +532,7 @@ type WebsiteChartOut struct {
 	Days         int                 `json:"days"`
 }
 
+// WebsiteChart 返回区间响应曲线、统计与耗时指标。
 func WebsiteChart(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -543,16 +564,7 @@ func WebsiteChart(c *ginHelper.GinCtx) {
 		return
 	}
 
-	stat := map[string]int64{
-		"count": data.Count,
-		"avg":   0,
-		"p95":   data.P95,
-		"max":   data.Max,
-	}
-	if data.Count > 0 {
-		stat["avg"] = data.Sum / data.Count
-	}
-
+	stat := chartStat(data)
 	// 统计用全量数据算，图表用降采样后的数据，避免前端拿采样值算平均值/P95
 	c.APIOutPut(&WebsiteChartOut{
 		List:         downsampleChart(data.List, maxChartPoints),
@@ -565,6 +577,20 @@ func WebsiteChart(c *ginHelper.GinCtx) {
 		Days:         data.Days,
 	}, "")
 	return
+}
+
+// chartStat 计算图表顶部统计：样本数、平均、p95 与最大值。
+func chartStat(data *dao.MonitorLogRange) map[string]int64 {
+	stat := map[string]int64{
+		"count": data.Count,
+		"avg":   0,
+		"p95":   data.P95,
+		"max":   data.Max,
+	}
+	if data.Count > 0 {
+		stat["avg"] = data.Sum / data.Count
+	}
+	return stat
 }
 
 // downsampleChart 按桶取最大值降采样，保留响应尖刺
@@ -599,6 +625,7 @@ func downsampleChart(list [][]int64, max int) [][]int64 {
 	return out
 }
 
+// MonitorLog 返回站点最近的监测日志。
 func MonitorLog(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 	day := c.GetQuery("day")
@@ -608,6 +635,7 @@ func MonitorLog(c *ginHelper.GinCtx) {
 	return
 }
 
+// MonitorLogList 返回站点有日志的日期列表。
 func MonitorLogList(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -621,6 +649,7 @@ func MonitorLogList(c *ginHelper.GinCtx) {
 	return
 }
 
+// MonitorLogUpload 下载指定日期的日志文件。
 func MonitorLogUpload(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 	day := c.GetQuery("day")
@@ -641,6 +670,7 @@ type WebsitePointParam struct {
 	Uri string `json:"uri"`
 }
 
+// WebsitePointAdd 新增监测点。
 func WebsitePointAdd(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -651,9 +681,13 @@ func WebsitePointAdd(c *ginHelper.GinCtx) {
 		return
 	}
 
-	ctx, _ := gt.Get(param.Uri)
-	if business.AlertRuleCode(ctx.StateCode) {
-		c.APIOutPutError(nil, fmt.Sprintf("%s请求失败，状态码:%d", param.Uri, ctx.StateCode))
+	code, err := dao.SafeTargetStatusCode(param.Uri)
+	if err != nil {
+		c.APIOutPutError(err, fmt.Sprintf("%s 无法访问: %s", param.Uri, err.Error()))
+		return
+	}
+	if business.AlertRuleCode(code) {
+		c.APIOutPutError(nil, fmt.Sprintf("%s请求失败，状态码:%d", param.Uri, code))
 		return
 	}
 
@@ -667,6 +701,7 @@ func WebsitePointAdd(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsitePointList 返回站点监测点。
 func WebsitePointList(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -680,6 +715,7 @@ func WebsitePointList(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsitePointDel 删除监测点。
 func WebsitePointDel(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -700,6 +736,7 @@ func WebsitePointDel(c *ginHelper.GinCtx) {
 	return
 }
 
+// WebsitePointClear 清空监测点。
 func WebsitePointClear(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -713,6 +750,7 @@ func WebsitePointClear(c *ginHelper.GinCtx) {
 	return
 }
 
+// MonitorList 返回探针列表；detail=1 时附带 IP/OS。
 func MonitorList(c *ginHelper.GinCtx) {
 	if c.Query("detail") == "1" {
 		// 探针页需要公网 IP / 系统信息，串行拉取
@@ -721,12 +759,6 @@ func MonitorList(c *ginHelper.GinCtx) {
 	}
 	// 默认轻量：只读在线表，不发起 UDP 请求
 	c.APIOutPut(dao.GetClientList(), "成功")
-	return
-}
-
-func MonitorIPAddr(c *ginHelper.GinCtx) {
-	dao.GetClientList2()
-	c.APIOutPut("ok", "成功")
 	return
 }
 
@@ -791,6 +823,7 @@ func AlertReadAll(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertWebsite 返回指定站点的报警。
 func AlertWebsite(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 	list, err := dao.NewAlert().GetAtWebsite(hostId)
@@ -808,6 +841,7 @@ func AlertWebsite(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertRead 标记单条报警已读。
 func AlertRead(c *ginHelper.GinCtx) {
 	id := c.Param("id")
 
@@ -847,6 +881,7 @@ func normalizeAlertIds(ids []string) []string {
 	return out
 }
 
+// AlertBatchRead 批量标记已读。
 func AlertBatchRead(c *ginHelper.GinCtx) {
 	param := &AlertIdsParam{}
 	if err := c.GetPostArgs(param); err != nil {
@@ -870,6 +905,7 @@ func AlertBatchRead(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertBatchDel 批量删除报警。
 func AlertBatchDel(c *ginHelper.GinCtx) {
 	param := &AlertIdsParam{}
 	if err := c.GetPostArgs(param); err != nil {
@@ -893,6 +929,7 @@ func AlertBatchDel(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertInfo 返回单条报警详情。
 func AlertInfo(c *ginHelper.GinCtx) {
 	id := c.Param("id")
 
@@ -906,6 +943,7 @@ func AlertInfo(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertDel 删除单条报警。
 func AlertDel(c *ginHelper.GinCtx) {
 	id := c.Param("id")
 
@@ -919,6 +957,7 @@ func AlertDel(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertClear 清空指定站点的报警。
 func AlertClear(c *ginHelper.GinCtx) {
 	hostId := c.Param("hostId")
 
@@ -932,6 +971,7 @@ func AlertClear(c *ginHelper.GinCtx) {
 	return
 }
 
+// AlertAllClear 清空全部报警。
 func AlertAllClear(c *ginHelper.GinCtx) {
 	err := dao.NewAlert().ClearAll()
 	if err != nil {
@@ -943,6 +983,7 @@ func AlertAllClear(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterCreateTab 新建请求器标签页。
 func RequesterCreateTab(c *ginHelper.GinCtx) {
 	err := dao.NewRequestTool().SetRequestNowList(&entity.RequestNowList{
 		Id:   utils.IDStr(),
@@ -959,6 +1000,7 @@ func RequesterCreateTab(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterCloseTab 关闭标签页。
 func RequesterCloseTab(c *ginHelper.GinCtx) {
 	hostId := c.Param("reqId")
 
@@ -987,74 +1029,76 @@ type RequesterExecuteParam struct {
 	BodyText     string         `json:"bodyText"`     // body text
 }
 
-func RequesterExecute(c *ginHelper.GinCtx) {
+// parseRequesterExecuteParam 解析并校验请求器执行参数，Method 统一转大写。
+func parseRequesterExecuteParam(c *ginHelper.GinCtx) (*RequesterExecuteParam, error) {
 	param := &RequesterExecuteParam{}
-	err := c.GetPostArgs(param)
+	if err := c.GetPostArgs(param); err != nil {
+		return nil, err
+	}
+
+	param.Method = strings.ToUpper(param.Method)
+	if !isMethod(param.Method) {
+		return nil, fmt.Errorf("未知的请求类型")
+	}
+	if len(param.Url) < 1 {
+		return nil, fmt.Errorf("请求地址为空")
+	}
+	if param.ReqId == "" {
+		return nil, fmt.Errorf("请求id为空")
+	}
+	if len(param.Name) == 0 {
+		param.Name = "新建请求"
+	}
+	return param, nil
+}
+
+// executeRequesterGet 执行 GET 请求并整理成 RequestTool 记录。
+// executeRequesterGet 执行 GET 请求并整理成 RequestTool 记录。
+// 请求失败原因会写入响应体，便于在界面上直接看到（超时/SSRF 拦截等）。
+// 避免裸 goroutine 里 panic 带崩进程。
+func executeRequesterGet(param *RequesterExecuteParam) *entity.RequestTool {
+	log.Info("get 请求...")
+
+	out := &entity.RequestTool{
+		ID:          param.ReqId,
+		Name:        param.Name,
+		Note:        param.Note,
+		Method:      param.Method,
+		Url:         param.Url,
+		RequestTime: utils.NowDate(),
+	}
+
+	res, err := dao.SafeGet(param.Url)
+	if err != nil {
+		// 失败原因直接回显到响应体，方便在请求器界面排查
+		log.Error(err)
+		out.ResponseBody = "请求失败: " + err.Error()
+		return out
+	}
+
+	out.ResponseCode = res.Code
+	out.ResponseTime = res.Ms.String()
+	out.ResponseBody = string(res.Body)
+	out.ResponseHeader = res.Header
+	out.ResponseCookie = res.Cookies
+	out.RequestHeader = res.RequestHead
+	out.HostIP = res.RemoteAddr
+	return out
+}
+
+// RequesterExecute 执行请求器里的请求并记录结果。
+// 目前只实现了 GET，其他方法先返回占位提示。
+func RequesterExecute(c *ginHelper.GinCtx) {
+	param, err := parseRequesterExecuteParam(c)
 	if err != nil {
 		c.APIOutPutError(nil, err.Error())
 		return
 	}
 
-	param.Method = strings.ToUpper(param.Method)
-	if !isMethod(param.Method) {
-		c.APIOutPutError(nil, "未知的请求类型")
-		return
-	}
-
-	if len(param.Url) < 1 {
-		c.APIOutPutError(nil, "请求地址为空")
-		return
-	}
-
-	if len(param.Name) == 0 {
-		param.Name = "新建请求"
-	}
-
-	if param.ReqId == "" {
-		c.APIOutPutError(nil, "请求id为空")
-		return
-	}
-
 	switch param.Method {
-
 	case "GET":
-		log.Info("get 请求...")
-		ctx, err := gt.Get(param.Url)
-		if err != nil {
-			log.Error(err)
-		}
-
-		// TODO 设计输出，body根据Content-Type序列化
-		// TODO 记录请求
-		out := &entity.RequestTool{
-			ID:     param.ReqId,
-			Name:   param.Name,
-			Note:   param.Note,
-			Method: param.Method,
-			Url:    param.Url,
-			// TODO...
-			//UserAgent      : ctx.Req    string            `json:"userAgent"`          // 指定userAgent
-			//UserAgentRandom    int               `json:"userAgentRandom"`    // userAgent 随机
-			//Header             map[string]string `json:"header"`             // header
-			//Query              map[string]string `json:"query"`              // url上的请求参数
-			//BodyFormData       map[string]string `json:"bodyFormData"`       // multipart/from-data
-			//BodyFromUrlEncoded map[string]string `json:"bodyFromUrlEncoded"` // application/x-www-from-urlencoded
-			//BodyJson           string            `json:"bodyJson"`           // application/json
-			//BodyText           string            `json:"bodyText"`           // text/plain
-			//IsOpenRetry        int               `json:"isOpenRetry"`        // 是否开启重试 0:关  1:开
-			//RetryItems         int               `json:"retryItems"`         // 重试次数
-			RequestTime:    utils.NowDate(),
-			ResponseCode:   ctx.StateCode,
-			ResponseTime:   ctx.Ms.String(),
-			ResponseHeader: ctx.Resp.Header,
-			ResponseCookie: ctx.Resp.Cookies(),
-			ResponseBody:   string(ctx.RespBody),
-			RequestHeader:  ctx.Req.Header,
-			HostIP:         ctx.Req.RemoteAddr,
-			HostIPAddr:     "",
-		}
-		addErr := dao.NewRequestTool().Add(out)
-		if addErr != nil {
+		out := executeRequesterGet(param)
+		if addErr := dao.NewRequestTool().Add(out); addErr != nil {
 			log.Error(addErr)
 		}
 		c.APIOutPut(out, "")
@@ -1062,16 +1106,12 @@ func RequesterExecute(c *ginHelper.GinCtx) {
 
 	case "POST":
 		log.Info("post 请求...")
-
 	case "PUT":
 		log.Info("put 请求...")
-
 	case "DELETE":
 		log.Info("delete 请求...")
-
 	case "OPTIONS":
 		log.Info("options 请求...")
-
 	case "HEAD":
 		log.Info("head 请求...")
 	}
@@ -1094,6 +1134,7 @@ func isMethod(method string) bool {
 	return rse
 }
 
+// RequesterGetData 读取标签页内容。
 func RequesterGetData(c *ginHelper.GinCtx) {
 	reqId := c.Param("reqId")
 
@@ -1107,6 +1148,7 @@ func RequesterGetData(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterList 返回当前打开的标签页列表。
 func RequesterList(c *ginHelper.GinCtx) {
 	data, err := dao.NewRequestTool().GetRequestNowList()
 	if err != nil {
@@ -1124,6 +1166,7 @@ type OutRequesterHistoryList struct {
 	Name   string `json:"name"`
 }
 
+// RequesterHistoryList 返回请求历史。
 func RequesterHistoryList(c *ginHelper.GinCtx) {
 	data, err := dao.NewRequestTool().History()
 	if err != nil {
@@ -1176,6 +1219,7 @@ func RequesterHistoryOpen(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterHistoryDelete 删除请求历史。
 func RequesterHistoryDelete(c *ginHelper.GinCtx) {
 	reqId := c.Param("reqId")
 
@@ -1195,22 +1239,26 @@ func RequesterHistoryDelete(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterDirCreat 创建请求器目录（暂未实现）。
 func RequesterDirCreat(c *ginHelper.GinCtx) {
-	log.Info(c)
+	c.APIOutPutError(nil, "请求器目录功能暂未实现")
 }
 
+// RequesterDirList 返回请求器目录列表（暂未实现）。
 func RequesterDirList(c *ginHelper.GinCtx) {
-	log.Info(c)
+	c.APIOutPutError(nil, "请求器目录功能暂未实现")
 }
 
+// RequesterDirJoin 把请求加入目录（暂未实现）。
 func RequesterDirJoin(c *ginHelper.GinCtx) {
-	log.Info(c)
+	c.APIOutPutError(nil, "请求器目录功能暂未实现")
 }
 
 type RequesterGlobalHeaderSetParam struct {
 	List []*entity.RequesterGlobalHeader `json:"list"`
 }
 
+// RequesterGlobalHeaderSet 保存全局请求头。
 func RequesterGlobalHeaderSet(c *ginHelper.GinCtx) {
 	param := &RequesterGlobalHeaderSetParam{}
 	err := c.GetPostArgs(param)
@@ -1229,6 +1277,7 @@ func RequesterGlobalHeaderSet(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterGlobalHeaderGet 读取全局请求头。
 func RequesterGlobalHeaderGet(c *ginHelper.GinCtx) {
 	data, err := dao.NewRequestTool().GetGlobalHeader()
 	if err != nil {
@@ -1240,6 +1289,7 @@ func RequesterGlobalHeaderGet(c *ginHelper.GinCtx) {
 	return
 }
 
+// RequesterGlobalHeaderDel 删除全局请求头。
 func RequesterGlobalHeaderDel(c *ginHelper.GinCtx) {
 	key := c.Query("key")
 

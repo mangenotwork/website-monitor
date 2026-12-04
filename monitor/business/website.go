@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mangenotwork/common/log"
@@ -17,10 +18,17 @@ import (
 
 var AllWebsiteData sync.Map
 
+// EmptyAllWebsiteData 清空内存中的站点数据（重新加载配置前调用）。
+// 不能整体替换 sync.Map：探测循环可能正在 Range，替换只会换掉副本，
+// 旧 map 里的站点仍然会被遍历到。
 func EmptyAllWebsiteData() {
-	AllWebsiteData = sync.Map{}
+	AllWebsiteData.Range(func(key, _ any) bool {
+		AllWebsiteData.Delete(key)
+		return true
+	})
 }
 
+// WebsiteItem 内存中的站点，附带调度与上报所需状态。
 type WebsiteItem struct {
 	*Website
 	RateItem  int64 // 用于计算
@@ -63,14 +71,39 @@ func (w *Website) Assigned(probe string) bool {
 	return false
 }
 
+// consumeDue 判断本轮是否到期，到期返回 true。
+// RateItem 用原子操作维护：只在调度循环里递减，避免和 Business 并发读写。
+func (item *WebsiteItem) consumeDue() bool {
+	for {
+		cur := atomic.LoadInt64(&item.RateItem)
+		if cur > 0 {
+			if atomic.CompareAndSwapInt64(&item.RateItem, cur, cur-1) {
+				return false
+			}
+			continue
+		}
+
+		rate := atomic.LoadInt64(&item.MonitorRate)
+		if rate <= 0 {
+			rate = 30
+		}
+		if atomic.CompareAndSwapInt64(&item.RateItem, cur, rate-1) {
+			return true
+		}
+	}
+}
+
+// Add 把站点放入内存表，供调度循环使用。
 func (item *WebsiteItem) Add() {
 	AllWebsiteData.Store(item.HostID, item)
 }
 
+// sameTarget 判断两个地址是否指向同一主机（忽略协议与路径）。
 func sameTarget(a, b string) bool {
 	return normalizeTarget(a) == normalizeTarget(b)
 }
 
+// normalizeTarget 提取用于比较的 host（小写、去协议、去路径）。
 func normalizeTarget(raw string) string {
 	raw = strings.TrimSpace(strings.ToLower(raw))
 	raw = strings.TrimPrefix(raw, "http://")
@@ -82,6 +115,7 @@ func normalizeTarget(raw string) string {
 	return raw
 }
 
+// Put 上报一条日志；连接未就绪时静默丢弃，避免阻塞监测。
 func (item *WebsiteItem) Put(data []byte) {
 	c := item.Conn
 	if c == nil {
@@ -93,6 +127,42 @@ func (item *WebsiteItem) Put(data []byte) {
 	c.Put("monitor", data)
 }
 
+// 日志字段分隔符是 "|"，字段里出现分隔符/换行会破坏解析，因此统一转义。
+const (
+	escBackslash = `\\`
+	escPipe      = `\p`
+	escNewline   = `\n`
+	escCR        = `\r`
+)
+
+// escapeField 转义文本字段：\ -> \\，| -> \p，换行 -> \n/\r。
+func escapeField(s string) string {
+	if s == "" {
+		return ""
+	}
+	if !strings.ContainsAny(s, "\\|\n\r") {
+		return s
+	}
+
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(escBackslash)
+		case '|':
+			b.WriteString(escPipe)
+		case '\n':
+			b.WriteString(escNewline)
+		case '\r':
+			b.WriteString(escCR)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func (item *WebsiteItem) mLogSerialize(mLog *MonitorLog) []byte {
 	metrics := "{}"
 	if mLog.Metrics != nil {
@@ -101,14 +171,18 @@ func (item *WebsiteItem) mLogSerialize(mLog *MonitorLog) []byte {
 		}
 	}
 
+	// metrics 是程序生成的 JSON，不参与转义（避免破坏 JSON 结构）
 	buf := new(bytes.Buffer)
 	buf.WriteString(fmt.Sprintf("%s|%s|%s|%s|%s|%s|%d|%d|%s|%d|%d|%s|%d|%s|%s|%s|%s|%s|%s|",
-		mLog.LogType, mLog.Time, mLog.HostId, mLog.Host, mLog.UriType, mLog.Uri, mLog.UriCode, mLog.UriMs,
-		mLog.ContrastUri, mLog.ContrastUriCode, mLog.ContrastUriMs, mLog.Ping, mLog.PingMs, mLog.Msg, mLog.AlertType,
-		mLog.MonitorName, mLog.MonitorIP, mLog.MonitorAddr, metrics))
+		escapeField(mLog.LogType), escapeField(mLog.Time), escapeField(mLog.HostId), escapeField(mLog.Host),
+		escapeField(mLog.UriType), escapeField(mLog.Uri), mLog.UriCode, mLog.UriMs,
+		escapeField(mLog.ContrastUri), mLog.ContrastUriCode, mLog.ContrastUriMs,
+		escapeField(mLog.Ping), mLog.PingMs, escapeField(mLog.Msg), escapeField(mLog.AlertType),
+		escapeField(mLog.MonitorName), escapeField(mLog.MonitorIP), escapeField(mLog.MonitorAddr), metrics))
 	return buf.Bytes()
 }
 
+// PingActive 执行 Ping 诊断，失败时先用 TCP 可达性兜底。
 func (item *WebsiteItem) PingActive(mLog *MonitorLog) (int64, bool) {
 	if strings.TrimSpace(item.Ping) == "" {
 		return 0, true
@@ -153,6 +227,7 @@ func (item *WebsiteItem) probeAlert(mLog *MonitorLog, msg string) {
 	item.Put(item.mLogSerialize(mLog))
 }
 
+// tcpReachable 尝试 TCP 443/80，用于区分 ICMP 被拦截与网络真不可达。
 func tcpReachable(raw string, timeout time.Duration) bool {
 	host := normalizeTarget(raw)
 	if host == "" {
@@ -169,6 +244,7 @@ func tcpReachable(raw string, timeout time.Duration) bool {
 	return false
 }
 
+// ContrastActive 执行对照组诊断，异常时产生 Probe 报警。
 func (item *WebsiteItem) ContrastActive(mLog *MonitorLog) bool {
 	if strings.TrimSpace(item.ContrastUrl) == "" || sameTarget(item.ContrastUrl, item.Host) {
 		return false
@@ -201,6 +277,7 @@ func (item *WebsiteItem) ContrastActive(mLog *MonitorLog) bool {
 	return false
 }
 
+// resetStage 在进入每个监测阶段前复位响应字段，避免上一阶段的值串台。
 func (item *WebsiteItem) resetStage(mLog *MonitorLog, uriType, uri string) {
 	mLog.UriType = uriType
 	mLog.Uri = uri
@@ -227,158 +304,81 @@ func (item *WebsiteItem) AlertRuleMs(resMs int64) bool {
 	return false
 }
 
+// MonitorHealthUri 监测站点首页，结果决定站点当前状态。
 func (item *WebsiteItem) MonitorHealthUri(mLog *MonitorLog) {
 	item.resetStage(mLog, URIHealth, item.Host)
-	log.Info("=================================  监测生命URI... ", item.Host)
-
-	healthCode, healthMs, metrics, err := request(item.Host)
-	mLog.Metrics = metrics
-	if err != nil {
-		mLog.UriCode = healthCode
-		mLog.UriMs = healthMs
-		mLog.LogType = LogTypeAlert
-		errStr := err.Error()
-
-		if isTimeoutError(err) {
-			mLog.AlertType = AlertTypeTimeout
-			mLog.Msg = "请求超时 : " + errStr
-		} else {
-			mLog.AlertType = AlertTypeErr
-			mLog.Msg = "请求失败，err=" + errStr
-		}
-
-		item.Put(item.mLogSerialize(mLog))
-		return
-	}
-
-	mLog.UriCode = healthCode
-	mLog.UriMs = healthMs
-
-	// 监测规则
-	if item.AlertRuleCode(healthCode) {
-		mLog.LogType = LogTypeAlert
-		mLog.Msg = fmt.Sprintf("请求失败，状态码:%d;", healthCode)
-		mLog.AlertType = AlertTypeCode
-		item.Put(item.mLogSerialize(mLog))
-		return
-	}
-
-	// 请求超时报警
-	if item.AlertRuleMs(healthMs) {
-		mLog.LogType = LogTypeAlert
-		mLog.Msg += fmt.Sprintf("响应时间超过设置的报警时间(%dms)，响应时间:%dms;", item.WebsiteSlowResponseTime, healthMs)
-		mLog.AlertType = AlertTypeTimeout
-		item.Put(item.mLogSerialize(mLog))
-		return
-	}
-
-	mLog.Msg = "passed"
-	item.Put(item.mLogSerialize(mLog))
-	return
+	item.checkUri(mLog, item.Host, "=================================  监测生命URI... ")
 }
 
+// MonitorRandomUri 从 URL 池随机取一个页面监测，覆盖站内其他路径。
 func (item *WebsiteItem) MonitorRandomUri(mLog *MonitorLog) {
-	uri := GetWebsiteUrlDataMap(item.HostID)
-	if len(uri) > 0 {
-
-		time.Sleep(1 * time.Second) // 强行休息1s
-		randomUri := utils.RandomString(uri)
-		item.resetStage(mLog, URIRandom, randomUri)
-
-		log.Info("=================================  随机取一个URI监测... ", randomUri)
-		randomCode, randomMs, metrics, err := request(randomUri)
-		mLog.Metrics = metrics
-		if err != nil {
-			mLog.UriCode = randomCode
-			mLog.UriMs = randomMs
-			mLog.LogType = LogTypeAlert
-			errStr := err.Error()
-
-			if isTimeoutError(err) {
-				mLog.AlertType = AlertTypeTimeout
-				mLog.Msg = "请求超时 : " + errStr
-			} else {
-				mLog.AlertType = AlertTypeErr
-				mLog.Msg = "请求失败，err=" + errStr
-			}
-
-			item.Put(item.mLogSerialize(mLog))
-			return
-		}
-
-		mLog.UriCode = randomCode
-		mLog.UriMs = randomMs
-
-		if item.AlertRuleCode(randomCode) {
-			mLog.LogType = LogTypeAlert
-			mLog.Msg = fmt.Sprintf("请求失败，状态码:%d", randomCode)
-			mLog.AlertType = AlertTypeCode
-			item.Put(item.mLogSerialize(mLog))
-			return
-		}
-
-		if item.AlertRuleMs(randomMs) {
-			mLog.LogType = LogTypeAlert
-			mLog.Msg += fmt.Sprintf("响应时间超过设置的报警时间(%dms)，响应时间:%dms", item.WebsiteSlowResponseTime, randomMs)
-			mLog.AlertType = AlertTypeTimeout
-			item.Put(item.mLogSerialize(mLog))
-			return
-		}
-
-		mLog.Msg = "passed"
-		item.Put(item.mLogSerialize(mLog))
-
+	uriList := GetWebsiteUrlDataMap(item.HostID)
+	if len(uriList) == 0 {
+		return
 	}
+
+	// 强行休息 1s，避免与 Health 阶段连续打击站点
+	time.Sleep(1 * time.Second)
+
+	randomUri := utils.RandomString(uriList)
+	item.resetStage(mLog, URIRandom, randomUri)
+	item.checkUri(mLog, randomUri, "=================================  随机取一个URI监测... ")
 }
 
+// MonitorPointUri 监测指定的监测点 URL。
 func (item *WebsiteItem) MonitorPointUri(mLog *MonitorLog, pointUrl string) {
-	log.Info("=================================  执行监测点监测... ", pointUrl)
-	time.Sleep(1 * time.Second) // 强行休息1s
+	// 强行休息 1s，避免与上一阶段连续打击站点
+	time.Sleep(1 * time.Second)
+
 	item.resetStage(mLog, URIPoint, pointUrl)
-	pointCode, pointMs, metrics, err := request(pointUrl)
+	item.checkUri(mLog, pointUrl, "=================================  执行监测点监测... ")
+}
+
+// checkUri 对单个 URI 执行请求，并按统一规则生成日志与报警。
+// Health / Random / Point 三个阶段共用这套判定，避免各自实现出现口径差异。
+func (item *WebsiteItem) checkUri(mLog *MonitorLog, uri, logPrefix string) {
+	log.Info(logPrefix, uri)
+
+	code, ms, metrics, err := request(uri)
 	mLog.Metrics = metrics
 
 	if err != nil {
-		mLog.UriCode = pointCode
-		mLog.UriMs = pointMs
+		mLog.UriCode = code
+		mLog.UriMs = ms
 		mLog.LogType = LogTypeAlert
-		errStr := err.Error()
-
 		if isTimeoutError(err) {
 			mLog.AlertType = AlertTypeTimeout
-			mLog.Msg = "请求超时 : " + errStr
+			mLog.Msg = "请求超时 : " + err.Error()
 		} else {
 			mLog.AlertType = AlertTypeErr
-			mLog.Msg = "请求失败，err=" + errStr
+			mLog.Msg = "请求失败，err=" + err.Error()
 		}
-
 		item.Put(item.mLogSerialize(mLog))
 		return
 	}
 
-	mLog.UriCode = pointCode
-	mLog.UriMs = pointMs
+	mLog.UriCode = code
+	mLog.UriMs = ms
 
-	// 监测规则
-	if item.AlertRuleCode(pointCode) {
+	if item.AlertRuleCode(code) {
 		mLog.LogType = LogTypeAlert
-		mLog.Msg = fmt.Sprintf("请求失败，状态码:%d", pointCode)
 		mLog.AlertType = AlertTypeCode
+		mLog.Msg = fmt.Sprintf("请求失败，状态码:%d", code)
 		item.Put(item.mLogSerialize(mLog))
 		return
 	}
 
-	if item.AlertRuleMs(pointMs) {
+	if item.AlertRuleMs(ms) {
 		mLog.LogType = LogTypeAlert
-		mLog.Msg += fmt.Sprintf("响应时间超过设置的报警时间(%dms)，响应时间:%dms", item.WebsiteSlowResponseTime, pointMs)
 		mLog.AlertType = AlertTypeTimeout
+		mLog.Msg = fmt.Sprintf("响应时间超过设置的报警时间(%dms)，响应时间:%dms",
+			item.WebsiteSlowResponseTime, ms)
 		item.Put(item.mLogSerialize(mLog))
 		return
 	}
 
 	mLog.Msg = "passed"
 	item.Put(item.mLogSerialize(mLog))
-	return
 }
 
 var WebsiteAllUrlData sync.Map
@@ -389,6 +389,7 @@ type WebsiteAllUrl struct {
 	Url    []string `json:"url"`
 }
 
+// Add 把 URL 池放入内存表。
 func (w *WebsiteAllUrl) Add() {
 	WebsiteAllUrlData.Store(w.HostID, w)
 }

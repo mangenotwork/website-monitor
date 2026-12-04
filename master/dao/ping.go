@@ -8,6 +8,7 @@ import (
 	gt "github.com/mangenotwork/gathertool"
 )
 
+// PingRse 单次 Ping 结果。
 type PingRse struct {
 	Item int    `json:"item"`
 	Date string `json:"date"`
@@ -15,6 +16,7 @@ type PingRse struct {
 	Err  string `json:"err"`
 }
 
+// Ping 对目标执行 ICMP 探测并返回统计结果。
 func Ping(ip string) []*PingRse {
 	rse := make([]*PingRse, 0)
 

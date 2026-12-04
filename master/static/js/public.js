@@ -1016,7 +1016,7 @@ function newSiteDetail() {
         del: function () {
             const self = this;
             UI.confirm('删除站点监测', '将删除 ' + (this.host || '') + ' 的全部监测配置、采集 URL 与监测点，此操作不可撤销。', function () {
-                new Utils().AjaxGet('/api/website/delete/' + self.hostId, function (data) {
+                new Utils().AjaxPost('/api/website/delete/' + self.hostId, {}, function (data) {
                     UI.toast(data.msg || '');
                     if (data.code === 0) {
                         UI.closeDrawers();
@@ -1092,7 +1092,7 @@ function newAlertDetail() {
         read: function () {
             const self = this;
             if (!this.data) return;
-            new Utils().AjaxGet('/api/alert/read/' + this.data.alertId, function (data) {
+            new Utils().AjaxPost('/api/alert/read/' + this.data.alertId, {}, function (data) {
                 UI.toast(data.msg || '');
                 if (data.code === 0) {
                     self.data.read = 1;
@@ -1105,7 +1105,7 @@ function newAlertDetail() {
             const self = this;
             if (!this.data) return;
             UI.confirm('删除报警', '删除后不可恢复：' + (this.data.uri || this.data.host), function () {
-                new Utils().AjaxGet('/api/alert/del/' + self.data.alertId, function (data) {
+                new Utils().AjaxPost('/api/alert/del/' + self.data.alertId, {}, function (data) {
                     UI.toast(data.msg || '');
                     if (data.code === 0) {
                         UI.closeDrawers();

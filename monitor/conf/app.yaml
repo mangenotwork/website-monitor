@@ -4,5 +4,7 @@ master: 127.0.0.1:18889
 masterHTTP: http://127.0.0.1:18888
 # client name 最多7个字符
 clientName: node2
-connCode: qwert
-connSecret: abc123!@
+connCode: "wm-8f3c2a"
+connSecret: "Vq7#rM2!"
+# 拉取 master /data 的口令，留空则复用 connSecret
+# dataToken: ""

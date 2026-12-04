@@ -11,6 +11,7 @@ import (
 	"github.com/mangenotwork/common/log"
 )
 
+// NsLookUpLocal 使用本机 DNS 解析域名。
 func NsLookUpLocal(host string) *entity.DNSInfo {
 
 	log.Info("NsLookUpLocal...")
@@ -34,7 +35,7 @@ func NsLookUpLocal(host string) *entity.DNSInfo {
 		dnsInfo.IPs = ips
 	}
 
-	dnsInfo.Ms = float64(time.Now().UnixNano()-start) / 100000
+	dnsInfo.Ms = nsToMs(time.Now().UnixNano() - start)
 	cname, err := net.LookupCNAME(host)
 	if err != nil {
 		log.Error(err)
@@ -49,6 +50,7 @@ func NsLookUpLocal(host string) *entity.DNSInfo {
 	return dnsInfo
 }
 
+// NsLookUpFromDNSServer 使用指定 DNS 服务器解析域名。
 func NsLookUpFromDNSServer(host, dnsServer string) *entity.DNSInfo {
 
 	host = NormalizeDomain(host)
@@ -76,7 +78,7 @@ func NsLookUpFromDNSServer(host, dnsServer string) *entity.DNSInfo {
 		log.Error(dnsServer, " | ", err)
 	}
 
-	dnsInfo.Ms = float64(time.Now().UnixNano()-start) / 100000
+	dnsInfo.Ms = nsToMs(time.Now().UnixNano() - start)
 	cname, err := r.LookupCNAME(context.Background(), host)
 	if err == nil {
 		dnsInfo.LookupCNAME = cname
@@ -92,6 +94,7 @@ func NsLookUpFromDNSServer(host, dnsServer string) *entity.DNSInfo {
 	return dnsInfo
 }
 
+// NsLookUp 查询指定记录类型。
 func NsLookUp(host, dnsServer, name string) *entity.DNSInfo {
 
 	log.Info("dnsServer = ", dnsServer)
@@ -121,7 +124,7 @@ func NsLookUp(host, dnsServer, name string) *entity.DNSInfo {
 		log.Error(dnsServer, " | ", err)
 	}
 
-	dnsInfo.Ms = float64(time.Now().UnixNano()-start) / 100000
+	dnsInfo.Ms = nsToMs(time.Now().UnixNano() - start)
 	cname, err := r.LookupCNAME(context.Background(), host)
 	if err == nil {
 		dnsInfo.LookupCNAME = cname
@@ -137,6 +140,7 @@ func NsLookUp(host, dnsServer, name string) *entity.DNSInfo {
 	return dnsInfo
 }
 
+// NsLookUpAll 查询常见记录类型并汇总。
 func NsLookUpAll(host string) ([]*entity.DNSInfo, []string) {
 
 	all := make([]*entity.DNSInfo, 0)
@@ -499,4 +503,10 @@ var DNSServer = map[string]string{
 	//"172.31.0.2": "香港特别行政区香港特别行政区亚马逊",
 	//"169.254.169.254": "香港特别行政区香港特别行政区谷歌",
 	//"168.63.129.16": "香港特别行政区香港特别行政区微软",
+}
+
+// nsToMs 把纳秒差换算成毫秒（浮点）。
+// 原实现除以 1e5，得到的是 10 微秒单位，耗时会被放大 10 倍。
+func nsToMs(ns int64) float64 {
+	return float64(ns) / float64(time.Millisecond)
 }

@@ -261,7 +261,7 @@ const app = createApp({
 
             UI.confirm("全部标记为已读", "将把全部站点的 " + this.alerts.unread + " 条未读报警标记为已读（不受当前筛选影响）。", function () {
                 self.marking = true;
-                common.AjaxGet("/api/alert/all/read", function (data) {
+                common.AjaxPost("/api/alert/all/read", {}, function (data) {
                     self.marking = false;
                     UI.toast(data.msg || "已全部标记为已读");
                     self.getList(true);

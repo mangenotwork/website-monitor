@@ -4,6 +4,7 @@ import (
 	"fmt"
 )
 
+// History 工具页历史记录接口（按工具类型区分）。
 type History interface {
 	Set(value any) error
 	Get() ([]any, error)
@@ -21,6 +22,7 @@ const (
 	FidWebsiteInfo = 8 // 网站信息获取
 )
 
+// NewHistory 按工具类型返回对应的历史记录实现。
 func NewHistory(toolId int) (History, error) {
 	switch toolId {
 	case FidWebsiteTDKI:
@@ -40,7 +42,7 @@ func NewHistory(toolId int) (History, error) {
 	case FidWebsiteInfo:
 		return new(historyWebsiteInfo), nil
 	}
-	
+
 	return nil, fmt.Errorf("没有这个工具的历史记录")
 }
 
@@ -54,18 +56,21 @@ func sizeValue(list []any, i any) []any {
 
 type historyWebsiteTDKI struct{}
 
+// Set 写入一条历史记录。
 func (h *historyWebsiteTDKI) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryWebsiteTDKITable, HistoryWebsiteTDKIKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyWebsiteTDKI) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryWebsiteTDKITable, HistoryWebsiteTDKIKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyWebsiteTDKI) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistoryWebsiteTDKITable, HistoryWebsiteTDKIKeyName, list)
@@ -73,18 +78,21 @@ func (h *historyWebsiteTDKI) Clear() error {
 
 type historyIP struct{}
 
+// Set 写入一条历史记录。
 func (h *historyIP) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryIpTable, HistoryIpKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyIP) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryIpTable, HistoryIpKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyIP) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistoryIpTable, HistoryIpKeyName, list)
@@ -92,18 +100,21 @@ func (h *historyIP) Clear() error {
 
 type historyNsLookUp struct{}
 
+// Set 写入一条历史记录。
 func (h *historyNsLookUp) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryNsLookUpTable, HistoryNsLookUpKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyNsLookUp) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryNsLookUpTable, HistoryNsLookUpKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyNsLookUp) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistoryNsLookUpTable, HistoryNsLookUpKeyName, list)
@@ -111,18 +122,21 @@ func (h *historyNsLookUp) Clear() error {
 
 type historyWhois struct{}
 
+// Set 写入一条历史记录。
 func (h *historyWhois) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryWhoisTable, HistoryWhoisKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyWhois) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryWhoisTable, HistoryWhoisKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyWhois) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistoryWhoisTable, HistoryWhoisKeyName, list)
@@ -130,18 +144,21 @@ func (h *historyWhois) Clear() error {
 
 type historyICP struct{}
 
+// Set 写入一条历史记录。
 func (h *historyICP) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryICPTable, HistoryICPKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyICP) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryICPTable, HistoryICPKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyICP) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistoryICPTable, HistoryICPKeyName, list)
@@ -149,18 +166,21 @@ func (h *historyICP) Clear() error {
 
 type historyPing struct{}
 
+// Set 写入一条历史记录。
 func (h *historyPing) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryPingTable, HistoryPingKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyPing) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryPingTable, HistoryPingKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyPing) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistoryPingTable, HistoryPingKeyName, list)
@@ -168,18 +188,21 @@ func (h *historyPing) Clear() error {
 
 type historySSL struct{}
 
+// Set 写入一条历史记录。
 func (h *historySSL) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistorySSLTable, HistorySSLKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historySSL) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistorySSLTable, HistorySSLKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historySSL) Clear() error {
 	list := make([]any, 0)
 	return DB.Set(HistorySSLTable, HistorySSLKeyName, list)
@@ -187,18 +210,21 @@ func (h *historySSL) Clear() error {
 
 type historyWebsiteInfo struct{}
 
+// Set 写入一条历史记录。
 func (h *historyWebsiteInfo) Set(value any) error {
 	list, _ := h.Get()
 	list = sizeValue(list, value)
 	return DB.Set(HistoryWebsiteInfoTable, HistoryWebsiteInfoKeyName, list)
 }
 
+// Get 读取历史记录。
 func (h *historyWebsiteInfo) Get() ([]any, error) {
 	value := make([]any, 0)
 	err := DB.Get(HistoryWebsiteInfoTable, HistoryWebsiteInfoKeyName, &value)
 	return value, err
 }
 
+// Clear 清空历史记录。
 func (h *historyWebsiteInfo) Clear() error {
 	return DB.Set(HistoryWebsiteInfoTable, HistoryWebsiteInfoKeyName, make([]any, 0))
 }

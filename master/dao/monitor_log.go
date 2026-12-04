@@ -16,6 +16,7 @@ import (
 	"website-monitor/master/entity"
 )
 
+// MonitorLogEr 监测日志的读写与聚合接口。
 type MonitorLogEr interface {
 	Write(hostId, mLog string)
 	ReadLog(hostId, day string) []*entity.MonitorLog
@@ -29,6 +30,7 @@ type MonitorLogEr interface {
 	Upload(hostId, day string) (string, error)
 }
 
+// NewMonitorLogDao 返回监测日志 DAO 实例。
 func NewMonitorLogDao() MonitorLogEr {
 	return new(monitorLogDao)
 }
@@ -36,6 +38,7 @@ func NewMonitorLogDao() MonitorLogEr {
 type monitorLogDao struct {
 }
 
+// Write 追加一行日志到 hostId_YYYYMMDD.log。
 func (m *monitorLogDao) Write(hostId, mLog string) {
 	logPath, err := conf.YamlGetString("logPath")
 	if err != nil {
@@ -64,13 +67,85 @@ func (m *monitorLogDao) Write(hostId, mLog string) {
 
 }
 
-func (m *monitorLogDao) DataFormat(mLog *entity.MonitorLog) string {
-	return fmt.Sprintf("%s|%s|%s|%s|%s|%s|%d|%d|%s|%d|%d|%s|%d|%s|%s|%s|%s|%s|",
-		mLog.LogType, mLog.Time, mLog.HostId, mLog.Host, mLog.UriType, mLog.Uri, mLog.UriCode, mLog.UriMs,
-		mLog.ContrastUri, mLog.ContrastUriCode, mLog.ContrastUriMs, mLog.Ping, mLog.PingMs, mLog.Msg, mLog.AlertType,
-		mLog.MonitorName, mLog.MonitorIP, mLog.MonitorAddr)
+// DataFormat 把日志结构序列化成一行文本（含 metrics 占位）。
+// escapeLogField 与探针侧保持一致：转义分隔符与换行。
+func escapeLogField(s string) string {
+	if s == "" {
+		return ""
+	}
+	if !strings.ContainsAny(s, "\\|\n\r") {
+		return s
+	}
+
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '|':
+			b.WriteString(`\p`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
+// unescapeLogField 还原字段；未知转义保持原样，兼容历史数据里的反斜杠。
+func unescapeLogField(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		switch s[i+1] {
+		case '\\':
+			b.WriteByte('\\')
+			i++
+		case 'p':
+			b.WriteByte('|')
+			i++
+		case 'n':
+			b.WriteByte('\n')
+			i++
+		case 'r':
+			b.WriteByte('\r')
+			i++
+		default:
+			// 未知转义：保留反斜杠本身
+			b.WriteByte('\\')
+		}
+	}
+	return b.String()
+}
+
+func (m *monitorLogDao) DataFormat(mLog *entity.MonitorLog) string {
+	// 与探针保持一致：第 19 个位置固定是 metrics JSON。
+	// 留空会让 ToMonitorLogObj 把后面的客户端地址误当成 metrics，这里缺省写 {}。
+	metrics := strings.TrimSpace(mLog.Metrics)
+	if metrics == "" || !strings.HasPrefix(metrics, "{") {
+		metrics = "{}"
+	}
+	return fmt.Sprintf("%s|%s|%s|%s|%s|%s|%d|%d|%s|%d|%d|%s|%d|%s|%s|%s|%s|%s|%s|",
+		escapeLogField(mLog.LogType), escapeLogField(mLog.Time), escapeLogField(mLog.HostId), escapeLogField(mLog.Host),
+		escapeLogField(mLog.UriType), escapeLogField(mLog.Uri), mLog.UriCode, mLog.UriMs,
+		escapeLogField(mLog.ContrastUri), mLog.ContrastUriCode, mLog.ContrastUriMs,
+		escapeLogField(mLog.Ping), mLog.PingMs, escapeLogField(mLog.Msg), escapeLogField(mLog.AlertType),
+		escapeLogField(mLog.MonitorName), escapeLogField(mLog.MonitorIP), escapeLogField(mLog.MonitorAddr), metrics)
+}
+
+// ReadLog 从文件尾部倒读最近 300 行，按时间倒序返回。
 func (m *monitorLogDao) ReadLog(hostId, day string) []*entity.MonitorLog {
 	logPath, err := conf.YamlGetString("logPath")
 	if err != nil {
@@ -136,6 +211,7 @@ func (m *monitorLogDao) ReadLog(hostId, day string) []*entity.MonitorLog {
 	return data
 }
 
+// ToMonitorLogObj 解析一行日志，字段不足时返回 nil。
 func (m *monitorLogDao) ToMonitorLogObj(str string) *entity.MonitorLog {
 	strList := strings.Split(str, "|")
 
@@ -155,29 +231,30 @@ func (m *monitorLogDao) ToMonitorLogObj(str string) *entity.MonitorLog {
 	}
 
 	return &entity.MonitorLog{
-		LogType:         strList[0],
-		Time:            strList[1],
-		HostId:          strList[2],
-		Host:            strList[3],
-		UriType:         strList[4],
-		Uri:             strList[5],
+		LogType:         unescapeLogField(strList[0]),
+		Time:            unescapeLogField(strList[1]),
+		HostId:          unescapeLogField(strList[2]),
+		Host:            unescapeLogField(strList[3]),
+		UriType:         unescapeLogField(strList[4]),
+		Uri:             unescapeLogField(strList[5]),
 		UriCode:         utils.AnyToInt(strList[6]),
 		UriMs:           utils.AnyToInt64(strList[7]),
-		ContrastUri:     strList[8],
+		ContrastUri:     unescapeLogField(strList[8]),
 		ContrastUriCode: utils.AnyToInt(strList[9]),
 		ContrastUriMs:   utils.AnyToInt64(strList[10]),
-		Ping:            strList[11],
+		Ping:            unescapeLogField(strList[11]),
 		PingMs:          utils.AnyToInt64(strList[12]),
-		Msg:             strList[13],
-		AlertType:       strList[14],
-		MonitorName:     strList[15],
-		MonitorIP:       strList[16],
-		MonitorAddr:     strList[17],
+		Msg:             unescapeLogField(strList[13]),
+		AlertType:       unescapeLogField(strList[14]),
+		MonitorName:     unescapeLogField(strList[15]),
+		MonitorIP:       unescapeLogField(strList[16]),
+		MonitorAddr:     unescapeLogField(strList[17]),
 		Metrics:         metrics,
-		ClientIP:        clientIP,
+		ClientIP:        unescapeLogField(clientIP),
 	}
 }
 
+// DeleteLog 删除指定站点的全部日志文件。
 func (m *monitorLogDao) DeleteLog(hostId string) error {
 	var firstErr error
 	for _, path := range m.logFiles(hostId) {
@@ -201,6 +278,7 @@ func (m *monitorLogDao) logFiles(hostId string) []string {
 	return matches
 }
 
+// ReadAll 读取指定站点某天的全部日志。
 func (m *monitorLogDao) ReadAll(hostId, day string) ([]*entity.MonitorLog, error) {
 	logPath, err := conf.YamlGetString("logPath")
 	if err != nil {
@@ -241,6 +319,7 @@ func (m *monitorLogDao) ReadAll(hostId, day string) ([]*entity.MonitorLog, error
 	return data, err
 }
 
+// LogList 返回站点的日志文件名列表（升序）。
 func (m *monitorLogDao) LogList(hostId string) ([]string, error) {
 	list := make([]string, 0)
 	for _, path := range m.logFiles(hostId) {
@@ -250,6 +329,7 @@ func (m *monitorLogDao) LogList(hostId string) ([]string, error) {
 	return list, nil
 }
 
+// LogListDay 返回站点有日志的日期列表（倒序）。
 func (m *monitorLogDao) LogListDay(hostId string) ([]string, error) {
 	list := make([]string, 0)
 	for _, path := range m.logFiles(hostId) {
@@ -263,6 +343,7 @@ func (m *monitorLogDao) LogListDay(hostId string) ([]string, error) {
 	return list, nil
 }
 
+// Upload 返回指定日志文件的路径，供下载接口使用。
 func (m *monitorLogDao) Upload(hostId, day string) (string, error) {
 	logPath, err := conf.YamlGetString("logPath")
 	if err != nil {

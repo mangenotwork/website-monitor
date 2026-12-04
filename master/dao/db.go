@@ -1,6 +1,7 @@
 package dao
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,6 +83,7 @@ type LocalDB struct {
 	Conn   *bolt.DB
 }
 
+// NewLocalDB 创建数据库句柄，Init 前不会真正打开文件。
 func NewLocalDB(path string, tables []string) *LocalDB {
 	return &LocalDB{
 		Path:   path,
@@ -156,6 +158,67 @@ func (ldb *LocalDB) Update(fn func(tx *bolt.Tx) error) error {
 	return db.Update(fn)
 }
 
+// Get 读取一个 key 并反序列化到 data；不存在时返回 ISNULL。
+// setJSONInTx 在已有事务里写入一条 JSON 记录，表不存在时自动创建。
+// 多表关联写入（站点+报警规则+扫描配置）必须共用一个事务，避免部分成功。
+func setJSONInTx(tx *bolt.Tx, table, key string, data interface{}) error {
+	value, err := utils.AnyToJsonB(data)
+	if err != nil {
+		return err
+	}
+
+	b := tx.Bucket([]byte(table))
+	if b == nil {
+		b, err = tx.CreateBucket([]byte(table))
+		if err != nil {
+			return fmt.Errorf("创建数据表 %s 失败: %w", table, err)
+		}
+	}
+	return b.Put([]byte(key), value)
+}
+
+// deletePrefixInTx 删除指定前缀的 key，用于 hostID|probe 这类组合键。
+func deletePrefixInTx(tx *bolt.Tx, table, prefix string) error {
+	b := tx.Bucket([]byte(table))
+	if b == nil {
+		return nil
+	}
+
+	keys := make([][]byte, 0)
+	_ = b.ForEach(func(k, _ []byte) error {
+		if bytes.HasPrefix(k, []byte(prefix)) {
+			keys = append(keys, append([]byte(nil), k...))
+		}
+		return nil
+	})
+	for _, k := range keys {
+		if err := b.Delete(k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// clearBucketInTx 清空表内所有 key 但保留 bucket，避免清空后读接口报“表不存在”。
+func clearBucketInTx(tx *bolt.Tx, table string) error {
+	b := tx.Bucket([]byte(table))
+	if b == nil {
+		return nil
+	}
+
+	keys := make([][]byte, 0)
+	_ = b.ForEach(func(k, _ []byte) error {
+		keys = append(keys, append([]byte(nil), k...))
+		return nil
+	})
+	for _, k := range keys {
+		if err := b.Delete(k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (ldb *LocalDB) Get(table, key string, data interface{}) error {
 	return ldb.View(func(tx *bolt.Tx) error {
 
@@ -173,6 +236,7 @@ func (ldb *LocalDB) Get(table, key string, data interface{}) error {
 	})
 }
 
+// Set 序列化并写入一个 key，必要时自动建表。
 func (ldb *LocalDB) Set(table, key string, data interface{}) error {
 	value, err := utils.AnyToJsonB(data)
 	if err != nil {
@@ -194,6 +258,7 @@ func (ldb *LocalDB) Set(table, key string, data interface{}) error {
 	})
 }
 
+// Delete 删除一个 key，表不存在时报错。
 func (ldb *LocalDB) Delete(table, key string) error {
 	return ldb.Update(func(tx *bolt.Tx) error {
 
@@ -206,6 +271,7 @@ func (ldb *LocalDB) Delete(table, key string) error {
 	})
 }
 
+// ClearTable 删除整张表，下次 Set 会自动重建。
 func (ldb *LocalDB) ClearTable(table string) error {
 	return ldb.Update(func(tx *bolt.Tx) error {
 		if tx.Bucket([]byte(table)) == nil {
