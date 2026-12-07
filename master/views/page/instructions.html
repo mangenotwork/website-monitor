@@ -43,7 +43,7 @@
 
                         <div class="note" style="margin-top:12px">
                             <svg class="icon sm"><use href="#i-alert"/></svg>
-                            <span>当前版本已实现：站点监测、探针管理、报警与邮件、在线工具、请求器（GET 调试）。接口测试、压力测试、渗透测试、运维面板仍是占位页面。</span>
+                            <span>当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器（GET 调试）、接口测试。压力测试、渗透测试、运维面板仍是占位页面。</span>
                         </div>
                     </div>
                 </div>
@@ -147,7 +147,11 @@
                                     <td>TDK、站点信息、IP 属地、DNS、Ping、Whois、备案、SSL 证书共 8 个工具</td>
                                 </tr>
                                 <tr>
-                                    <td>接口/压力/渗透测试</td><td class="num muted">/test/*</td>
+                                    <td>接口测试</td><td class="num muted">/test/api</td>
+                                    <td>集合/用例编排、断言、变量提取、批量执行与执行报告</td>
+                                </tr>
+                                <tr>
+                                    <td>压力/渗透测试</td><td class="num muted">/test/stress · /test/penetration</td>
                                     <td>占位页面，功能在开发中</td>
                                 </tr>
                                 </tbody>
@@ -269,7 +273,7 @@
 
                 <!-- 8. 工具与请求器 -->
                 <div class="panel" id="tools">
-                    <div class="panel-head"><div class="panel-title">在线工具与请求器</div></div>
+                    <div class="panel-head"><div class="panel-title">在线工具、请求器与接口测试</div></div>
                     <div class="table-wrap">
                         <table class="tbl">
                             <thead>
@@ -294,6 +298,17 @@
                             请求会自动进入「历史」，可以重新打开或删除。<br>
                             当前版本方法仅 GET 真正执行，POST/PUT/DELETE 与请求体编辑、Cookie 管理、代码生成还在开发中。
                         </div>
+
+                        <div class="section-title">接口测试</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            用于把接口回归固定下来：<br>
+                            1. 新建「集合」，填 BaseURL、集合公共 Header 与变量；<br>
+                            2. 新建「用例」，填方法、相对/绝对 URL、Header、Query、Body，设置超时；<br>
+                            3. 在「断言」里配置状态码、响应时间、JSONPath、响应头或响应体文本/正则；<br>
+                            4. 在「变量提取」里从响应提取 token 等变量，后续用例可用 <span class="num">&#123;&#123;token&#125;&#125;</span> 引用；<br>
+                            5. 点「运行本用例」或「执行集合」，在「执行报告」里逐条查看断言的实际值与响应体。<br>
+                            相对路径会拼到集合 BaseURL；没有配置断言时默认要求状态码 2xx。每个集合保留最近 20 次报告。
+                        </div>
                     </div>
                 </div>
 
@@ -302,7 +317,7 @@
                     <div class="panel-head"><div class="panel-title">数据、日志与备份</div></div>
                     <div class="panel-body">
                         <div class="kv-grid">
-                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、邮件与 Webhook 配置</span></div>
+                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、接口测试、邮件与 Webhook 配置</span></div>
                             <div class="kv"><span class="k">log/</span><span class="v">监测日志，按天切分</span></div>
                             <div class="kv"><span class="k">日志文件</span><span class="v">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span></div>
                             <div class="kv"><span class="k">日志目录</span><span class="v">conf/app.yaml 的 logPath</span></div>

@@ -7,16 +7,497 @@
         <div class="page-head">
             <div>
                 <h1>接口测试</h1>
-                <p>可视化编排接口用例、断言与批量执行</p>
+                <p>{{ collections.length }} 个集合 · {{ totalCases }} 个用例<span v-if="currentCollection && currentCollection.lastRunAt"> · 最近一次 <b>{{ statusLabel(currentCollection.lastRunStatus) }}</b> {{ currentCollection.lastRunPassed }}/{{ currentCollection.lastRunTotal }}<span v-if="currentCollection.lastRunTrigger === 'case'">（单用例）</span></span></p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn secondary" @click="openCollectionModal(null)">
+                    <svg class="icon sm"><use href="#i-plus"/></svg>新建集合
+                </button>
+                <button type="button" class="btn primary" :disabled="!currentCollection || cases.length === 0 || runningCollection || runningCase || saving" @click="runCollection()">
+                    <svg class="icon sm"><use href="#i-send"/></svg>{{ runningCollection ? '执行中…' : '执行集合' }}
+                </button>
             </div>
         </div>
 
-        <div class="placeholder-box">
-            <div class="placeholder-inner">
-                <div class="ico"><svg class="icon lg"><use href="#i-flask"/></svg></div>
-                <h2>接口测试正在开发中</h2>
-                <p>计划支持请求编排、变量提取、断言与批量执行。当前可先用「请求器」调试单个接口。</p>
-                <a class="btn secondary" href="/requester">打开请求器</a>
+        <div class="api-shell">
+            <!-- 集合 -->
+            <aside class="panel api-col">
+                <div class="panel-head" style="height:38px">
+                    <div class="panel-title">集合<span class="count">{{ collections.length }}</span></div>
+                    <button type="button" class="mini always" style="margin-left:auto" title="新建集合" @click="openCollectionModal(null)">
+                        <svg class="icon sm"><use href="#i-plus"/></svg>
+                    </button>
+                </div>
+                <div class="panel-body">
+                    <div class="req-item" v-for="col in collections" :key="col.id"
+                         :class="{on: col.id === currentCollectionId}" @click="selectCollection(col.id)">
+                        <span class="api-dot" :class="runDot(col)"></span>
+                        <span class="n" :title="col.name">{{ col.name }}</span>
+                        <span class="count" style="margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--text-3)">{{ col.caseCount }}</span>
+                        <button type="button" class="mini always" title="编辑集合" @click.stop="openCollectionModal(col)">
+                            <svg class="icon sm"><use href="#i-edit"/></svg>
+                        </button>
+                        <button type="button" class="mini always del" title="删除集合" @click.stop="deleteCollection(col)">
+                            <svg class="icon sm"><use href="#i-trash"/></svg>
+                        </button>
+                    </div>
+                    <div v-if="collections.length === 0" class="hint" style="padding:10px 8px;line-height:1.8">
+                        还没有集合。集合用来放同一服务的用例，并配置 BaseURL、公共 Header 与变量。
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 用例 -->
+            <section class="panel api-col api-col-mid">
+                <div class="panel-head" style="height:38px">
+                    <div class="panel-title">
+                        用例<span class="count">{{ cases.length }}</span>
+                    </div>
+                    <button type="button" class="mini always" style="margin-left:auto" title="新建用例"
+                            :disabled="!currentCollection" @click="newCase()">
+                        <svg class="icon sm"><use href="#i-plus"/></svg>
+                    </button>
+                </div>
+                <div class="panel-body flush">
+                    <div v-if="currentCollection">
+                        <div class="req-group" :title="currentCollection.baseURL || '未配置 BaseURL'">
+                            {{ currentCollection.baseURL || '未配置 BaseURL' }}
+                        </div>
+                        <div class="api-case-row" v-for="c in cases" :key="c.id"
+                             :class="{on: caseForm && caseForm.id === c.id}" @click="selectCase(c.id)">
+                            <span class="method-tag" :class="methodClass(c.method)">{{ c.method }}</span>
+                            <span class="n" :title="c.name">{{ c.name }}</span>
+                            <span class="tag" :class="resultTagClass(caseStatus(c.id))" v-if="caseStatus(c.id)">
+                                {{ statusLabel(caseStatus(c.id)) }}
+                            </span>
+                            <button type="button" class="mini del" title="删除用例" @click.stop="deleteCase(c)">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>
+                            </button>
+                        </div>
+                        <div v-if="cases.length === 0" class="hint" style="padding:10px 8px">
+                            还没有用例，点右上角 + 新建。
+                        </div>
+                    </div>
+                    <div v-else class="empty">
+                        <div class="ico"><svg class="icon"><use href="#i-layers"/></svg></div>
+                        <h4>先选择一个集合</h4>
+                        <p>集合内可以编排多个用例、断言与变量提取</p>
+                    </div>
+                </div>
+                <button type="button" class="panel-foot" :disabled="!currentCollection" @click="newCase()">
+                    <svg class="icon sm"><use href="#i-plus"/></svg>新建用例
+                </button>
+            </section>
+
+            <!-- 编辑 / 报告 -->
+            <section class="panel api-editor" v-if="caseForm">
+                <div class="tabs">
+                    <div class="tab" :class="{on: activeTab === 'request'}" @click="openTab('request')">请求</div>
+                    <div class="tab" :class="{on: activeTab === 'assertions'}" @click="openTab('assertions')">
+                        断言<em>{{ enabledAssertCount }}</em>
+                    </div>
+                    <div class="tab" :class="{on: activeTab === 'extractors'}" @click="openTab('extractors')">
+                        变量提取<em>{{ enabledExtractCount }}</em>
+                    </div>
+                    <div class="tab" :class="{on: activeTab === 'report'}" @click="openTab('report')">执行报告</div>
+                </div>
+
+                <div class="api-edit-body">
+                    <!-- 请求 -->
+                    <div v-show="activeTab === 'request'">
+                        <div class="api-form-row">
+                            <input class="input name" v-model="caseForm.name" placeholder="用例名称">
+                            <select class="input method" v-model="caseForm.method">
+                                <option v-for="m in methods" :key="m" :value="m">{{ m }}</option>
+                            </select>
+                            <input class="input url" v-model="caseForm.url" placeholder="/v1/resource 或 https://api.example.com/v1/resource">
+                            <input class="input timeout" type="number" v-model.number="caseForm.timeoutMs" placeholder="超时 ms">
+                        </div>
+                        <div class="hint" v-pre>地址可写相对路径（拼到集合 BaseURL），支持 {{baseURL}} 与集合变量；默认超时 15000ms，可用 1000-60000ms。</div>
+
+                        <div class="api-section">
+                            <span class="title">HEADER</span>
+                            <button type="button" class="btn xs ghost" @click="addRow('header')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加
+                            </button>
+                        </div>
+                        <table class="api-kv">
+                            <tbody>
+                            <tr v-for="(row, i) in caseForm.header" :key="'h-' + i">
+                                <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                <td>
+                                    <button type="button" class="row-del" title="删除" @click="removeRow('header', i)">
+                                        <svg class="icon sm"><use href="#i-x"/></svg>
+                                    </button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+
+                        <div class="api-section">
+                            <span class="title">QUERY</span>
+                            <button type="button" class="btn xs ghost" @click="addRow('query')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加
+                            </button>
+                        </div>
+                        <table class="api-kv">
+                            <tbody>
+                            <tr v-for="(row, i) in caseForm.query" :key="'q-' + i">
+                                <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                <td>
+                                    <button type="button" class="row-del" title="删除" @click="removeRow('query', i)">
+                                        <svg class="icon sm"><use href="#i-x"/></svg>
+                                    </button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+
+                        <div class="api-section">
+                            <span class="title">BODY</span>
+                            <div class="segmented" style="margin-left:4px">
+                                <button type="button" v-for="bt in bodyTypes" :key="bt.value"
+                                        :class="{on: caseForm.bodyType === bt.value}"
+                                        @click="caseForm.bodyType = bt.value">{{ bt.label }}</button>
+                            </div>
+                        </div>
+
+                        <div v-if="caseForm.bodyType === 'json'">
+                            <textarea class="input editor" rows="8" v-model="caseForm.bodyJson"
+                                      placeholder="{&#10;  &quot;key&quot;: &quot;value&quot;&#10;}"></textarea>
+                        </div>
+                        <div v-else-if="caseForm.bodyType === 'x-www-form-urlencoded'">
+                            <table class="api-kv">
+                                <tbody>
+                                <tr v-for="(row, i) in caseForm.bodyXWWWForm" :key="'x-' + i">
+                                    <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                    <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                    <td>
+                                        <button type="button" class="row-del" @click="removeRow('bodyXWWWForm', i)">
+                                            <svg class="icon sm"><use href="#i-x"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn xs ghost" @click="addRow('bodyXWWWForm')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加字段
+                            </button>
+                        </div>
+                        <div v-else-if="caseForm.bodyType === 'form-data'">
+                            <table class="api-kv">
+                                <tbody>
+                                <tr v-for="(row, i) in caseForm.bodyFormData" :key="'fd-' + i">
+                                    <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                    <td><input class="input" v-model="row.v" placeholder="Value（暂不支持文件上传）"></td>
+                                    <td>
+                                        <button type="button" class="row-del" @click="removeRow('bodyFormData', i)">
+                                            <svg class="icon sm"><use href="#i-x"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn xs ghost" @click="addRow('bodyFormData')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加字段
+                            </button>
+                        </div>
+                        <div v-else-if="caseForm.bodyType === 'text' || caseForm.bodyType === 'xml'">
+                            <textarea class="input editor" rows="8" v-model="caseForm.bodyText"
+                                      :placeholder="caseForm.bodyType === 'xml' ? '<root></root>' : 'text/plain'"></textarea>
+                        </div>
+                        <div v-else class="hint">无请求体，适合 GET / HEAD 等。</div>
+
+                        <div class="api-section">
+                            <span class="title">备注</span>
+                        </div>
+                        <textarea class="input" rows="2" v-model="caseForm.note" placeholder="用例说明，可选"></textarea>
+                    </div>
+
+                    <!-- 断言 -->
+                    <div v-show="activeTab === 'assertions'">
+                        <div class="hint" style="margin-top:0;margin-bottom:10px">
+                            断言在收到响应后执行。状态码可写 200、2xx 或 200,201,204；JSON 断言用 JsonPath，例如 $.data.token。
+                            没有配置任何断言时，默认要求状态码为 2xx。
+                        </div>
+                        <div class="api-rule" v-for="(a, i) in caseForm.assertions" :key="a._key || i">
+                            <div class="api-rule-head">
+                                <input class="cb" type="checkbox" v-model="a.enable" title="启用">
+                                <select class="input" v-model="a.type" @change="onAssertTypeChange(a)">
+                                    <option v-for="t in assertTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+                                </select>
+                                <select class="input" v-if="assertHasOp(a.type)" v-model="a.op">
+                                    <option v-for="op in assertOpOptions(a.type)" :key="op.value" :value="op.value">{{ op.label }}</option>
+                                </select>
+                                <button type="button" class="del" title="删除断言" @click="removeAssertion(i)">
+                                    <svg class="icon sm"><use href="#i-trash"/></svg>
+                                </button>
+                            </div>
+                            <div class="api-rule-grid">
+                                <input class="input" v-if="assertNeedsTarget(a.type)" v-model="a.target"
+                                       :placeholder="a.type === 'json' ? 'JsonPath，如 $.data.token' : '响应头名，如 Content-Type'">
+                                <input class="input" v-model="a.expected"
+                                       :placeholder="assertExpectedPlaceholder(a.type)">
+                                <span class="hint" style="align-self:center;margin:0">{{ assertHint(a.type) }}</span>
+                            </div>
+                        </div>
+                        <div v-if="caseForm.assertions.length === 0" class="hint" style="padding:6px 0">
+                            暂无断言，执行时将按状态码 2xx 判定。
+                        </div>
+                        <button type="button" class="btn secondary sm" @click="addAssertion()">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加断言
+                        </button>
+                    </div>
+
+                    <!-- 变量提取 -->
+                    <div v-show="activeTab === 'extractors'">
+                        <div class="hint" style="margin-top:0;margin-bottom:10px" v-pre>
+                            从响应中提取变量（JSONPath / 响应头 / 正则 / Cookie），写入本次执行变量表。
+                            后续用例可在 URL、Header、Query、Body 中用 {{token}} 引用。
+                        </div>
+                        <div class="api-rule" v-for="(ex, i) in caseForm.extractors" :key="ex._key || ('ex-' + i)">
+                            <div class="api-rule-head">
+                                <input class="cb" type="checkbox" v-model="ex.enable" title="启用">
+                                <select class="input" v-model="ex.type">
+                                    <option v-for="t in extractTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+                                </select>
+                                <button type="button" class="del" title="删除提取" @click="removeExtractor(i)">
+                                    <svg class="icon sm"><use href="#i-trash"/></svg>
+                                </button>
+                            </div>
+                            <div class="api-rule-grid">
+                                <input class="input" v-model="ex.name" placeholder="变量名，如 token">
+                                <input class="input" v-model="ex.expression" :placeholder="extractPlaceholder(ex.type)">
+                                <span class="hint" style="align-self:center;margin:0">{{ extractHint(ex.type) }}</span>
+                            </div>
+                        </div>
+                        <div v-if="caseForm.extractors.length === 0" class="hint" style="padding:6px 0">
+                            暂无变量提取。
+                        </div>
+                        <button type="button" class="btn secondary sm" @click="addExtractor()">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加提取
+                        </button>
+                    </div>
+
+                    <!-- 报告 -->
+                    <div v-show="activeTab === 'report'">
+                        <div class="api-form-row">
+                            <select class="input" style="width:280px;flex:0 0 280px" v-model="selectedRunId" @change="loadReport(selectedRunId)">
+                                <option value="">选择执行记录</option>
+                                <option v-for="h in runHistory" :key="h.id" :value="h.id">
+                                    {{ fmtTime(h.startAt) }} · {{ statusLabel(h.status) }} {{ h.passed }}/{{ h.total }}
+                                </option>
+                            </select>
+                            <button type="button" class="btn xs ghost" @click="loadRunHistory()">
+                                <svg class="icon sm"><use href="#i-refresh"/></svg>刷新
+                            </button>
+                            <div class="spacer"></div>
+                            <button type="button" class="btn xs ghost" :disabled="!report" @click="deleteReport()">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>删除此报告
+                            </button>
+                            <button type="button" class="btn xs ghost" :disabled="runHistory.length === 0" @click="clearReportHistory()">清空记录</button>
+                        </div>
+
+                        <div v-if="report" class="api-report">
+                            <div class="api-report-sum">
+                                <span class="tag" :class="resultTagClass(report.status)">{{ statusLabel(report.status) }}</span>
+                                <span class="big">{{ report.passed }}/{{ report.total }}</span>
+                                <span class="muted">通过 {{ report.passed }} · 失败 {{ report.failed }} · 错误 {{ report.errored }}</span>
+                                <span class="muted">耗时 {{ report.durationMs }}ms</span>
+                                <span class="muted">{{ fmtTime(report.startAt) }}</span>
+                                <span class="tag neutral">{{ report.trigger === 'case' ? '单用例' : '集合' }}</span>
+                            </div>
+
+                            <div>
+                                <div class="api-result-row" v-for="(r, i) in report.cases" :key="'r-' + i"
+                                     :class="{on: selectedResult === r}" @click="selectedResult = r">
+                                    <span class="tag" :class="resultTagClass(r.status)">{{ statusLabel(r.status) }}</span>
+                                    <span class="method-tag" :class="methodClass(r.method)">{{ r.method }}</span>
+                                    <span class="n" :title="r.url">{{ r.name }}</span>
+                                    <span class="meta">{{ r.respCode || '—' }} · {{ r.respTimeMs }}ms</span>
+                                </div>
+                            </div>
+
+                            <div v-if="selectedResult">
+                                <div class="api-report-sum" style="background:var(--bg-surface)">
+                                    <span class="tag" :class="resultTagClass(selectedResult.status)">{{ statusLabel(selectedResult.status) }}</span>
+                                    <span class="muted">状态码 <b>{{ selectedResult.respCode || '—' }}</b></span>
+                                    <span class="muted">{{ selectedResult.respTimeMs }}ms</span>
+                                    <span class="muted">{{ fmtSize(selectedResult.respSize) }}</span>
+                                    <div class="spacer"></div>
+                                    <button type="button" class="btn xs ghost" @click="copyText(selectedResult.url)">
+                                        <svg class="icon sm"><use href="#i-copy"/></svg>复制 URL
+                                    </button>
+                                    <button type="button" class="btn xs ghost" @click="copyText(selectedResult.respBody)">
+                                        <svg class="icon sm"><use href="#i-copy"/></svg>复制响应
+                                    </button>
+                                </div>
+                                <div class="hint" style="word-break:break-all">{{ selectedResult.url }}</div>
+
+                                <div v-if="selectedResult.error" class="hint" style="color:var(--danger)">
+                                    错误：{{ selectedResult.error }}
+                                </div>
+
+                                <div class="api-section">
+                                    <span class="title">断言</span>
+                                    <span class="tag" :class="selectedAssertPassCount() === selectedAssertTotal() ? 'ok' : 'danger'"
+                                          v-if="selectedAssertTotal() > 0">
+                                        {{ selectedAssertPassCount() }}/{{ selectedAssertTotal() }}
+                                    </span>
+                                </div>
+                                <table class="api-assert-table" v-if="selectedResult.assertions && selectedResult.assertions.length">
+                                    <thead>
+                                    <tr><th style="width:42px">结果</th><th style="width:120px">类型</th><th>期望 / 实际</th><th style="width:170px">说明</th></tr>
+                                    </thead>
+                                    <tbody>
+                                    <tr v-for="(ar, i) in selectedResult.assertions" :key="'ar-' + i">
+                                        <td><span class="tag" :class="ar.pass ? 'ok' : 'danger'">{{ ar.pass ? '通过' : '失败' }}</span></td>
+                                        <td>{{ assertTypeLabel(ar.type) }}</td>
+                                        <td>
+                                            <div class="num">期望: {{ ar.expected || '—' }}</div>
+                                            <div class="num">实际: {{ ar.actual || '—' }}</div>
+                                        </td>
+                                        <td class="muted">{{ ar.msg || '—' }}</td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                                <div v-else class="hint">没有断言结果。</div>
+
+                                <div class="api-section" v-if="selectedResult.extracted && Object.keys(selectedResult.extracted).length">
+                                    <span class="title">提取的变量</span>
+                                </div>
+                                <div class="api-vars" v-if="selectedResult.extracted && Object.keys(selectedResult.extracted).length">
+                                    <span class="tag info" v-for="(v, k) in selectedResult.extracted" :key="'v-' + k">{{ k }} = {{ v }}</span>
+                                </div>
+
+                                <div class="api-section">
+                                    <span class="title">响应体</span>
+                                </div>
+                                <pre class="api-detail-code" v-if="selectedResult.respBody">{{ selectedResult.respBody }}</pre>
+                                <div class="hint" v-else>响应体为空。</div>
+
+                                <details style="margin-top:10px" v-if="selectedResult.respHeader && Object.keys(selectedResult.respHeader).length">
+                                    <summary class="hint" style="cursor:pointer">响应头（{{ Object.keys(selectedResult.respHeader).length }}）</summary>
+                                    <div class="api-detail-code">
+                                        <div v-for="(vals, k) in selectedResult.respHeader" :key="'rh-' + k">{{ k }}: {{ vals.join(', ') }}</div>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+
+                        <div v-else class="empty" style="padding:44px 16px">
+                            <div class="ico"><svg class="icon"><use href="#i-flask"/></svg></div>
+                            <h4>还没有执行报告</h4>
+                            <p>点「运行本用例」或右上角「执行集合」，结果会显示在这里</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="api-edit-foot">
+                    <span class="dirty" v-if="dirty">有未保存的修改，运行时会先保存</span>
+                    <div class="spacer"></div>
+                    <button type="button" class="btn secondary" :disabled="runningCase || runningCollection || saving" @click="runCase()">
+                        <svg class="icon sm"><use href="#i-send"/></svg>{{ runningCase ? '执行中…' : '运行本用例' }}
+                    </button>
+                    <button type="button" class="btn primary" :disabled="saving || runningCase || runningCollection" @click="saveCase()">
+                        {{ saving ? '保存中…' : '保存用例' }}
+                    </button>
+                </div>
+            </section>
+
+            <section class="panel api-editor" v-else>
+                <div class="empty" style="padding:60px 18px">
+                    <div class="ico"><svg class="icon lg"><use href="#i-flask"/></svg></div>
+                    <h4>编排你的接口用例</h4>
+                    <p>新建集合 → 新建用例 → 配置请求与断言 → 执行并查看报告</p>
+                    <button type="button" class="btn secondary" @click="openCollectionModal(null)">新建集合</button>
+                </div>
+            </section>
+        </div>
+
+        <!-- 集合编辑 -->
+        <div class="modal fade" id="apiCollectionModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h1 class="modal-title">{{ collForm.id ? '编辑集合' : '新建集合' }}</h1>
+                            <div class="hint" style="margin-top:2px">集合级 BaseURL / Header / 变量会应用到集合内的所有用例</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="form-grid">
+                            <div class="field">
+                                <label>集合名称</label>
+                                <input class="input" v-model="collForm.name" placeholder="例如：订单服务">
+                            </div>
+                            <div class="field">
+                                <label>BaseURL</label>
+                                <input class="input" v-model="collForm.baseURL" placeholder="https://api.example.com">
+                                <div class="hint">可留空；用例里也可以直接写完整 URL。</div>
+                            </div>
+                            <div class="field full">
+                                <label>描述</label>
+                                <textarea class="input" rows="2" v-model="collForm.note" placeholder="可选"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="form-section" style="margin-top:12px">
+                            <div class="st">公共 Header</div>
+                            <table class="api-kv">
+                                <tbody>
+                                <tr v-for="(row, i) in collForm.header" :key="'ch-' + i">
+                                    <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                    <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                    <td>
+                                        <button type="button" class="row-del" @click="removeCollRow('header', i)">
+                                            <svg class="icon sm"><use href="#i-x"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn xs ghost" @click="addCollRow('header')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加 Header
+                            </button>
+                        </div>
+
+                        <div class="form-section" style="margin-top:12px">
+                            <div class="st">集合变量</div>
+                            <table class="api-kv">
+                                <tbody>
+                                <tr v-for="(row, i) in collForm.variables" :key="'cv-' + i">
+                                    <td style="width:150px">
+                                        <input class="input" v-model="row.key" placeholder="变量名">
+                                    </td>
+                                    <td><input class="input" v-model="row.value" placeholder="值"></td>
+                                    <td style="width:52px">
+                                        <input class="cb" type="checkbox" v-model="row.enable" title="启用">
+                                    </td>
+                                    <td style="width:150px"><input class="input" v-model="row.note" placeholder="备注"></td>
+                                    <td>
+                                        <button type="button" class="row-del" @click="removeCollRow('variables', i)">
+                                            <svg class="icon sm"><use href="#i-x"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn xs ghost" @click="addCollRow('variables')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加变量
+                            </button>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="button" class="btn primary" :disabled="savingCollection" @click="saveCollection()">
+                            {{ savingCollection ? '保存中…' : '保存集合' }}
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -27,7 +508,5 @@
 </body>
 {[ template "__js__.html" . ]}
 <script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
-<script>
-    Vue.createApp({ data() { return { mail: Mail }; } }).mount('#app');
-</script>
+<script src="/static/js/testAPI.js?v={[ .TimeStamp ]}"></script>
 {[ template "__end__.html" . ]}

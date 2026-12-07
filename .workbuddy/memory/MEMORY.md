@@ -96,3 +96,11 @@
 - 发送：`WebhookPayload` POST JSON，header `X-WM-Event`；异步队列 256 + 4 worker + 10s 超时，`SendSync/SendTest` 用于测试接口；连续失败只记日志，不重试。
 - SSRF：`CheckWebhookTarget` = 格式校验 + `CheckURLAllowed`，默认禁止回环/内网/云元数据，内网接收端需 `allowPrivateTargets: true`；重定向逐跳校验（最多 5 次）。站点级 URL 在 `analysisWebsiteAddParam` 里校验，全局在 `webhookDao.Check`。
 - 测试：`master/dao/webhook_test.go` 覆盖格式/SSRF/配置/发送/站点优先/报警与恢复触发；E2E 验证 `/api/webhook/*` 与真实接收端，jsdom 验证全局弹窗与站点创建/编辑回填。
+
+## 接口测试（v0.0.5，2026-12-07）
+- 页面 `/test/api` 已从占位页改为「集合→用例→断言/提取→执行→报告」；API 全部在 `/api/apitest/*`，实现细节见 `2026-12-07.md`。
+- 存储：`apitest_collection_table` / `apitest_case_table` / `apitest_run_table`；用例与报告 key 为 `collectionID|id`，每集合保留 20 份报告；集合的 `CaseCount` 与 `LastRun*` 在 DAO 事务里维护。
+- 执行引擎 `master/apitest`：变量 `{{name}}`、精简 JSONPath、状态码/耗时/JSON/Header/Body 断言、JSON/Header/正则/Cookie 提取、批量/单用例执行；HTTP 走 `dao.SafeRequest`（SSRF/TLS/2MB/超时限制，超时 1-60s）。
+- 默认断言：没有启用断言时要求状态码 2xx；状态码可写 `2xx` 与 `200,201,204`；隐式变量只有 `baseURL`（不要再加大小写别名）。
+- 前端注意：`apitest.go` 不能命名为 `api_test.go`；运行前有未保存修改会先保存；报告页可切换历史并删除/清空。
+- 评审修复：集合级 Header 也展开变量；执行请求无客户端 40s 超时；`RunAdd` 只在开始时间不早于摘要时更新；`CollectionSave` 事务内保留统计；响应头/请求值/用例数均有上限；断言变量缺失在执行前报错。

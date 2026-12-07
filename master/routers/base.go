@@ -160,6 +160,24 @@ func API() {
 	api.GET("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderGet))        // 获取全局Header
 	api.POST("/requester/global/header/del", ginHelper.Handle(handler.RequesterGlobalHeaderDel))   // 删除指定Header
 
+	// api test（接口测试）
+	api.GET("/apitest/meta", ginHelper.Handle(handler.APITestMetaInfo))                           // 枚举与说明
+	api.GET("/apitest/collections", ginHelper.Handle(handler.APITestCollectionList))              // 集合列表
+	api.POST("/apitest/collection/add", ginHelper.Handle(handler.APITestCollectionAdd))           // 新建集合
+	api.GET("/apitest/collection/:colId", ginHelper.Handle(handler.APITestCollectionGet))         // 集合详情
+	api.POST("/apitest/collection/edit/:colId", ginHelper.Handle(handler.APITestCollectionEdit))  // 编辑集合
+	api.POST("/apitest/collection/del/:colId", ginHelper.Handle(handler.APITestCollectionDelete)) // 删除集合（含用例与报告）
+	api.GET("/apitest/cases/:colId", ginHelper.Handle(handler.APITestCaseList))                   // 用例列表
+	api.GET("/apitest/case/:colId/:caseId", ginHelper.Handle(handler.APITestCaseGet))             // 用例详情
+	api.POST("/apitest/case/save/:colId", ginHelper.Handle(handler.APITestCaseSave))              // 新增/保存用例
+	api.POST("/apitest/case/del/:colId/:caseId", ginHelper.Handle(handler.APITestCaseDelete))     // 删除用例
+	api.POST("/apitest/run/collection/:colId", ginHelper.Handle(handler.APITestRunCollection))    // 批量执行集合
+	api.POST("/apitest/run/case/:colId/:caseId", ginHelper.Handle(handler.APITestRunCase))        // 执行单个用例
+	api.GET("/apitest/runs/:colId", ginHelper.Handle(handler.APITestRunList))                     // 运行记录列表
+	api.GET("/apitest/run/:colId/:runId", ginHelper.Handle(handler.APITestRunGet))                // 运行报告详情
+	api.POST("/apitest/run/del/:colId/:runId", ginHelper.Handle(handler.APITestRunDelete))        // 删除报告
+	api.POST("/apitest/run/clear/:colId", ginHelper.Handle(handler.APITestRunClear))              // 清空报告
+
 }
 
 func Data() {

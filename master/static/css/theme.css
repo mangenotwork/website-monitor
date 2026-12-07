@@ -753,6 +753,128 @@ a.status:hover, a.tag:hover { opacity: .82; }
 #setHeaderTable, #setQueryTable, #setBodyTable { margin: 0; }
 #setHeaderTable td, #setQueryTable td { border-bottom: 1px solid var(--border); }
 
+/* ==========================================================================
+   接口测试
+   ========================================================================== */
+
+.api-shell {
+  display: grid;
+  grid-template-columns: 214px 262px minmax(0, 1fr);
+  gap: var(--d-gap);
+  height: calc(100vh - 158px);
+  min-height: 600px;
+}
+.api-col { display: flex; flex-direction: column; min-height: 0; }
+.api-col .panel-body { flex: 1; overflow: auto; padding: 6px; }
+.api-col-mid .panel-body.flush { display: flex; flex-direction: column; padding: 6px; }
+.api-editor { display: flex; flex-direction: column; min-height: 0; }
+.api-edit-body { flex: 1; overflow: auto; min-height: 0; padding: 12px 14px; }
+.api-edit-foot {
+  display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+  border-top: 1px solid var(--border); flex: 0 0 auto;
+}
+.api-edit-foot .dirty { font-size: 11.5px; color: var(--warn); margin-right: auto; }
+
+.api-case-row {
+  display: flex; align-items: center; gap: 7px; min-height: 32px;
+  padding: 0 8px; border-radius: 5px; font-size: 12px; cursor: pointer;
+}
+.api-case-row:hover { background: var(--bg-subtle); }
+.api-case-row.on { background: var(--bg-active); }
+.api-case-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.api-case-row .tag { margin-left: auto; flex: 0 0 auto; }
+.api-case-row .del { opacity: 0; }
+.api-case-row:hover .del { opacity: 1; }
+
+.api-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: 0 0 7px; }
+.api-dot.ok { background: var(--ok); }
+.api-dot.fail { background: var(--danger); }
+.api-dot.error { background: var(--warn); }
+
+.api-form-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.api-form-row .name { width: 180px; flex: 0 0 180px; }
+.api-form-row .method { width: 96px; flex: 0 0 96px; }
+.api-form-row .url { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }
+.api-form-row .timeout { width: 110px; flex: 0 0 110px; }
+
+.api-kv { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+.api-kv td { padding: 3px 0; border: 0; }
+.api-kv td:first-child { width: 220px; padding-right: 6px; }
+.api-kv td:last-child { width: 28px; padding-left: 4px; }
+.api-kv .input { height: 28px; }
+.api-kv .row-del { color: var(--text-3); background: none; border: 0; padding: 2px; }
+.api-kv .row-del:hover { color: var(--danger); }
+
+.api-section { margin: 14px 0 6px; display: flex; align-items: center; gap: 8px; }
+.api-section .title { font-size: 11.5px; color: var(--text-3); letter-spacing: .02em; }
+
+.api-rule {
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; margin-bottom: 8px; background: var(--bg-subtle);
+}
+.api-rule-head { display: flex; align-items: center; gap: 8px; }
+.api-rule-head .cb { flex: 0 0 auto; }
+.api-rule-head select { width: auto; flex: 0 1 170px; }
+.api-rule-head select, .api-rule-head input { height: 28px; }
+.api-rule-head .del { margin-left: auto; color: var(--text-3); background: none; border: 0; padding: 2px; }
+.api-rule-head .del:hover { color: var(--danger); }
+.api-rule-grid { display: grid; grid-template-columns: 1.2fr 1fr 1.6fr; gap: 8px; margin-top: 6px; }
+.api-rule-grid .input { height: 28px; }
+
+.api-report { display: flex; flex-direction: column; gap: 10px; }
+.api-report-sum {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.api-report-sum .big { font-size: 16px; font-weight: 500; font-family: var(--mono); }
+.api-report-sum .muted { font-size: 11.5px; color: var(--text-3); }
+
+.api-result-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px;
+  cursor: pointer; font-size: 12px; background: var(--bg-surface);
+}
+.api-result-row:hover { background: var(--bg-subtle); }
+.api-result-row.on { border-color: var(--accent-border); background: var(--accent-soft); }
+.api-result-row .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.api-result-row .meta { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--text-3); white-space: nowrap; }
+
+.api-assert-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.api-assert-table th {
+  text-align: left; font-weight: 500; color: var(--text-3); font-size: 11px;
+  padding: 5px 6px; border-bottom: 1px solid var(--border);
+}
+.api-assert-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.api-assert-table td.num { font-family: var(--mono); font-size: 11.5px; }
+.api-assert-table td .tag { height: 18px; font-size: 11px; }
+
+.api-detail-code {
+  margin: 8px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-subtle);
+  border: 1px solid var(--border); font-family: var(--mono); font-size: 11.5px;
+  line-height: 1.6; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
+.api-vars { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.api-vars .tag { font-family: var(--mono); font-size: 11px; }
+
+/* 接口测试方法色 */
+.method-tag {
+  font-family: var(--mono); font-size: 9.5px; font-weight: 600; width: 34px;
+  flex: 0 0 34px; text-align: center; border-radius: 3px; padding: 1px 0;
+  background: var(--bg-hover); color: var(--text-2);
+}
+.method-tag.get { background: var(--ok-soft); color: var(--ok); }
+.method-tag.post { background: var(--warn-soft); color: var(--warn); }
+.method-tag.put, .method-tag.patch { background: var(--accent-soft); color: var(--accent); }
+.method-tag.delete { background: var(--danger-soft); color: var(--danger); }
+
+@media (max-width: 1180px) {
+  .api-shell { grid-template-columns: 180px 230px minmax(0, 1fr); }
+  .api-form-row .name { width: 140px; flex-basis: 140px; }
+  .api-rule-grid { grid-template-columns: 1fr; }
+}
+
+
 /* 旧版 table 兜底（请求器/弹窗内） */
 .table { --bs-table-bg: transparent; font-size: 12.5px; margin: 0; }
 .table > :not(caption) > * > * { padding: 6px 9px; border-bottom-color: var(--border); background: transparent; }

@@ -21,7 +21,7 @@ udpServer:
 user:
   -
     name: "admin"
-    password: "$pbkdf2-sha256$120000$JJ9EXtC2nG7fQrZwpY59fA$NcDHiekyyHnGDd6zEMODJyjdEdPAuqjYhFbpvlx46NA"
+    password: "123"
 
 # jwt设置
 jwt:

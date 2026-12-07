@@ -34,10 +34,11 @@
 | 图表与日志 | 响应时间按 时/天/周/月/年 与自定义区间聚合；按天日志、按监测类型筛选、原始文件下载 |
 | 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案、Whois |
 | 在线工具 | TDK 与图标、站点信息、IP 属地、DNS 查询、在线 Ping、Whois、ICP 备案、SSL 证书 |
+| 接口测试 | 集合 / 用例编排，BaseURL、公共 Header 与变量，JSONPath / 响应头 / 正则 / Cookie 提取，状态码 / 耗时 / JSON / Header / 响应体断言，批量执行与执行报告 |
 | 请求器 | 接口 GET 调试（状态码/耗时/响应头/响应体）、请求历史 |
 | 部署 | 源码运行、Docker / docker compose（详见 [DOCKER.md](./DOCKER.md)） |
 
-**规划中**：接口测试、压力测试、渗透测试、运维面板（页面上是占位，见 [TODOLIST.md](./TODOLIST.md)）。
+**规划中**：压力测试、渗透测试、运维面板（页面上是占位，见 [TODOLIST.md](./TODOLIST.md)）。
 
 ## 架构
 
@@ -131,6 +132,11 @@ connSecret: abc123!@             # 必须与 master 一致
 3. **确认探针** → 什么都不做也可以（内置探针接管）；要真实多地域数据就按上面「接入探针」部署 monitor。
 4. **配置通知** → 左下角「邮件与通知」：可配 SMTP 邮件，也可配全局 Webhook URL（站点级 Webhook 在站点的「监测设置」里单独填；填写后该站点只发自己的地址，留空用全局）。
 5. **日常** → 「报警」处理异常；「站点」抽屉看响应曲线、监测点、采集 URL 与最近 300 条日志；「在线工具」做临时排查。
+6. **接口回归** → 「接口测试」：新建集合（填 BaseURL、公共 Header 与变量）→ 新建用例（方法/URL/Header/Query/Body）→ 配置断言与变量提取 → 「运行本用例」或「执行集合」，报告里看每条断言的实际值与响应体。
+
+   - 相对地址会拼到集合的 BaseURL；`{{变量名}}` 可用于 URL、Header、Query 与 Body，上一个用例提取的变量（如登录 token）可供后续用例使用。
+   - 没有配置断言时默认按状态码 2xx 判定；状态码支持 `200`、`2xx`、`200,201,204`。
+   - 集合执行默认不中断，可在执行记录里逐条回看；每个集合保留最近 20 次报告。
 
 页面与完整使用说明也在系统内的 **「使用说明」页（`/instructions`）**。
 
@@ -154,7 +160,7 @@ Docker 部署时这些都可以用环境变量覆盖，变量表见 [DOCKER.md](
 ## 数据与存储
 
 ```
-data.db                            # BoltDB：站点、报警规则、报警、请求器、邮件与 Webhook 配置
+data.db                            # BoltDB：站点、报警规则、报警、请求器、接口测试、邮件与 Webhook 配置
 log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logPath 可配）
 ```
 
@@ -167,6 +173,7 @@ log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logP
 
 ```
 master/          # 管理端：routers → handler → dao → entity，business（采集）、udpServer、builtin（内置探针）
+master/apitest/  # 接口测试执行引擎：变量替换、JSONPath、断言、变量提取、批量执行
 monitor/         # 探针：business（监测循环）、handler（通知/查询回调）
 docker/          # 容器入口脚本
 Dockerfile       # 多阶段构建，master / monitor 两个 target

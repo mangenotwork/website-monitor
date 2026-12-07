@@ -1,10 +1,12 @@
 package dao
 
 import (
+	"bytes"
 	"crypto/tls"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"website-monitor/master/constname"
@@ -109,6 +111,93 @@ func safeGetWith(client *http.Client, rawURL string) (*SafeRequestResult, error)
 		FinalURL:    resp.Request.URL.String(),
 	}
 	if resp.Request != nil && resp.Request.URL != nil {
+		out.RemoteAddr = resp.Request.URL.Host
+	}
+	return out, nil
+}
+
+// SafeRequestOptions 一次用户触发的任意方法请求参数。
+// 接口测试需要 POST/PUT/PATCH 与请求体，SafeGet 只能覆盖 GET。
+type SafeRequestOptions struct {
+	Method      string            // 请求方法，空值按 GET
+	URL         string            // 请求地址
+	Header      map[string]string // 附加请求头
+	Body        []byte            // 请求体
+	ContentType string            // 未在 Header 设置 Content-Type 时使用
+	Timeout     time.Duration     // 0 表示使用默认 15s
+}
+
+// SafeRequest 严格模式（校验 TLS 证书）执行任意方法的请求。
+// 与 SafeGet 共用 Transport 与 SSRF/重定向/响应体限制，只是方法、请求体和超时可控。
+func SafeRequest(opt *SafeRequestOptions) (*SafeRequestResult, error) {
+	if opt == nil {
+		return nil, fmt.Errorf("请求参数为空")
+	}
+
+	method := strings.ToUpper(strings.TrimSpace(opt.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodHead, http.MethodOptions:
+	default:
+		return nil, fmt.Errorf("不支持的请求方法: %s", method)
+	}
+
+	if err := CheckURLAllowed(opt.URL); err != nil {
+		return nil, err
+	}
+
+	var reader io.Reader
+	if len(opt.Body) > 0 {
+		reader = bytes.NewReader(opt.Body)
+	}
+
+	req, err := http.NewRequest(method, opt.URL, reader)
+	if err != nil {
+		return nil, fmt.Errorf("请求地址错误: %w", err)
+	}
+	req.Header.Set("User-Agent", "WebsiteMonitor/"+constname.MasterVersion)
+	for k, v := range opt.Header {
+		if k = strings.TrimSpace(k); k != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	if opt.ContentType != "" && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", opt.ContentType)
+	}
+
+	// 复用连接池，只把超时换成调用方要求的值
+	client := *safeStrictClient
+	if opt.Timeout > 0 {
+		client.Timeout = opt.Timeout
+	}
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSafeBody))
+	if readErr != nil {
+		return nil, fmt.Errorf("读取响应失败: %w", readErr)
+	}
+
+	out := &SafeRequestResult{
+		Code:        resp.StatusCode,
+		Ms:          time.Since(start),
+		Header:      resp.Header,
+		Cookies:     resp.Cookies(),
+		Body:        body,
+		RequestHead: req.Header,
+	}
+	if resp.Request != nil && resp.Request.URL != nil {
+		out.FinalURL = resp.Request.URL.String()
 		out.RemoteAddr = resp.Request.URL.Host
 	}
 	return out, nil

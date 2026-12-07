@@ -30,3 +30,8 @@ log
 
 # docker 部署：本地变量文件里可能有密码，不要提交
 .env
+
+# 本地开发/验证临时目录
+.gocache/
+.gomtmp/
+.e2e/
