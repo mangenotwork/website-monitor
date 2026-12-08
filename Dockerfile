@@ -40,6 +40,8 @@ WORKDIR /src
 # 只改业务代码时不会重新下载依赖。
 COPY master/go.mod master/go.sum ./master/
 COPY monitor/go.mod monitor/go.sum ./monitor/
+# master 依赖内置 IP 库模块（本地 replace），先把它的 go.mod 放进来，go mod download 才不会失败
+COPY third_party/ipgeo-sdk/go.mod ./third_party/ipgeo-sdk/
 RUN cd master && go mod download
 RUN cd monitor && go mod download
 

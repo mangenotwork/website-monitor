@@ -185,6 +185,13 @@ func GetClientListDetail() []*MonitorInfo {
 		half := timeout / 2
 
 		ip, addr := getIPAddr(info.Name, info.IP, half)
+		// 属地统一由 master 的 iploc 解析：探针只需要上报公网 IP，
+		// 避免每个探针各自依赖第三方 IP 属地接口。
+		if ip != "" {
+			if resolved := ResolveIP(ip); resolved != nil && resolved.Address != "" {
+				addr = resolved.Address
+			}
+		}
 		osInfo := getOSInfo(info.Name, info.IP, timeout-half)
 		if ip == "" && osInfo == nil {
 			// 失败也记一个短缓存，30s 内不再为同一节点重复等超时

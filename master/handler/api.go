@@ -369,27 +369,6 @@ func Whois(c *ginHelper.GinCtx) {
 	return
 }
 
-// IPInfo 查询指定 IP 的属地。
-func IPInfo(c *ginHelper.GinCtx) {
-	ip := c.GetQuery("ip")
-	if len(ip) < 1 {
-		c.APIOutPutError(fmt.Errorf("参数为空"), "参数为空")
-		return
-	}
-
-	data := dao.GetIP(ip)
-
-	c.APIOutPut(data, "")
-	return
-}
-
-// MyIPInfo 返回 master 本机公网 IP 与属地。
-func MyIPInfo(c *ginHelper.GinCtx) {
-	data := dao.GetMyIP()
-	c.APIOutPut(data, "")
-	return
-}
-
 // GetWebSiteTDKI 采集页面 TDK 信息。
 func GetWebSiteTDKI(c *ginHelper.GinCtx) {
 	url := c.GetQuery("url")

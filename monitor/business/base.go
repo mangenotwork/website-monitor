@@ -395,10 +395,20 @@ type IPInfo struct {
 	Address string
 }
 
-const GetMyIPInfoUrl = "https://www.ip.cn/api/index?ip=&type=0"
-
 var MyIP *IPInfo
 var MyIPOnce sync.Once
+
+// GetMyIPInfoUrls 探针发现自身公网 IP 的候选接口。
+// 只取 IP，地址由 master 统一解析（master 有内置离线库/可配置接口）。
+var GetMyIPInfoUrls = []struct {
+	URL  string
+	Path string
+}{
+	{URL: "https://ipinfo.io/json", Path: "/ip"},
+	{URL: "http://ip-api.com/json/?fields=status,query", Path: "/query"},
+	{URL: "https://www.ip.cn/api/index?ip=&type=0", Path: "/ip"},
+	{URL: "https://api.ipify.org?format=json", Path: "/ip"},
+}
 
 // GetMyIP 返回探针 IP 信息（只查询或初始化一次）。
 func GetMyIP() *IPInfo {
@@ -412,16 +422,22 @@ func GetMyIP() *IPInfo {
 	return MyIP
 }
 
+// getIPAddr 依次尝试多个公网 IP 接口；属地留空由 master 解析。
 func getIPAddr() *IPInfo {
-	ctx, _ := gt.Get(GetMyIPInfoUrl)
-	ip, _ := gt.JsonFind2Str(ctx.Json, "/ip")
-	address, _ := gt.JsonFind2Str(ctx.Json, "/address")
-	log.Info("获取到ip属地= ", address)
-
-	return &IPInfo{
-		IP:      ip,
-		Address: address,
+	for _, ep := range GetMyIPInfoUrls {
+		ctx, err := gt.Get(ep.URL)
+		if err != nil || ctx == nil {
+			continue
+		}
+		ip, err := gt.JsonFind2Str(ctx.Json, ep.Path)
+		if err != nil || strings.TrimSpace(ip) == "" {
+			continue
+		}
+		log.Info("获取到公网IP= ", ip)
+		return &IPInfo{IP: strings.TrimSpace(ip)}
 	}
+	log.Warn("未能获取探针公网 IP，可检查出网/代理设置")
+	return &IPInfo{}
 }
 
 // GetMasterHTTP 返回 master 的 HTTP 地址。

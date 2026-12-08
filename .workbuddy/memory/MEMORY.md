@@ -131,3 +131,12 @@
 - 服务器列表默认 17 台实测可用；`app.yaml` 的 `dnsServers: ["ip|名称"]` 可覆盖（≤30，非法跳过，全错回退默认），工具页「检测服务器」调 `/api/tool/dns/check` 做体检。
 - 整页预算 8s：预算耗尽把未返回的服务器标「整体查询超时」，已完成的照常展示；本机解析走系统解析器并置顶。
 - `/api/tool/nsLookUp/all` 返回 `status/message/aaaa/cnameChain`，前端按 status 显示 可用/超时/失败，兼容旧数据无 status 时按 ips 推断。
+
+## IP 属地（v0.0.5，2026-12-08）
+- 旧实现依赖 `https://www.ip.cn/api/index`，该接口已被劫持/失效（重定向到 127.0.0.1），导致工具页与站点采集 IP 属地全空。
+- 内置 `third_party/ipgeo-sdk`（模块 `github.com/ipgeo/ipgeo-sdk`，master `replace` 引用）+ `master/iploc/data/ipgeo.ipdb`（`go:embed`，数据 **2026.12.08**）；不要移除 replace，否则 master 构建失败。
+- `master/iploc` 统一入口：默认离线，可切 aliyun(appcode)/tencent(key)/baidu(ak)/custom HTTP；URL 模板 `{ip}`+密钥占位符、GET/POST、JSON 路径或纯文本；失败自动回退离线并标注。
+- DAO：配置存 `MasterConfTable. iploc_conf`（密钥 AES-GCM 加密，页面掩码）；结果缓存 `ip_loc_table`（旧 `ip_table` 兼容）；`InitIPLoc` 后台预热离线库（首次解析约 2-3s）。
+- 公网 IP 发现多接口回退（ipinfo → ip-api → ip.cn → ipify）只取 IP；探针只上报 IP，属地由 master 解析（`GetClientListDetail` 覆盖 PublicIPAddr）。
+- 页面：工具页 IP 区块结构化展示 + 「IP 属地设置」弹窗（预设/测试/原始响应/保存即时生效）。
+- 离线库更新：替换 `master/iploc/data/ipgeo.ipdb` + 改 `iploc.OfflineDataVersion` + 重新编译，建议半年到一年一次。

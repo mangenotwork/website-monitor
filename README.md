@@ -32,8 +32,7 @@
 | 探针管理 | 多节点、在线状态与心跳（5s）、公网 IP 与属地、系统信息；**内置探针**在没有外部探针时自动接管 |
 | 报警 | 状态码 400/404/5xx、请求失败、慢响应（连续 N 次）、证书到期、死链、TDK 为空、外链变化；邮件通知、全局/站点级 Webhook、已读/删除/筛选/搜索 |
 | 图表与日志 | 响应时间按 时/天/周/月/年 与自定义区间聚合；按天日志、按监测类型筛选、原始文件下载 |
-| 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案、Whois |
-| 在线工具 | TDK 与图标、站点信息、IP 属地、DNS 查询（A/AAAA/CNAME、多服务器对比与服务器体检）、在线 Ping、Whois、ICP 备案、SSL 证书 |
+| 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案、Whois || 在线工具 | TDK 与图标、站点信息、IP 属地（内置离线库，可切阿里云/腾讯云/百度云/自定义 HTTP 接口）、DNS 查询（A/AAAA/CNAME、多服务器对比与服务器体检）、在线 Ping、Whois、ICP 备案、SSL 证书 |
 | 接口测试 | 集合 / 用例编排，BaseURL、公共 Header 与变量，JSONPath / 响应头 / 正则 / Cookie 提取，状态码 / 耗时 / JSON / Header / 响应体断言，批量执行与执行报告 |
 | 压力测试 | master 本机并发（1-200）、持续时间、目标 QPS 限速、爬坡、成功状态码；实时 RPS / 延迟分位 / 状态码 / 错误分布，历史报告 |
 | 渗透测试 | 已授权目标的非破坏性安全自查：SQL 注入错误回显/布尔差异、反射型 XSS、敏感路径、安全响应头/Cookie、CORS、HTTP 方法；报告含证据、CWE 与修复建议 |
@@ -63,7 +62,7 @@
 - **请求器**：master 与探针共用 `monitor/requester` 执行器；指定探针时 master 只下发任务 ID，探针经 `/data` 拉取配置并回传结果。
 - **monitor**：按 master 下发的配置在本地执行监测（HTTP + ICMP），把结果通过 UDP 上报；部署在多个地域/运营商就是多地域监测。
 - **内置探针**：master 内部以 `clientName=builtin` 起一个探针，外部探针全部离线时自动接管，避免单机部署时没有数据。
-- 两个应用是两个独立 Go module，master 通过 `replace website-monitor/monitor => ../monitor` 复用 monitor 的监测逻辑，因此**构建 master 需要同仓库的 monitor 目录**。
+- 两个应用是两个独立 Go module，master 通过 `replace website-monitor/monitor => ../monitor` 复用 monitor 的监测逻辑，因此**构建 master 需要同仓库的 monitor 目录**；另外 master 通过 `replace github.com/ipgeo/ipgeo-sdk => ../third_party/ipgeo-sdk` 使用内置 IP 离线库，同样需要该目录（数据已 `embed` 进二进制）。
 
 ## 快速开始
 
@@ -91,7 +90,7 @@ docker compose up -d --build
 
 ### 方式二：源码运行
 
-需要 Go 1.19+（开发与验证使用 1.25），两个 module 分别构建：
+需要 Go 1.19+（开发与验证使用 1.25）；master 依赖同仓库的 `monitor` 与 `third_party/ipgeo-sdk`，两个应用分别构建：
 
 ```bash
 # master：Web 管理端 + UDP 服务端
@@ -134,7 +133,7 @@ connSecret: abc123!@             # 必须与 master 一致
 2. **创建监测** → 「站点」→「创建监测」：填站点地址、监测频率、对照组与 Ping 阈值、慢响应阈值、证书到期天数；创建前会校验状态码，创建后立即采集一次站点信息并下发给在线探针。
 3. **确认探针** → 什么都不做也可以（内置探针接管）；要真实多地域数据就按上面「接入探针」部署 monitor。
 4. **配置通知** → 左下角「邮件与通知」：可配 SMTP 邮件，也可配全局 Webhook URL（站点级 Webhook 在站点的「监测设置」里单独填；填写后该站点只发自己的地址，留空用全局）。
-5. **日常** → 「报警」处理异常；「站点」抽屉看响应曲线、监测点、采集 URL 与最近 300 条日志；「在线工具」做临时排查。
+5. **日常** → 「报警」处理异常；「站点」抽屉看响应曲线、监测点、采集 URL 与最近 300 条日志；「在线工具」做临时排查（IP 属地默认走内置离线库，可在工具页「IP 属地设置」切换阿里云/腾讯云/百度云/自定义 HTTP 接口并先测试后保存）。
 6. **接口回归** → 「接口测试」：新建集合（填 BaseURL、公共 Header 与变量）→ 新建用例（方法/URL/Header/Query/Body）→ 配置断言与变量提取 → 「运行本用例」或「执行集合」，报告里看每条断言的实际值与响应体。
 
    - 相对地址会拼到集合的 BaseURL；`{{变量名}}` 可用于 URL、Header、Query 与 Body，上一个用例提取的变量（如登录 token）可供后续用例使用。
@@ -193,6 +192,8 @@ master/stress/   # 压力测试执行引擎：并发 worker、QPS 限速、指�
 master/pentest/  # 渗透测试引擎：SQLi/XSS/敏感路径/响应头/CORS/方法检查与报告
 master/reqtask/  # 请求器「指定探针执行」的内存任务（master 下发、探针回传）
 master/dnsx/     # 轻量 DNS 客户端（UDP/TCP、超时控制），供在线工具与站点采集使用
+master/iploc/    # IP 属地：内置离线库（数据 2026.12，随二进制分发）+ 可配置 HTTP 接口
+third_party/ipgeo-sdk/ # 内置 IP 离线库读取 SDK（零第三方依赖，来源见其 README/ NOTICE）
 monitor/         # 探针：business（监测循环）、handler（通知/查询回调）、requester（请求器 HTTP 执行器，与本机共用）
 docker/          # 容器入口脚本
 Dockerfile       # 多阶段构建，master / monitor 两个 target
@@ -209,6 +210,7 @@ _doc/            # 截图
 - **内置探针为什么不采样了**：外部探针正在持续上报该站点时它会让出；只要外部探针在线却不上报（例如没拉到配置），内置探针会兜底接管，避免站点一直停在「等待探针」。想彻底关闭就设 `builtinMonitor: false`。
 - **图表/响应时间是空的**：数据来自探针上报的日志，确认探针在运行、站点已产生 Health 日志、查询时间范围内有数据。
 - **DNS 查询很慢或部分服务器一直超时**：工具页会标出每台服务器的状态；长期超时的地址从 `app.yaml` 的 `dnsServers` 里删掉即可，单台失效不会阻塞整页（单台 1.5s、整页 8s 封顶）。
+- **IP 属地不准 / 想换数据源**：默认用内置离线库（数据更新至 **2026 年 12 月**，随二进制分发、无需联网），页面「IP 属地设置」可切换为阿里云/腾讯云/百度云或自定义 HTTP 接口，支持联调测试后保存即时生效；离线库建议每半年到一年重新生成一次（见 [`third_party/ipgeo-sdk/README.website-monitor.md`](./third_party/ipgeo-sdk/README.website-monitor.md)）。
 - **数据在哪、怎么备份**：见上一节「数据与存储」。
 
 更多排错（端口、权限、时区、升级）见 [DOCKER.md](./DOCKER.md) 与系统内「使用说明」页。

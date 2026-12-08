@@ -1038,6 +1038,15 @@ a.status:hover, a.tag:hover { opacity: .82; }
 .pen-hist .tbl .url { font-family: var(--mono); font-size: 11.5px; max-width: 420px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pen-hist tbody tr.on td { background: var(--accent-soft); }
 
+/* IP 属地设置 */
+.ip-path-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ip-path-grid .input { height: 28px; }
+.ip-test-result {
+  margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--bg-subtle); font-size: 12.5px;
+}
+.ip-test-result .hint { margin-top: 4px; }
+
 @media (max-width: 1180px) {
   .pen-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pen-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }

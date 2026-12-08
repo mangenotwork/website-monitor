@@ -8,6 +8,44 @@ function toolDNSStatus(d) {
     return (d.ips && d.ips.length) ? "ok" : "error";
 }
 
+// ipLocRows / ipLocMap：把配置里的 map 与页面表格行互转。
+function ipLocRows(map) {
+    const rows = [];
+    if (map) {
+        Object.keys(map).forEach(function (k) { rows.push({ k: k, v: map[k] }); });
+    }
+    return rows;
+}
+
+function ipLocMap(rows) {
+    const out = {};
+    (rows || []).forEach(function (row) {
+        const key = (row.k || "").trim();
+        if (key) out[key] = row.v == null ? "" : String(row.v);
+    });
+    return out;
+}
+
+function ipLocDefaultForm() {
+    return {
+        provider: "offline",
+        urlTemplate: "",
+        method: "GET",
+        keyField: "key",
+        key: "",
+        headerRows: [],
+        queryRows: [],
+        bodyTemplate: "",
+        contentType: "application/json",
+        addressPath: "",
+        countryPath: "",
+        provincePath: "",
+        cityPath: "",
+        ispPath: "",
+        timeoutMs: 5000,
+    };
+}
+
 const TOOLS = [
     { id: 1, group: "站点分析", name: "TDK 与图标", icon: "layers", key: "url", placeholder: "https://www.example.com", desc: "获取网页的 Title、Description、Keywords 与 favicon" },
     { id: 8, group: "站点分析", name: "站点信息", icon: "globe", key: "host", placeholder: "www.example.com", desc: "采集标题、DNS、IP 属地、证书、备案与 Whois" },
@@ -41,6 +79,23 @@ const app = createApp({
             loading: false,
             error: "",
             historyList: [],
+
+            // IP 属地来源设置
+            ipLocModal: null,
+            ipLocMeta: { offline: { version: "2026.12", note: "" } },
+            ipLocProviders: [
+                { value: "offline", label: "内置离线库（默认，数据 2026.12）" },
+                { value: "aliyun", label: "阿里云 IP 属地接口" },
+                { value: "tencent", label: "腾讯云 IP 属地接口" },
+                { value: "baidu", label: "百度云 IP 属地接口" },
+                { value: "custom", label: "自定义 HTTP 接口" },
+            ],
+            ipLocForm: ipLocDefaultForm(),
+            ipLocTestIp: "8.8.8.8",
+            ipLocTesting: false,
+            ipLocSaving: false,
+            ipLocTestResult: null,
+            ipLocTestRaw: "",
         }
     },
 
@@ -74,6 +129,12 @@ const app = createApp({
     created: function () {
         this.mail.getInfo();
         this.loadHistory(this.active);
+        this.loadIPLocMeta();
+    },
+
+    mounted: function () {
+        const el = document.getElementById("ipLocModal");
+        if (el && window.bootstrap) this.ipLocModal = new bootstrap.Modal(el);
     },
 
     methods: {
@@ -190,6 +251,169 @@ const app = createApp({
             }, function () {
                 self.loading = false;
                 UI.toast("检测失败");
+            });
+        },
+
+        /* ---------------- IP 属地来源设置 ---------------- */
+
+        sourceLabel: function (r) {
+            if (!r) return "—";
+            const map = {
+                offline: "内置离线库",
+                "offline-fallback": "内置离线库（在线接口失败回退）",
+                aliyun: "阿里云接口",
+                tencent: "腾讯云接口",
+                baidu: "百度云接口",
+                custom: "自定义接口",
+                cache: "本地缓存",
+            };
+            return map[r.source] || (r.source || "—");
+        },
+
+        openIPLocModal: function () {
+            const self = this;
+            if (this.ipLocModal) this.ipLocModal.show();
+            common.AjaxGet("/api/iploc/conf", function (data) {
+                if (data.code !== 0) {
+                    UI.toast(data.msg || "读取 IP 属地配置失败");
+                    return;
+                }
+                self.ipLocForm = self.ipLocFormFrom(data.data);
+                self.ipLocTestResult = null;
+                self.ipLocTestRaw = "";
+            });
+            this.loadIPLocMeta();
+        },
+
+        ipLocFormFrom: function (cfg) {
+            const c = cfg || {};
+            return {
+                provider: c.provider || "offline",
+                urlTemplate: c.urlTemplate || "",
+                method: c.method || "GET",
+                keyField: c.keyField || "key",
+                key: c.key || "",
+                headerRows: ipLocRows(c.header),
+                queryRows: ipLocRows(c.query),
+                bodyTemplate: c.bodyTemplate || "",
+                contentType: c.contentType || "application/json",
+                addressPath: c.addressPath || "",
+                countryPath: c.countryPath || "",
+                provincePath: c.provincePath || "",
+                cityPath: c.cityPath || "",
+                ispPath: c.ispPath || "",
+                timeoutMs: c.timeoutMs || 5000,
+            };
+        },
+
+        ipLocPayload: function () {
+            const f = this.ipLocForm;
+            return {
+                provider: f.provider,
+                urlTemplate: (f.urlTemplate || "").trim(),
+                method: f.method,
+                keyField: (f.keyField || "key").trim(),
+                key: f.key || "",
+                header: ipLocMap(f.headerRows),
+                query: ipLocMap(f.queryRows),
+                bodyTemplate: f.bodyTemplate || "",
+                contentType: f.contentType || "",
+                addressPath: (f.addressPath || "").trim(),
+                countryPath: (f.countryPath || "").trim(),
+                provincePath: (f.provincePath || "").trim(),
+                cityPath: (f.cityPath || "").trim(),
+                ispPath: (f.ispPath || "").trim(),
+                timeoutMs: Number(f.timeoutMs) || 0,
+            };
+        },
+
+        onIPLocProviderChange: function () {
+            const self = this;
+            common.AjaxGet("/api/iploc/preset?provider=" + encodeURIComponent(this.ipLocForm.provider), function (data) {
+                if (data.code !== 0) return;
+                const preset = data.data || {};
+                if (preset.provider === "offline") {
+                    self.ipLocForm = self.ipLocFormFrom(preset);
+                    return;
+                }
+                const keepKey = self.ipLocForm.key;
+                self.ipLocForm = self.ipLocFormFrom(preset);
+                self.ipLocForm.key = keepKey;
+            });
+        },
+
+        ipLocAddRow: function (kind) {
+            if (!this.ipLocForm[kind]) this.ipLocForm[kind] = [];
+            this.ipLocForm[kind].push({ k: "", v: "" });
+        },
+
+        ipLocRemoveRow: function (kind, i) {
+            const arr = this.ipLocForm[kind];
+            if (!arr) return;
+            if (arr.length === 1) arr.splice(i, 1, { k: "", v: "" });
+            else arr.splice(i, 1);
+        },
+
+        testIPLoc: function () {
+            const self = this;
+            const ip = (this.ipLocTestIp || "").trim();
+            if (!ip) { UI.toast("请输入测试 IP"); return; }
+            this.ipLocTesting = true;
+            common.AjaxPost("/api/iploc/test", { config: this.ipLocPayload(), ip: ip }, function (data) {
+                self.ipLocTesting = false;
+                if (data.code !== 0) {
+                    self.ipLocTestResult = null;
+                    self.ipLocTestRaw = "";
+                    UI.toast(data.msg || "测试失败");
+                    return;
+                }
+                self.ipLocTestResult = (data.data && data.data.result) || null;
+                self.ipLocTestRaw = (data.data && data.data.raw) || "";
+                if (self.ipLocTestResult && self.ipLocTestResult.address) {
+                    UI.toast("测试成功：" + self.ipLocTestResult.address);
+                } else {
+                    UI.toast("测试未返回属地，请查看原始响应");
+                }
+            }, function () {
+                self.ipLocTesting = false;
+                UI.toast("测试失败");
+            });
+        },
+
+        saveIPLoc: function () {
+            const self = this;
+            this.ipLocSaving = true;
+            common.AjaxPost("/api/iploc/conf", this.ipLocPayload(), function (data) {
+                self.ipLocSaving = false;
+                if (data.code !== 0) {
+                    UI.toast(data.msg || "保存失败");
+                    return;
+                }
+                UI.toast("已保存，立即生效");
+                if (self.ipLocModal) self.ipLocModal.hide();
+                self.loadIPLocMeta();
+                // 重新查询一次当前工具结果，避免仍显示旧来源
+                if (self.active === 2 && self.params[2]) self.submit();
+            }, function () {
+                self.ipLocSaving = false;
+                UI.toast("保存失败");
+            });
+        },
+
+        clearIPLocCache: function () {
+            const self = this;
+            UI.confirm("清空属地缓存", "清空后再次查询会重新解析，确定继续？", function () {
+                common.AjaxPost("/api/iploc/cache/clear", {}, function (data) {
+                    if (data.code !== 0) { UI.toast(data.msg || "清空失败"); return; }
+                    UI.toast("缓存已清空");
+                }, function () { UI.toast("清空失败"); });
+            }, true);
+        },
+
+        loadIPLocMeta: function () {
+            const self = this;
+            common.AjaxGet("/api/iploc/meta", function (data) {
+                if (data.code === 0 && data.data) self.ipLocMeta = data.data;
             });
         },
     },

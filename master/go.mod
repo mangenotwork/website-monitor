@@ -6,6 +6,7 @@ require (
 	github.com/boltdb/bolt v1.3.1
 	github.com/gin-contrib/gzip v0.0.6
 	github.com/gin-gonic/gin v1.9.1
+	github.com/ipgeo/ipgeo-sdk v0.0.0
 	github.com/mangenotwork/common v0.1.3
 	github.com/mangenotwork/gathertool v0.4.7
 	github.com/mangenotwork/udp_comm v0.0.1
@@ -13,6 +14,9 @@ require (
 )
 
 replace website-monitor/monitor => ../monitor
+
+// 内置 IP 属地离线库（见 third_party/ipgeo-sdk 与 master/iploc/data/ipgeo.ipdb）
+replace github.com/ipgeo/ipgeo-sdk => ../third_party/ipgeo-sdk
 
 require (
 	github.com/Shopify/sarama v1.38.1 // indirect

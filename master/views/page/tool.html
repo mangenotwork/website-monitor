@@ -82,8 +82,32 @@
 
                     <!-- IP -->
                     <div v-if="active === 2" class="panel-body">
-                        <div style="font-size:18px;font-weight:500">{{ result[2] || '未获取到属地' }}</div>
-                        <div class="hint">数据来源 ip.cn，结果会缓存到本地 IP 表</div>
+                        <div class="result-meta" style="margin:0 0 10px">
+                            <span><i class="dot" :class="(result[2].source || '').indexOf('offline-fallback') !== -1 ? 'warn' : 'ok'"></i>
+                                {{ result[2].source === 'offline-fallback' ? '在线接口失败，已回退内置库' : (result[2].provider === 'offline' || !result[2].provider ? '内置离线库' : '在线接口') }}
+                            </span>
+                            <span>层级 <b>{{ result[2].level || '—' }}</b></span>
+                            <span>置信度 <b>{{ result[2].confidence || 0 }}</b></span>
+                            <span>耗时 <b>{{ ms(result[2].ms) }}</b> ms</span>
+                            <span v-if="result[2].cacheHit" class="tag neutral">缓存</span>
+                            <div class="spacer"></div>
+                            <button type="button" class="btn xs ghost" @click="openIPLocModal">
+                                <svg class="icon sm"><use href="#i-settings"/></svg>IP 属地设置
+                            </button>
+                        </div>
+                        <div style="font-size:18px;font-weight:500">{{ result[2].address || result[2].message || '未获取到属地' }}</div>
+                        <div class="kv-grid" style="margin-top:10px">
+                            <div class="kv"><span class="k">国家/地区</span><span class="v">{{ result[2].country || '—' }}</span></div>
+                            <div class="kv"><span class="k">省</span><span class="v">{{ result[2].province || '—' }}</span></div>
+                            <div class="kv"><span class="k">市</span><span class="v">{{ result[2].city || '—' }}</span></div>
+                            <div class="kv"><span class="k">运营商</span><span class="v">{{ result[2].isp || '—' }}</span></div>
+                            <div class="kv"><span class="k">数据来源</span><span class="v">{{ sourceLabel(result[2]) }}</span></div>
+                            <div class="kv" v-if="result[2].version"><span class="k">库版本</span><span class="v">{{ result[2].version }}</span></div>
+                        </div>
+                        <div class="hint" v-if="result[2].message" style="margin-top:8px;color:var(--warn)">{{ result[2].message }}</div>
+                        <div class="hint" style="margin-top:8px" v-if="ipLocMeta.offline">
+                            内置库更新至 {{ ipLocMeta.offline.version }}（{{ ipLocMeta.offline.note }}）
+                        </div>
                     </div>
 
                     <!-- DNS -->
@@ -240,6 +264,7 @@
 
         {[ template "mail_set_modal.html" . ]}
         {[ template "toast.html" . ]}
+        {[ template "ip_loc_set_modal.html" . ]}
     </main>
 </div>
 </body>

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -910,6 +911,17 @@ func requesterRecordFromResult(id, tabID, savedID, name, note, monitor string,
 		client = monitor
 	}
 
+	// 请求目标主机的 IP 属地统一走 iploc（只有目标是 IP 时才解析，域名不额外消耗）
+	hostIPAddr := ""
+	if host := strings.TrimSpace(res.RemoteAddr); host != "" {
+		if ip, _, err := net.SplitHostPort(host); err == nil {
+			host = ip
+		}
+		if net.ParseIP(host) != nil {
+			hostIPAddr = dao.GetIP(host)
+		}
+	}
+
 	return &entity.RequestTool{
 		ID: id, TabID: tabID, SavedID: savedID,
 		Name: name, Note: note, Monitor: monitor,
@@ -928,6 +940,7 @@ func requesterRecordFromResult(id, tabID, savedID, name, note, monitor string,
 		ResponseSize:    len(res.Body),
 		RequestHeader:   res.RequestHeader,
 		HostIP:          res.RemoteAddr,
+		HostIPAddr:      hostIPAddr,
 		ClientName:      client,
 		Error:           res.Error,
 		Created:         created,

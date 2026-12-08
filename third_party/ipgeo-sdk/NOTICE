@@ -1,0 +1,23 @@
+# NOTICE — 数据来源与署名义务
+
+本目录（`third_party/ipgeo-sdk`，内置自 IPlocation 项目）的**代码**采用 MIT 许可证（见 LICENSE）。
+**数据**（`master/iploc/data/ipgeo.ipdb`）不属于本仓库的授权范围，各自遵循上游许可；
+部署与再分发时必须保留下面的署名：
+
+| 数据 | 来源 | 许可证 / 条款 | 使用位置 |
+|---|---|---|---|
+| ip2region v4/v6 xdb | https://github.com/lionsoul2014/ip2region | Apache-2.0 | 境内省/市主源 |
+| DB-IP City Lite | https://db-ip.com | CC BY 4.0 | 境外国家/城市、境内省佐证 |
+| china-operator-ip | https://github.com/gaoyifan/china-operator-ip | MIT | 中国归属 + 分运营商段 |
+| APNIC delegated statistics | https://ftp.apnic.net/stats/apnic/ | APNIC 公开统计使用条款 | 中国地址集合兜底 |
+
+对外展示（如关于页、文档、API 说明）至少包含：
+
+```
+IP data by DB-IP (https://db-ip.com) — CC BY 4.0
+ip2region (https://github.com/lionsoul2014/ip2region) — Apache-2.0
+china-operator-ip (https://github.com/gaoyifan/china-operator-ip) — MIT
+RIR delegation statistics from APNIC (https://ftp.apnic.net/stats/apnic/)
+```
+
+数据版本与更新步骤见 [README.website-monitor.md](./README.website-monitor.md)。

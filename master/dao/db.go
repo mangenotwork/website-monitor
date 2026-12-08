@@ -23,6 +23,7 @@ const (
 	WebSiteUrlPointTable     = "website_url_point_table"
 	WebSiteAlertTable        = "website_alert_table"
 	IPTable                  = "ip_table"
+	IPLocTable               = "ip_loc_table" // IP 属地解析结果缓存（JSON）
 	MasterConfTable          = "master_conf_table"
 	HistoryWebsiteTDKITable  = "History_WebsiteTDKI_table"
 	HistoryIpTable           = "History_Ip_table"
@@ -73,6 +74,7 @@ var (
 	Tables = []string{
 		MailTable, WebSiteTable, WebSiteInfoTable, WebsiteAlarmRuleTable, WebsiteScanCheckUpTable,
 		WebSiteURITable, WebSiteUrlPointTable, WebSiteAlertTable, IPTable, MasterConfTable,
+		IPLocTable,
 		HistoryWebsiteTDKITable, HistoryIpTable, HistoryNsLookUpTable, HistoryWhoisTable, HistoryICPTable,
 		HistoryPingTable, HistorySSLTable, HistoryWebsiteInfoTable, AlertTable, AlertWebsiteTable,
 		WebsiteStatusTable, AlertCooldownTable,

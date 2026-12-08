@@ -11,10 +11,10 @@ import (
 
 // fakeDNSServer 起一个本地 UDP DNS 服务，按查询类型返回固定记录。
 type fakeDNSServer struct {
-	conn    *net.UDPConn
-	records map[uint16][]string
-	rcode   uint16 // 0 成功、3 NXDOMAIN、2 SERVFAIL
-	silent  bool
+	conn     *net.UDPConn
+	records  map[uint16][]string
+	rcode    uint16 // 0 成功、3 NXDOMAIN、2 SERVFAIL
+	silent   bool
 	truncate bool
 }
 

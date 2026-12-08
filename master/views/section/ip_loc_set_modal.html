@@ -1,0 +1,128 @@
+<div class="modal fade" id="ipLocModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h1 class="modal-title">IP 属地设置</h1>
+                    <div class="hint" style="margin-top:2px">
+                        默认使用内置离线库（数据 {{ ipLocMeta.offline.version || '2026.12' }}）；如接入厂商 HTTP 接口，可直接切换并测试
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="note" style="margin-bottom:10px">
+                    <svg class="icon sm"><use href="#i-alert"/></svg>
+                    <span>{{ ipLocMeta.offline.note || '内置 IP 库更新至 2026 年 12 月，建议每半年到一年更新；如需更高精度可切换为厂商接口。' }}</span>
+                </div>
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label>IP 属地来源</label>
+                        <select class="input" v-model="ipLocForm.provider" @change="onIPLocProviderChange">
+                            <option v-for="p in ipLocProviders" :key="p.value" :value="p.value">{{ p.label }}</option>
+                        </select>
+                        <div class="hint">厂商预设只按公开文档填写模板与提取路径，实际字段/密钥以你开通的接口为准；填好后先「测试」再保存。内网接口需在 app.yaml 设置 allowPrivateTargets: true。</div>
+                    </div>
+                    <div class="field">
+                        <label>超时（ms）</label>
+                        <input class="input" type="number" min="1000" max="15000" v-model.number="ipLocForm.timeoutMs">
+                    </div>
+
+                    <div class="field full" v-if="ipLocForm.provider !== 'offline'">
+                        <label>接口地址模板 <span class="muted">必须包含 {ip}，密钥用 {{ '{' + ipLocForm.keyField + '}' }}</span></label>
+                        <input class="input" v-model="ipLocForm.urlTemplate" placeholder="https://apis.map.qq.com/ws/location/v1/ip?ip={ip}&key={key}">
+                    </div>
+
+                    <div class="field" v-if="ipLocForm.provider !== 'offline'">
+                        <label>请求方法</label>
+                        <select class="input" v-model="ipLocForm.method">
+                            <option value="GET">GET</option>
+                            <option value="POST">POST</option>
+                        </select>
+                    </div>
+                    <div class="field" v-if="ipLocForm.provider !== 'offline'">
+                        <label>密钥占位符</label>
+                        <input class="input" v-model="ipLocForm.keyField" placeholder="key / appcode / ak">
+                    </div>
+                    <div class="field" v-if="ipLocForm.provider !== 'offline'">
+                        <label>密钥</label>
+                        <input class="input" type="password" v-model="ipLocForm.key" placeholder="厂商 AppKey / appcode / ak">
+                    </div>
+
+                    <div class="field full" v-if="ipLocForm.provider === 'custom'">
+                        <label>请求体模板（POST 时可用，支持 {ip} 与密钥占位符）</label>
+                        <textarea class="input" rows="2" v-model="ipLocForm.bodyTemplate" placeholder="ip={ip}"></textarea>
+                    </div>
+
+                    <div class="field full" v-if="ipLocForm.provider !== 'offline'">
+                        <label>提取路径（JSON 用 a.b.c，数组用 a[0].b；纯文本接口留空按整段返回）</label>
+                        <div class="ip-path-grid">
+                            <input class="input" v-model="ipLocForm.provincePath" placeholder="省：result.ad_info.province">
+                            <input class="input" v-model="ipLocForm.cityPath" placeholder="市：result.ad_info.city">
+                            <input class="input" v-model="ipLocForm.countryPath" placeholder="国家：data.country">
+                            <input class="input" v-model="ipLocForm.ispPath" placeholder="运营商：data.isp">
+                            <input class="input" v-model="ipLocForm.addressPath" placeholder="完整地址（优先使用）：content.address">
+                        </div>
+                        <div class="hint">完整地址优先；没有完整地址时用 国家+省+市+运营商 拼接。</div>
+                    </div>
+                </div>
+
+                <div v-if="ipLocForm.provider !== 'offline'">
+                    <div class="api-section"><span class="title">请求头</span>
+                        <button type="button" class="btn xs ghost" @click="ipLocAddRow('headerRows')">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加
+                        </button>
+                    </div>
+                    <table class="api-kv"><tbody>
+                    <tr v-for="(row, i) in ipLocForm.headerRows" :key="'ilh-' + i">
+                        <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                        <td><input class="input" v-model="row.v" placeholder="Value（支持占位符）"></td>
+                        <td><button type="button" class="row-del" @click="ipLocRemoveRow('headerRows', i)">
+                            <svg class="icon sm"><use href="#i-x"/></svg></button></td>
+                    </tr>
+                    </tbody></table>
+
+                    <div class="api-section"><span class="title">附加 Query 参数</span>
+                        <button type="button" class="btn xs ghost" @click="ipLocAddRow('queryRows')">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加
+                        </button>
+                    </div>
+                    <table class="api-kv"><tbody>
+                    <tr v-for="(row, i) in ipLocForm.queryRows" :key="'ilq-' + i">
+                        <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                        <td><input class="input" v-model="row.v" placeholder="Value（支持占位符）"></td>
+                        <td><button type="button" class="row-del" @click="ipLocRemoveRow('queryRows', i)">
+                            <svg class="icon sm"><use href="#i-x"/></svg></button></td>
+                    </tr>
+                    </tbody></table>
+                </div>
+
+                <div class="api-section" style="margin-top:12px">
+                    <span class="title">联调测试</span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <input class="input" v-model="ipLocTestIp" placeholder="测试 IP，如 8.8.8.8" style="width:200px">
+                    <button type="button" class="btn secondary sm" :disabled="ipLocTesting" @click="testIPLoc()">
+                        {{ ipLocTesting ? '测试中…' : '测试' }}
+                    </button>
+                    <button type="button" class="btn xs ghost" @click="clearIPLocCache()">清空属地缓存</button>
+                </div>
+                <div v-if="ipLocTestResult" class="ip-test-result">
+                    <div><b>解析结果：</b>{{ ipLocTestResult.address || ipLocTestResult.message || '—' }}</div>
+                    <div class="hint">
+                        来源 {{ ipLocTestResult.source || '—' }} · 层级 {{ ipLocTestResult.level || '—' }} ·
+                        置信度 {{ ipLocTestResult.confidence || 0 }} · {{ ipLocTestResult.ms || 0 }}ms
+                    </div>
+                    <pre class="api-detail-code" v-if="ipLocTestRaw" style="max-height:180px">{{ ipLocTestRaw }}</pre>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn primary" :disabled="ipLocSaving" @click="saveIPLoc()">
+                    {{ ipLocSaving ? '保存中…' : '保存并生效' }}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

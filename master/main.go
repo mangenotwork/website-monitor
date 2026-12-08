@@ -48,6 +48,10 @@ func main() {
 	initSecurity()
 	// 敏感配置（SMTP 授权码）落库加密，密钥与会话密钥一致
 	dao.SetConfigSecret(auth.SigningKey())
+	// IP 属地：注入 SSRF 校验并加载已保存的来源配置（默认内置离线库）
+	if err := dao.InitIPLoc(); err != nil {
+		log.Warn("IP 属地初始化失败，已退回内置离线库: ", err)
+	}
 
 	if isDevMode() {
 		gin.SetMode(gin.DebugMode)

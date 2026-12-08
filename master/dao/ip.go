@@ -1,83 +1,73 @@
 package dao
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 
+	"website-monitor/master/iploc"
+
 	"github.com/mangenotwork/common/log"
-	gt "github.com/mangenotwork/gathertool"
 )
 
-// IPInfo IP 与属地信息。
+// IPInfo IP 与属地信息（兼容旧接口的轻量结构）。
 type IPInfo struct {
 	IP      string
 	Address string
 }
 
-// SetIP 缓存 IP 属地。
+// SetIP 缓存 IP 属地文本（兼容旧调用；结构化结果见 writeIPLocCache）。
 func SetIP(ipInfo *IPInfo) error {
+	if ipInfo == nil || strings.TrimSpace(ipInfo.IP) == "" {
+		return nil
+	}
 	return DB.Set(IPTable, ipInfo.IP, ipInfo.Address)
 }
 
-// GetIP 查询 IP 属地，未缓存时走在线接口。
-func GetIP(ip string) string {
-	ipList := strings.Split(ip, ":")
-	if len(ipList) > 0 {
-		ip = ipList[0]
-	}
+var (
+	myIPMu   sync.Mutex
+	myIPInfo *IPInfo
+)
 
-	address := ""
-	err := DB.Get(IPTable, ip, &address)
-	if err != nil || address == "" {
-		req := ReqIP(ip)
-		address = req.Address
-	}
-
-	return address
-}
-
-const GetMyIPInfoUrl = "https://www.ip.cn/api/index?ip=&type=0"
-const GetIPInfoUrl = "https://www.ip.cn/api/index?ip=%s&type=1"
-
-var MyIP *IPInfo
-var MyIPOnce sync.Once
-
-// GetMyIP 返回本机公网 IP（进程内只查询一次）。
+// GetMyIP 返回 master 本机公网 IP 与属地（进程内只查询一次，失败允许重试）。
 func GetMyIP() *IPInfo {
-	MyIPOnce.Do(func() {
-		MyIP = GetNativeIP()
-	})
-	return MyIP
+	myIPMu.Lock()
+	defer myIPMu.Unlock()
+	if myIPInfo != nil && myIPInfo.IP != "" {
+		return myIPInfo
+	}
+	myIPInfo = GetNativeIP()
+	return myIPInfo
 }
 
-// GetNativeIP 查询本机公网 IP 与属地。
+// GetNativeIP 发现本机公网 IP，并用本地 iploc 解析属地。
+// 只依赖第三方返回 IP；属地一律本地解析，避免第三方地址字段失效或格式不一致。
 func GetNativeIP() *IPInfo {
-	ctx, _ := gt.Get(GetMyIPInfoUrl)
-	ip, _ := gt.JsonFind2Str(ctx.Json, "/ip")
-	address, _ := gt.JsonFind2Str(ctx.Json, "/address")
-	ipInfo := &IPInfo{
-		IP:      ip,
-		Address: address,
+	ip := discoverPublicIP()
+	info := &IPInfo{IP: ip}
+	if ip == "" {
+		log.Warn("未能获取本机公网 IP（可检查出网/代理设置）")
+		return info
 	}
-
-	_ = SetIP(ipInfo)
-	return ipInfo
+	info.Address = GetIP(ip)
+	_ = SetIP(info)
+	return info
 }
 
-// ReqIP 在线查询指定 IP 的属地。
+// ReqIP 查询指定 IP 的属地（保留旧函数名，内部走统一的 iploc）。
 func ReqIP(ipStr string) *IPInfo {
-	ctx, _ := gt.Get(fmt.Sprintf(GetIPInfoUrl, ipStr))
-	ip, _ := gt.JsonFind2Str(ctx.Json, "/ip")
-	log.Info("ip = ", ip)
-
-	address, _ := gt.JsonFind2Str(ctx.Json, "/address")
-	log.Info("address = ", address)
-	ipInfo := &IPInfo{
-		IP:      ip,
-		Address: address,
+	res := ResolveIP(ipStr)
+	if res == nil {
+		return &IPInfo{IP: ipStr}
 	}
-
-	_ = SetIP(ipInfo)
-	return ipInfo
+	return &IPInfo{IP: res.IP, Address: res.Text()}
 }
+
+// MyIPAddress 返回本机公网 IP 的属地文本，供探针/页面展示。
+func MyIPAddress() string {
+	if r := GetMyIP(); r != nil {
+		return r.Address
+	}
+	return ""
+}
+
+var _ = iploc.ProviderOffline
