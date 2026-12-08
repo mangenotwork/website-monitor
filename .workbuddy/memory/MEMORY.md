@@ -125,3 +125,9 @@
 - 指定探针：master 内存任务 `master/reqtask`，UDP notice label `requester` 只发任务 ID；探针从 `/data/requester/task/:id` 拉配置、执行并 POST `/data/requester/result` 回传（需 dataToken，内置探针也注册了该通知）。
 - 存储：`Request_Table`=执行记录（每次一条）、`RequestDraft_Table`=标签草稿、`RequestSaved_Table`=保存请求（目录/名称/备注/配置，支持增删改查）。
 - 前端注意：左侧「历史/保存」切换；保存请求被删后要清理 `savedId`，否则再保存会报“不存在”；远程执行靠 `/api/requester/task/:taskId` 轮询。
+
+## DNS 查询（v0.0.5，2026-12-08）
+- `master/dnsx` 是自研轻量 DNS 客户端（自建报文、UDP→TCP、1.5s 单查询超时），**不要**改回 `net.Resolver`：旧实现读超时不可控，26 台并发要 40s，撞前端超时被误判为“功能失效”。
+- 服务器列表默认 17 台实测可用；`app.yaml` 的 `dnsServers: ["ip|名称"]` 可覆盖（≤30，非法跳过，全错回退默认），工具页「检测服务器」调 `/api/tool/dns/check` 做体检。
+- 整页预算 8s：预算耗尽把未返回的服务器标「整体查询超时」，已完成的照常展示；本机解析走系统解析器并置顶。
+- `/api/tool/nsLookUp/all` 返回 `status/message/aaaa/cnameChain`，前端按 status 显示 可用/超时/失败，兼容旧数据无 status 时按 ips 推断。

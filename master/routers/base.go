@@ -130,8 +130,9 @@ func API() {
 	api.GET("/tool/history", ginHelper.Handle(handler.ToolHistoryGet))             // 获取历史记录
 	api.POST("/tool/history/clear", ginHelper.Handle(handler.ToolHistoryClear))    // 清空历史记录
 	api.GET("/tool/certificate", ginHelper.Handle(handler.GetSSLCertificate))      // 获取证书
-	api.GET("/tool/nsLookUp", ginHelper.Handle(handler.DNSLookUp))                 // 查询dns
-	api.GET("/tool/nsLookUp/all", ginHelper.Handle(handler.DNSLookUpAll))          // 查询dns
+	api.GET("/tool/nsLookUp", ginHelper.Handle(handler.DNSLookUp))                 // 查询本机 dns
+	api.GET("/tool/nsLookUp/all", ginHelper.Handle(handler.DNSLookUpAll))          // 查询多个公共 dns
+	api.GET("/tool/dns/check", ginHelper.Handle(handler.DNSServerCheck))           // 检测 DNS 服务器可用性
 	api.GET("/tool/whois", ginHelper.Handle(handler.Whois))                        // Whois查询
 	api.GET("/tool/ip", ginHelper.Handle(handler.IPInfo))                          // ip信息查询
 	api.GET("/tool/myIP", ginHelper.Handle(handler.MyIPInfo))                      // 本机ip信息

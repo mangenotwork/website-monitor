@@ -355,42 +355,6 @@ func GetSSLCertificate(c *ginHelper.GinCtx) {
 	return
 }
 
-type DNSLookUpAllOut struct {
-	List []*entity.DNSInfo `json:"list"`
-	IPs  []string          `json:"ips"`
-}
-
-// DNSLookUp 查询单个 DNS 记录。
-func DNSLookUp(c *ginHelper.GinCtx) {
-	host := c.GetQuery("host")
-	if len(host) < 1 {
-		c.APIOutPutError(fmt.Errorf("参数为空"), "参数为空")
-		return
-	}
-
-	data := dao.NsLookUpLocal(host)
-	c.APIOutPut(data, "")
-	return
-}
-
-// DNSLookUpAll 查询并汇总常见 DNS 记录。
-func DNSLookUpAll(c *ginHelper.GinCtx) {
-	host := c.GetQuery("host")
-	if len(host) < 1 {
-		c.APIOutPutError(fmt.Errorf("参数为空"), "参数为空")
-		return
-	}
-
-	list, allIP := dao.NsLookUpAll(host)
-
-	c.APIOutPut(&DNSLookUpAllOut{
-		List: list,
-		IPs:  allIP,
-	}, "")
-
-	return
-}
-
 // Whois 查询域名 whois 信息。
 func Whois(c *ginHelper.GinCtx) {
 	host := c.GetQuery("host")

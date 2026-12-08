@@ -89,25 +89,52 @@
                     <!-- DNS -->
                     <div v-if="active === 3">
                         <div class="result-meta">
-                            <span><i class="dot ok"></i> 解析完成</span>
-                            <span>IP <b>{{ (result[3].ips || []).length }}</b> 个</span>
+                            <span v-if="!result[3].checkMode">
+                                <i class="dot" :class="dnsSummary.ok > 0 ? 'ok' : 'danger'"></i>
+                                成功 <b>{{ dnsSummary.ok }}</b> / 超时 <b>{{ dnsSummary.timeout }}</b> / 失败 <b>{{ dnsSummary.error }}</b>
+                            </span>
+                            <span v-else><i class="dot accent"></i> 服务器体检（探测 www.baidu.com）</span>
+                            <span>去重 IP <b>{{ (result[3].ips || []).length }}</b> 个</span>
                             <span>DNS 服务器 <b>{{ (result[3].list || []).length }}</b> 个</span>
+                            <span>单服务器最长 <b>{{ ms(maxDnsMs(result[3].list)) }}</b> ms</span>
+                            <div class="spacer"></div>
+                            <button type="button" class="btn xs ghost" :disabled="loading" @click="checkDNSServers">
+                                <svg class="icon sm"><use href="#i-refresh"/></svg>检测服务器
+                            </button>
                         </div>
                         <div class="table-wrap">
                             <table class="tbl">
                                 <thead>
-                                <tr><th style="width:140px">DNS</th><th style="width:130px">名称</th><th>解析结果</th><th style="width:200px">CNAME</th><th style="width:80px">耗时</th></tr>
+                                <tr>
+                                    <th style="width:70px">状态</th>
+                                    <th style="width:140px">DNS</th>
+                                    <th style="width:130px">名称</th>
+                                    <th v-if="!result[3].checkMode">A 记录</th>
+                                    <th v-if="!result[3].checkMode">AAAA</th>
+                                    <th v-if="!result[3].checkMode" style="width:200px">CNAME</th>
+                                    <th style="width:80px">耗时</th>
+                                    <th v-if="result[3].checkMode">说明</th>
+                                </tr>
                                 </thead>
                                 <tbody>
                                 <tr v-for="d in (result[3].list || [])" :key="d.dnsServerIP">
+                                    <td><span class="tag" :class="dnsStatusClass(d)">{{ dnsStatusLabel(d) }}</span></td>
                                     <td class="num">{{ d.dnsServerIP }}</td>
                                     <td class="muted">{{ d.dnsServerName || '—' }}</td>
-                                    <td class="num">{{ ipText(d) }}</td>
-                                    <td class="num muted">{{ d.cname || '—' }}</td>
+                                    <template v-if="!result[3].checkMode">
+                                        <td class="num">{{ ipText(d) }}</td>
+                                        <td class="num muted">{{ aaaaText(d) }}</td>
+                                        <td class="num muted">{{ d.cname || '—' }}</td>
+                                    </template>
                                     <td class="num">{{ ms(d.ms) }}ms</td>
+                                    <td v-if="result[3].checkMode" class="muted">{{ d.message || '—' }}</td>
                                 </tr>
                                 </tbody>
                             </table>
+                        </div>
+                        <div class="hint" style="padding:8px 14px;margin:0">
+                            DNS 服务器列表可用 app.yaml 的 <b>dnsServers</b> 覆盖（每项 <span class="num">ip|名称</span>）；
+                            查询总耗时上限 8 秒，单服务器 1.5 秒超时，个别服务器失效不会阻塞整页。
                         </div>
                     </div>
 

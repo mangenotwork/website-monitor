@@ -1,6 +1,13 @@
 const { createApp } = Vue;
 const common = new Utils;
 
+// toolDNSStatus 统一 DNS 服务器状态：后端返回 status，兼容旧数据按 ips 推断。
+function toolDNSStatus(d) {
+    if (!d) return "error";
+    if (d.status) return d.status;
+    return (d.ips && d.ips.length) ? "ok" : "error";
+}
+
 const TOOLS = [
     { id: 1, group: "站点分析", name: "TDK 与图标", icon: "layers", key: "url", placeholder: "https://www.example.com", desc: "获取网页的 Title、Description、Keywords 与 favicon" },
     { id: 8, group: "站点分析", name: "站点信息", icon: "globe", key: "host", placeholder: "www.example.com", desc: "采集标题、DNS、IP 属地、证书、备案与 Whois" },
@@ -49,6 +56,18 @@ const app = createApp({
                 map[t.group].push(t);
             });
             return names.map(function (n) { return { name: n, tools: map[n] }; });
+        },
+        dnsSummary() {
+            const r = this.result[3] || {};
+            const list = r.list || [];
+            const counts = { ok: 0, timeout: 0, error: 0 };
+            list.forEach(function (d) {
+                const s = toolDNSStatus(d);
+                if (s === "ok") counts.ok++;
+                else if (s === "timeout") counts.timeout++;
+                else counts.error++;
+            });
+            return counts;
         },
     },
 
@@ -123,8 +142,55 @@ const app = createApp({
             return "—";
         },
 
+        aaaaText: function (d) {
+            if (!d || !d.aaaa || !d.aaaa.length) return "—";
+            return d.aaaa.join(", ");
+        },
+
         ms: function (v) {
             return Math.round(Number(v) || 0);
+        },
+
+        maxDnsMs: function (list) {
+            const arr = list || [];
+            let max = 0;
+            arr.forEach(function (d) {
+                const v = Number(d && d.ms) || 0;
+                if (v > max) max = v;
+            });
+            return max;
+        },
+
+        dnsStatusLabel: function (d) {
+            const s = toolDNSStatus(d);
+            if (s === "ok") return "可用";
+            if (s === "timeout") return "超时";
+            return "失败";
+        },
+
+        dnsStatusClass: function (d) {
+            const s = toolDNSStatus(d);
+            if (s === "ok") return "ok";
+            if (s === "timeout") return "warn";
+            return "danger";
+        },
+
+        checkDNSServers: function () {
+            const self = this;
+            if (this.loading) return;
+            this.loading = true;
+            common.AjaxGet("/api/tool/dns/check", function (data) {
+                self.loading = false;
+                if (data.code !== 0) {
+                    self.error = data.msg || "检测失败";
+                    return;
+                }
+                self.result[3] = { list: (data.data || []).slice(), ips: [], checkMode: true };
+                UI.toast("已检测 " + (data.data || []).length + " 个 DNS 服务器");
+            }, function () {
+                self.loading = false;
+                UI.toast("检测失败");
+            });
         },
     },
 });

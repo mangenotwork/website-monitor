@@ -153,12 +153,16 @@ func (s SSLCertificateInfo) Expire() int64 {
 
 // DNSInfo 信息
 type DNSInfo struct {
-	IPs           []string `json:"ips"`
-	LookupCNAME   string   `json:"cname"`
-	DnsServerIP   string   `json:"dnsServerIP"`
-	DnsServerName string   `json:"dnsServerName"`
-	IsCDN         bool     `json:"isCDN"`
-	Ms            float64  `json:"ms"` // ms
+	IPs           []string `json:"ips"`           // A 记录
+	AAAA          []string `json:"aaaa"`          // AAAA 记录
+	LookupCNAME   string   `json:"cname"`         // CNAME（取链上最后一个）
+	CnameChain    []string `json:"cnameChain"`    // CNAME 链
+	DnsServerIP   string   `json:"dnsServerIP"`   // DNS 服务器
+	DnsServerName string   `json:"dnsServerName"` // DNS 服务器名称
+	IsCDN         bool     `json:"isCDN"`         // 是否疑似 CDN（CNAME 与域名不同源）
+	Ms            float64  `json:"ms"`            // 查询耗时（毫秒）
+	Status        string   `json:"status"`        // ok/timeout/error，兼容旧数据为空
+	Message       string   `json:"message"`       // 失败原因
 }
 
 // WhoisInfo Whois 信息
