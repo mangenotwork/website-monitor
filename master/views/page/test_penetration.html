@@ -7,17 +7,251 @@
         <div class="page-head">
             <div>
                 <h1>渗透测试</h1>
-                <p>黑盒信息收集与常见 Web 风险排查</p>
+                <p>针对已授权目标做非破坏性安全自查 · 当前 {{ history.length }} 份报告</p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn secondary" @click="resetConfig()">
+                    <svg class="icon sm"><use href="#i-refresh"/></svg>重置参数
+                </button>
+                <button type="button" class="btn danger" v-if="liveJobRunning" :disabled="stopping" @click="stopScan()">
+                    <svg class="icon sm"><use href="#i-pause"/></svg>{{ stopping ? '停止中…' : '停止扫描' }}
+                </button>
+                <button type="button" class="btn primary" :disabled="starting || liveJobRunning || !config.confirmAuthorized" @click="startScan()">
+                    <svg class="icon sm"><use href="#i-shield"/></svg>{{ starting ? '启动中…' : '开始扫描' }}
+                </button>
             </div>
         </div>
 
-        <div class="placeholder-box">
-            <div class="placeholder-inner">
-                <div class="ico"><svg class="icon lg"><use href="#i-shield"/></svg></div>
-                <h2>渗透测试正在开发中</h2>
-                <p>计划支持 CGI 扫描、注入与 XSS 排查、端口探测等。请仅在获得授权的目标上使用。</p>
-                <a class="btn secondary" href="/tool">先使用诊断工具</a>
+        <div class="pen-banner">
+            <svg class="icon"><use href="#i-alert"/></svg>
+            <div>
+                仅用于<b>已获得授权</b>的站点安全自查。本工具只做非破坏性检测（错误回显、反射标记、有限敏感路径、响应头/CORS/方法检查），
+                不提供数据提取、提权、暴力破解或 DoS 能力；扫描可能被 WAF/IDS 记录，请控制速率与范围。
             </div>
+            <div class="spacer"></div>
+            <label class="confirm">
+                <input class="cb" type="checkbox" v-model="config.confirmAuthorized">
+                我确认已获得目标授权
+            </label>
+        </div>
+
+        <div class="panel pen-config">
+            <div class="panel-head">
+                <div class="panel-title">扫描配置</div>
+                <span class="hint" style="margin:0">默认禁止内网/回环目标，需在 app.yaml 设置 allowPrivateTargets: true</span>
+            </div>
+            <div class="panel-body">
+                <div class="pen-target">
+                    <span class="input method" style="display:flex;align-items:center;justify-content:center;font-family:var(--mono)">GET</span>
+                    <input class="input url" v-model="config.url" placeholder="https://example.com/search?q=1">
+                </div>
+
+                <div class="pen-grid">
+                    <div class="field">
+                        <label>单请求超时（ms）</label>
+                        <input class="input" type="number" min="1000" :max="meta.maxTimeoutMs" v-model.number="config.timeoutMs">
+                    </div>
+                    <div class="field">
+                        <label>扫描速率 <span class="muted">请求/秒</span></label>
+                        <input class="input" type="number" min="1" :max="meta.maxRate" v-model.number="config.rate">
+                    </div>
+                    <div class="field">
+                        <label>最大请求数</label>
+                        <input class="input" type="number" :min="meta.minRequests" :max="meta.maxRequests" v-model.number="config.maxRequests">
+                    </div>
+                </div>
+
+                <div class="field" style="margin-top:14px">
+                    <label>请求 Header <span class="muted">可放 Cookie / Authorization 做登录态自查</span></label>
+                    <table class="api-kv">
+                        <tbody>
+                        <tr v-for="(row, i) in config.header" :key="'ph-' + i">
+                            <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                            <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                            <td>
+                                <button type="button" class="row-del" @click="removeHeaderRow(i)">
+                                    <svg class="icon sm"><use href="#i-x"/></svg>
+                                </button>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                    <button type="button" class="btn xs ghost" @click="addHeaderRow()">
+                        <svg class="icon sm"><use href="#i-plus"/></svg>添加 Header
+                    </button>
+                </div>
+
+                <div class="api-section">
+                    <span class="title">检查项</span>
+                </div>
+                <div class="pen-checks">
+                    <label class="pen-check" v-for="c in checkOptions" :key="c.value"
+                           :class="{on: config.checks.indexOf(c.value) !== -1}">
+                        <input class="cb" type="checkbox" :value="c.value" v-model="config.checks">
+                        <span>
+                            <span class="t">{{ c.label }}</span>
+                            <span class="d">{{ c.desc }}</span>
+                        </span>
+                    </label>
+                </div>
+
+                <div style="margin-top:12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+                    <label class="stress-check">
+                        <input class="cb" type="checkbox" v-model="config.insecureTLS">
+                        跳过 TLS 证书校验（自签测试环境）
+                    </label>
+                    <span class="hint" style="margin:0">目标只支持 GET；SQLi/XSS 仅测试 URL 查询参数的前 12 个。</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">
+                    扫描结果
+                    <span class="tag" :class="statusClass(displayStatus)" v-if="report">{{ statusLabel(displayStatus) }}</span>
+                    <span class="tag info" v-if="viewingHistory">历史报告</span>
+                </div>
+                <div v-if="viewingHistory" class="panel-link" @click="backToLive()">
+                    <svg class="icon sm"><use href="#i-chevron-r"/></svg>返回实时
+                </div>
+            </div>
+
+            <div v-if="report" class="pen-status-line">
+                <span class="tag" :class="statusClass(displayStatus)">{{ statusLabel(displayStatus) }}</span>
+                <span class="muted">当前阶段：{{ phaseLabel(reportPhase) }}</span>
+                <span class="muted">请求 <b>{{ reportRequests }}</b></span>
+                <span class="muted" v-if="reportElapsed">{{ fmtDuration(reportElapsed) }}</span>
+                <div class="spacer"></div>
+                <span class="url muted">{{ reportTarget }}</span>
+            </div>
+
+            <div v-if="report" class="panel-body" style="padding-top:10px">
+                <div class="stress-progress" :class="progressClass()">
+                    <span :style="{width: progressPct() + '%'}"></span>
+                </div>
+
+                <div class="stress-kpis pen-kpis" style="margin-top:14px">
+                    <div class="stat">
+                        <div class="stat-label">高危</div>
+                        <div class="stat-value danger-text">{{ severityCounts.high }}</div>
+                        <div class="stat-sub">SQLi / XSS / 敏感文件</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">中危</div>
+                        <div class="stat-value warn-text">{{ severityCounts.medium }}</div>
+                        <div class="stat-sub">需人工复核</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">低危</div>
+                        <div class="stat-value">{{ severityCounts.low }}</div>
+                        <div class="stat-sub">加固建议</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">信息</div>
+                        <div class="stat-value">{{ severityCounts.info }}</div>
+                        <div class="stat-sub">暴露面/调试信息</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">请求数</div>
+                        <div class="stat-value">{{ reportRequests }}</div>
+                        <div class="stat-sub">上限 {{ reportConfig.maxRequests || config.maxRequests }}</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">耗时</div>
+                        <div class="stat-value">{{ fmtDuration(reportElapsed) }}</div>
+                        <div class="stat-sub">{{ fmtTime(report.startAt) }}</div>
+                    </div>
+                </div>
+
+                <div v-if="report.error" class="hint" style="color:var(--danger);margin:0 0 10px">
+                    错误：{{ report.error }}
+                </div>
+
+                <div class="api-section" style="margin-top:2px">
+                    <span class="title">发现</span>
+                    <span class="tag neutral">{{ sortedFindings.length }} 条</span>
+                </div>
+
+                <div v-if="sortedFindings.length === 0" class="pen-empty-findings">
+                    <svg class="icon lg" style="color:var(--ok)"><use href="#i-check"/></svg>
+                    <h4 style="margin:8px 0 4px">{{ displayStatus === 'running' ? '正在扫描…' : '暂未发现明显问题' }}</h4>
+                    <p>{{ displayStatus === 'running' ? '发现会随着检查阶段推进实时出现在这里。' : '扫描覆盖有限，结果仍建议结合人工审计与业务上下文复核。' }}</p>
+                </div>
+
+                <div v-for="f in sortedFindings" :key="f.id" class="pen-finding" :class="f.severity">
+                    <div class="pen-finding-head">
+                        <span class="tag" :class="severityClass(f.severity)">{{ severityLabel(f.severity) }}</span>
+                        <span class="title">{{ f.title }}</span>
+                        <span class="cat">{{ categoryLabel(f.category) }}</span>
+                        <div class="spacer"></div>
+                        <span class="tag neutral" v-if="f.confidence">置信度 {{ f.confidence }}</span>
+                    </div>
+                    <div class="pen-finding-meta">
+                        <span v-if="f.method">{{ f.method }}</span>
+                        <span v-if="f.parameter">参数 <code>{{ f.parameter }}</code></span>
+                        <span v-if="f.payload">Payload <code>{{ f.payload }}</code></span>
+                        <span v-if="f.cwe">{{ f.cwe }}</span>
+                        <span class="url" style="max-width:480px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.url }}</span>
+                    </div>
+                    <pre class="pen-evidence" v-if="f.evidence">{{ f.evidence }}</pre>
+                    <div class="pen-remediation" v-if="f.remediation"><b>修复建议：</b>{{ f.remediation }}</div>
+                </div>
+            </div>
+
+            <div v-else class="empty" style="padding:44px 16px">
+                <div class="ico"><svg class="icon lg"><use href="#i-shield"/></svg></div>
+                <h4>还没有扫描结果</h4>
+                <p>确认授权并选择检查项后点「开始扫描」，发现会实时出现在这里</p>
+            </div>
+        </div>
+
+        <div class="panel pen-hist" style="margin-top:var(--d-gap)">
+            <div class="panel-head">
+                <div class="panel-title">历史报告<span class="count">{{ history.length }}</span></div>
+                <div class="panel-actions" style="display:flex;gap:6px">
+                    <button type="button" class="btn xs ghost" @click="loadHistory()">
+                        <svg class="icon sm"><use href="#i-refresh"/></svg>刷新
+                    </button>
+                    <button type="button" class="btn xs ghost danger" :disabled="history.length === 0" @click="clearHistory()">清空</button>
+                </div>
+            </div>
+            <div class="table-wrap" v-if="history.length > 0">
+                <table class="tbl">
+                    <thead>
+                    <tr>
+                        <th style="width:150px">开始时间</th>
+                        <th>目标</th>
+                        <th style="width:54px">高危</th>
+                        <th style="width:54px">中危</th>
+                        <th style="width:54px">低危</th>
+                        <th style="width:54px">信息</th>
+                        <th style="width:60px">请求</th>
+                        <th style="width:74px">状态</th>
+                        <th style="width:44px"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="h in history" :key="h.id" :class="{on: selectedReport && selectedReport.id === h.id}"
+                        @click="openReport(h.id)">
+                        <td class="num">{{ fmtTime(h.startAt) }}</td>
+                        <td><span class="url" :title="h.url">{{ h.url }}</span></td>
+                        <td class="num danger-text">{{ h.high }}</td>
+                        <td class="num warn-text">{{ h.medium }}</td>
+                        <td class="num">{{ h.low }}</td>
+                        <td class="num">{{ h.info }}</td>
+                        <td class="num">{{ h.requests }}</td>
+                        <td><span class="tag" :class="statusClass(h.status)">{{ statusLabel(h.status) }}</span></td>
+                        <td>
+                            <button type="button" class="mini always del" title="删除报告" @click.stop="deleteReport(h)">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>
+                            </button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div v-else class="hint" style="padding:14px;margin:0">暂无历史报告，完成一次扫描后会自动保存。</div>
         </div>
 
         {[ template "mail_set_modal.html" . ]}
@@ -27,7 +261,5 @@
 </body>
 {[ template "__js__.html" . ]}
 <script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
-<script>
-    Vue.createApp({ data() { return { mail: Mail }; } }).mount('#app');
-</script>
+<script src="/static/js/testPenetration.js?v={[ .TimeStamp ]}"></script>
 {[ template "__end__.html" . ]}

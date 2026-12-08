@@ -45,6 +45,8 @@ const (
 	APITestCollectionTable   = "apitest_collection_table"  // 接口测试集合
 	APITestCaseTable         = "apitest_case_table"        // 接口测试用例
 	APITestRunTable          = "apitest_run_table"         // 接口测试运行报告
+	StressTestRunTable       = "stress_test_run_table"     // 压力测试报告
+	PenTestRunTable          = "pentest_run_table"         // 渗透测试报告
 )
 
 // KeyName
@@ -75,6 +77,8 @@ var (
 		WebhookTable,
 		RequestTable, RequestDirTable, RequestCookieTable, RequestGlobalHeaderTable, RequestNowListTable,
 		APITestCollectionTable, APITestCaseTable, APITestRunTable,
+		StressTestRunTable,
+		PenTestRunTable,
 	}
 	DB           = NewLocalDB(DBPath, Tables)
 	ISNULL       = fmt.Errorf("ISNULL")

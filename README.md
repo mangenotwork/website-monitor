@@ -35,10 +35,12 @@
 | 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案、Whois |
 | 在线工具 | TDK 与图标、站点信息、IP 属地、DNS 查询、在线 Ping、Whois、ICP 备案、SSL 证书 |
 | 接口测试 | 集合 / 用例编排，BaseURL、公共 Header 与变量，JSONPath / 响应头 / 正则 / Cookie 提取，状态码 / 耗时 / JSON / Header / 响应体断言，批量执行与执行报告 |
+| 压力测试 | master 本机并发（1-200）、持续时间、目标 QPS 限速、爬坡、成功状态码；实时 RPS / 延迟分位 / 状态码 / 错误分布，历史报告 |
+| 渗透测试 | 已授权目标的非破坏性安全自查：SQL 注入错误回显/布尔差异、反射型 XSS、敏感路径、安全响应头/Cookie、CORS、HTTP 方法；报告含证据、CWE 与修复建议 |
 | 请求器 | 接口 GET 调试（状态码/耗时/响应头/响应体）、请求历史 |
 | 部署 | 源码运行、Docker / docker compose（详见 [DOCKER.md](./DOCKER.md)） |
 
-**规划中**：压力测试、渗透测试、运维面板（页面上是占位，见 [TODOLIST.md](./TODOLIST.md)）。
+**规划中**：运维面板（页面上是占位，见 [TODOLIST.md](./TODOLIST.md)）。
 
 ## 架构
 
@@ -137,6 +139,16 @@ connSecret: abc123!@             # 必须与 master 一致
    - 相对地址会拼到集合的 BaseURL；`{{变量名}}` 可用于 URL、Header、Query 与 Body，上一个用例提取的变量（如登录 token）可供后续用例使用。
    - 没有配置断言时默认按状态码 2xx 判定；状态码支持 `200`、`2xx`、`200,201,204`。
    - 集合执行默认不中断，可在执行记录里逐条回看；每个集合保留最近 20 次报告。
+7. **压测** → 「压力测试」：填目标 URL 与 Header/Query/Body，设置并发、持续秒数、单请求超时，可选目标 QPS、爬坡与总请求上限 → 「开始压测」看实时 RPS / 延迟分位 / 状态码 / 错误分布，可随时停止。
+
+   - 当前压测由 **master 本机**发起（尚未分发到探针）；默认不跟随 3xx 跳转，成功状态码默认 2xx（可写 `200` / `200,201,204`）。
+   - 请求失败（连接/超时/TLS）计入 Errors，收到响应但状态码不符合期望计入 Failed；报告保留最近 50 份。
+   - 默认禁止回环/内网目标（与请求器共用 SSRF 策略）；本机或内网压测需在 `app.yaml` 设置 `allowPrivateTargets: true`。
+   - 仅对**已授权**目标压测；master 本机带宽、CPU 与目标服务承受能力都要纳入考虑。
+8. **安全自查** → 「渗透测试」：勾选“已获得目标授权”，填带查询参数的 URL（可配 Cookie/Authorization 做登录态自查）→ 选择 SQLi、XSS、敏感路径、响应头、CORS、HTTP 方法等检查项 → 「开始扫描」看实时发现与历史报告。
+
+   - 只做**非破坏性检测**：SQLi 仅追加引号观察报错/布尔差异，不做数据提取、堆叠查询、SLEEP；XSS 只看标记是否被原样反射；敏感路径是有限列表，不做目录爆破。
+   - 默认 5 请求/秒、最多 300 个请求，单次扫描最长 5 分钟；结果需要人工复核，扫描可能被 WAF/IDS 记录。
 
 页面与完整使用说明也在系统内的 **「使用说明」页（`/instructions`）**。
 
@@ -160,7 +172,7 @@ Docker 部署时这些都可以用环境变量覆盖，变量表见 [DOCKER.md](
 ## 数据与存储
 
 ```
-data.db                            # BoltDB：站点、报警规则、报警、请求器、接口测试、邮件与 Webhook 配置
+data.db                            # BoltDB：站点、报警规则、报警、请求器、接口测试、压力测试、渗透测试、邮件与 Webhook 配置
 log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logPath 可配）
 ```
 
@@ -174,6 +186,8 @@ log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logP
 ```
 master/          # 管理端：routers → handler → dao → entity，business（采集）、udpServer、builtin（内置探针）
 master/apitest/  # 接口测试执行引擎：变量替换、JSONPath、断言、变量提取、批量执行
+master/stress/   # 压力测试执行引擎：并发 worker、QPS 限速、指标聚合与报告
+master/pentest/  # 渗透测试引擎：SQLi/XSS/敏感路径/响应头/CORS/方法检查与报告
 monitor/         # 探针：business（监测循环）、handler（通知/查询回调）
 docker/          # 容器入口脚本
 Dockerfile       # 多阶段构建，master / monitor 两个 target

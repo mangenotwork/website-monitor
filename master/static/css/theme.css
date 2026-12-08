@@ -882,6 +882,157 @@ a.status:hover, a.tag:hover { opacity: .82; }
 .table-bordered > :not(caption) > * > * { border-color: var(--border); }
 
 /* ==========================================================================
+   压力测试
+   ========================================================================== */
+
+.stress-config { margin-bottom: var(--d-gap); }
+.stress-target { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.stress-target .method { width: 96px; flex: 0 0 96px; }
+.stress-target .url { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }
+.stress-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--d-gap-sm); }
+.stress-grid .field { margin-bottom: 0; }
+.stress-grid .field label { display: flex; align-items: center; gap: 5px; }
+.stress-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.stress-check .cb { flex: 0 0 auto; }
+
+.stress-kpis {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: var(--bg-surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); margin-bottom: var(--d-gap); overflow: hidden;
+}
+.stress-kpis .stat { border-left: 1px solid var(--border); }
+.stress-kpis .stat:first-child { border-left: 0; }
+
+.stress-status-line {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text-2);
+}
+.stress-status-line .spacer { flex: 1; }
+.stress-progress { height: 6px; background: var(--bg-hover); border-radius: 3px; overflow: hidden; }
+.stress-progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s ease; }
+.stress-progress.stop span { background: var(--warn); }
+.stress-progress.done span { background: var(--ok); }
+
+.stress-chart { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); padding: 10px 10px 6px; }
+.stress-chart-head { display: flex; align-items: center; gap: 14px; font-size: 11.5px; color: var(--text-3); margin-bottom: 2px; }
+.stress-chart-head .legend { display: inline-flex; align-items: center; gap: 5px; }
+.stress-chart-head .swatch { width: 12px; height: 2px; display: inline-block; }
+.stress-chart-head .swatch.rps { background: var(--accent); }
+.stress-chart-head .swatch.latency { background: var(--warn); }
+.stress-chart svg { display: block; width: 100%; height: 176px; }
+.stress-chart svg line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.stress-chart svg polyline { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; }
+.stress-chart svg polyline.rps { stroke: var(--accent); }
+.stress-chart svg polyline.latency { stroke: var(--warn); }
+
+.stress-dist { display: flex; flex-wrap: wrap; gap: 6px; }
+.stress-dist .tag { font-family: var(--mono); font-size: 11px; }
+
+.stress-latency {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  background: var(--bg-surface);
+}
+.stress-latency div { padding: 8px 10px; border-left: 1px solid var(--border); }
+.stress-latency div:first-child { border-left: 0; }
+.stress-latency .k { font-size: 11px; color: var(--text-3); }
+.stress-latency .v { font-family: var(--mono); font-size: 13px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+.stress-hist .tbl tbody tr.on td { background: var(--accent-soft); }
+.stress-hist .target { font-family: var(--mono); font-size: 11.5px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+
+@media (max-width: 1180px) {
+  .stress-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stress-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stress-kpis .stat:nth-child(4) { border-left: 0; }
+  .stress-latency { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================
+   渗透测试
+   ========================================================================== */
+
+.pen-banner {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 11px 14px; margin-bottom: var(--d-gap);
+  border: 1px solid var(--warn); border-radius: var(--radius-lg);
+  background: var(--warn-soft); color: var(--text-2); font-size: 12px; line-height: 1.7;
+}
+.pen-banner .icon { color: var(--warn); flex: 0 0 auto; margin-top: 2px; }
+.pen-banner .spacer { flex: 1; }
+.pen-banner .confirm {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  font-size: 12px; color: var(--text); cursor: pointer;
+}
+.pen-banner .confirm .cb { flex: 0 0 auto; }
+
+.pen-config { margin-bottom: var(--d-gap); }
+.pen-target { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.pen-target .method { width: 76px; flex: 0 0 76px; }
+.pen-target .url { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }
+
+.pen-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--d-gap-sm); }
+.pen-grid .field { margin-bottom: 0; }
+
+.pen-checks {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px; margin-top: 6px;
+}
+.pen-check {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-subtle); cursor: pointer;
+}
+.pen-check.on { border-color: var(--accent-border); background: var(--accent-soft); }
+.pen-check .cb { flex: 0 0 auto; margin-top: 1px; }
+.pen-check .t { font-size: 12px; color: var(--text); font-weight: 500; }
+.pen-check .d { font-size: 11px; color: var(--text-3); line-height: 1.6; margin-top: 2px; }
+
+.pen-status-line {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text-2);
+}
+.pen-status-line .spacer { flex: 1; }
+.pen-status-line .url { font-family: var(--mono); word-break: break-all; }
+
+.pen-kpis { margin-bottom: 12px; }
+
+.pen-finding {
+  border: 1px solid var(--border); border-left-width: 3px; border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 8px; background: var(--bg-surface);
+}
+.pen-finding.high { border-left-color: var(--danger); }
+.pen-finding.medium { border-left-color: var(--warn); }
+.pen-finding.low { border-left-color: var(--accent); }
+.pen-finding.info { border-left-color: var(--text-3); }
+.pen-finding-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pen-finding-head .title { font-size: 13px; font-weight: 500; color: var(--text); }
+.pen-finding-head .cat { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+.pen-finding-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--text-3); }
+.pen-finding-meta code {
+  font-family: var(--mono); color: var(--text-2); background: var(--bg-subtle);
+  border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; word-break: break-all;
+}
+.pen-evidence {
+  margin: 8px 0 0; padding: 7px 9px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg-subtle);
+  font-family: var(--mono); font-size: 11px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-all; max-height: 150px; overflow: auto;
+}
+.pen-remediation { margin-top: 8px; font-size: 11.5px; color: var(--text-2); line-height: 1.7; }
+.pen-empty-findings { padding: 30px 16px; text-align: center; color: var(--text-3); font-size: 12px; }
+
+.pen-hist .tbl .url { font-family: var(--mono); font-size: 11.5px; max-width: 420px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pen-hist tbody tr.on td { background: var(--accent-soft); }
+
+@media (max-width: 1180px) {
+  .pen-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pen-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================
    空状态 / 登录 / 其他
    ========================================================================== */
 

@@ -104,3 +104,17 @@
 - 默认断言：没有启用断言时要求状态码 2xx；状态码可写 `2xx` 与 `200,201,204`；隐式变量只有 `baseURL`（不要再加大小写别名）。
 - 前端注意：`apitest.go` 不能命名为 `api_test.go`；运行前有未保存修改会先保存；报告页可切换历史并删除/清空。
 - 评审修复：集合级 Header 也展开变量；执行请求无客户端 40s 超时；`RunAdd` 只在开始时间不早于摘要时更新；`CollectionSave` 事务内保留统计；响应头/请求值/用例数均有上限；断言变量缺失在执行前报错。
+
+## 压力测试（v0.0.5，2026-12-07）
+- 页面 `/test/stress` 从占位改为 **master 本机**异步压测（尚未分发到探针）；API 在 `/api/stress/*`，实现细节见 `2026-12-07.md`。
+- 存储：`stress_test_run_table`，全局保留 50 份报告；报告含配置快照、秒级时间轴、状态码/错误分布、1ms 直方图分位值。
+- 引擎 `master/stress`：并发 worker、持续时间、QPS 限速（≤1000）、爬坡、最大请求数；SSRF 只在启动时校验一次；不跟随 3xx；支持 Strict TLS / InsecureTLS；响应体最多读 64KB。
+- 任务管理：内存 `Manager` 最多同时 2 个任务，结束回调写 BoltDB；状态接口在内存任务被清理后回落到数据库报告；报告 RPS 按实际耗时计算，不足 1 秒按 1 秒计。
+- 前端注意：启动/停止通过轮询 1s 刷新；历史可回看/删除/清空；配置存 localStorage；`liveJobRunning` 用于按钮禁用，`liveRunning` 用于“当前实时视图”判断。
+
+## 渗透测试（v0.0.5，2026-12-07）
+- 页面 `/test/penetration`：已授权目标的非破坏性安全自查；API `/api/pentest/*`；实现细节见 `2026-12-07.md`。
+- 存储：`pentest_run_table`，保留 50 份；报告含 evidence/CWE/置信度/修复建议，不保存完整响应体。
+- 引擎 `master/pentest`：SQLi（引号报错签名 + `1=1/1=2` 长度差异）、XSS 标记反射、有限敏感路径、安全头/Cookie、CORS、OPTIONS 方法；仅 GET、前 12 个参数、默认 5 req/s、最多 300 请求、5 分钟上限、不跟随跳转。
+- 安全：服务端强制 `confirmAuthorized`；只做检测不利用；SQLi 不含 UNION/堆叠/SLEEP；不做目录爆破；状态接口支持重启后回落 DB。
+- 前端注意：授权确认不持久化；`phase` 在停止/异常时可能是 done，界面以 status 为准。

@@ -1,0 +1,110 @@
+package entity
+
+// 压力测试任务与报告状态。
+const (
+	StressStatusRunning  = "running"
+	StressStatusFinished = "finished"
+	StressStatusStopped  = "stopped"
+	StressStatusError    = "error"
+)
+
+// StressTestConfig 一次压力测试的配置快照。
+// 报告里保存整份配置，便于以后回看“当时用什么参数打的”。
+type StressTestConfig struct {
+	URL       string            `json:"url"`
+	Method    string            `json:"method"`
+	Header    map[string]string `json:"header"`
+	Query     map[string]string `json:"query"`
+	BodyType  string            `json:"bodyType"` // none/json/text/xml/x-www-form-urlencoded
+	BodyJSON  string            `json:"bodyJson"`
+	BodyText  string            `json:"bodyText"`
+	BodyForm  map[string]string `json:"bodyForm"` // x-www-form-urlencoded 字段
+	TimeoutMs int64             `json:"timeoutMs"`
+
+	Concurrency int   `json:"concurrency"` // 并发 worker 数
+	DurationSec int   `json:"durationSec"` // 持续秒数
+	RampSec     int   `json:"rampSec"`     // 并发爬坡秒数，0 表示同时启动
+	QPS         int   `json:"qps"`         // 全局目标 QPS，0 表示不限
+	MaxRequests int64 `json:"maxRequests"` // 总请求数上限，0 表示不限
+
+	ExpectStatus string `json:"expectStatus"` // 成功状态码：2xx / 200 / 200,201,204
+	InsecureTLS  bool   `json:"insecureTLS"`  // 是否跳过证书校验（自签测试环境用）
+}
+
+// StressTestLatency 延迟统计（毫秒）。
+type StressTestLatency struct {
+	MinMs int64   `json:"minMs"`
+	MaxMs int64   `json:"maxMs"`
+	AvgMs float64 `json:"avgMs"`
+	P50Ms int64   `json:"p50Ms"`
+	P90Ms int64   `json:"p90Ms"`
+	P95Ms int64   `json:"p95Ms"`
+	P99Ms int64   `json:"p99Ms"`
+}
+
+// StressTestWindow 时间轴上的一个秒级窗口。
+type StressTestWindow struct {
+	Second int     `json:"second"` // 从任务开始算起的第几秒（0 开始）
+	Total  int64   `json:"total"`
+	OK     int64   `json:"ok"`
+	Failed int64   `json:"failed"`
+	Errors int64   `json:"errors"`
+	AvgMs  float64 `json:"avgMs"`
+	MaxMs  int64   `json:"maxMs"`
+	RPS    float64 `json:"rps"` // 该窗口的每秒请求数（窗口恒为 1 秒）
+}
+
+// StressTestMetrics 压测指标快照。
+type StressTestMetrics struct {
+	Total       int64               `json:"total"`
+	Success     int64               `json:"success"`
+	Failed      int64               `json:"failed"` // 收到响应但状态码不符合预期
+	Errors      int64               `json:"errors"` // 连接/超时/TLS 等请求失败
+	Bytes       int64               `json:"bytes"`
+	RPS         float64             `json:"rps"`
+	Latency     StressTestLatency   `json:"latency"`
+	StatusCodes map[int]int64       `json:"statusCodes"`
+	ErrorTypes  map[string]int64    `json:"errorTypes"`
+	Timeline    []*StressTestWindow `json:"timeline"`
+}
+
+// StressTestProgress 运行中的实时快照，也是启动接口的返回值。
+type StressTestProgress struct {
+	JobID     string             `json:"jobId"`
+	Status    string             `json:"status"`
+	Config    *StressTestConfig  `json:"config"`
+	StartAt   int64              `json:"startAt"` // 毫秒
+	EndAt     int64              `json:"endAt"`   // 毫秒，未结束为 0
+	ElapsedMs int64              `json:"elapsedMs"`
+	RemainMs  int64              `json:"remainMs"`
+	Done      bool               `json:"done"`
+	Metrics   *StressTestMetrics `json:"metrics"`
+}
+
+// StressTestRun 一次压力测试的完整报告。
+type StressTestRun struct {
+	ID         string             `json:"id"`
+	Config     *StressTestConfig  `json:"config"`
+	Status     string             `json:"status"`
+	StartAt    int64              `json:"startAt"` // 毫秒
+	EndAt      int64              `json:"endAt"`   // 毫秒
+	DurationMs int64              `json:"durationMs"`
+	Metrics    *StressTestMetrics `json:"metrics"`
+}
+
+// StressTestRunSummary 历史列表用的摘要。
+type StressTestRunSummary struct {
+	ID          string  `json:"id"`
+	URL         string  `json:"url"`
+	Method      string  `json:"method"`
+	Status      string  `json:"status"`
+	StartAt     int64   `json:"startAt"`
+	DurationMs  int64   `json:"durationMs"`
+	Concurrency int     `json:"concurrency"`
+	Total       int64   `json:"total"`
+	Success     int64   `json:"success"`
+	Failed      int64   `json:"failed"`
+	Errors      int64   `json:"errors"`
+	RPS         float64 `json:"rps"`
+	P95Ms       int64   `json:"p95Ms"`
+}

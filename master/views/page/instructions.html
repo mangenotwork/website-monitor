@@ -43,7 +43,7 @@
 
                         <div class="note" style="margin-top:12px">
                             <svg class="icon sm"><use href="#i-alert"/></svg>
-                            <span>当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器（GET 调试）、接口测试。压力测试、渗透测试、运维面板仍是占位页面。</span>
+                            <span>当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器（GET 调试）、接口测试、压力测试、渗透测试。运维面板仍是占位页面。</span>
                         </div>
                     </div>
                 </div>
@@ -151,8 +151,12 @@
                                     <td>集合/用例编排、断言、变量提取、批量执行与执行报告</td>
                                 </tr>
                                 <tr>
-                                    <td>压力/渗透测试</td><td class="num muted">/test/stress · /test/penetration</td>
-                                    <td>占位页面，功能在开发中</td>
+                                    <td>压力测试</td><td class="num muted">/test/stress</td>
+                                    <td>并发/持续/QPS/爬坡配置，实时 RPS、延迟分位、状态码与错误分布，历史报告</td>
+                                </tr>
+                                <tr>
+                                    <td>渗透测试</td><td class="num muted">/test/penetration</td>
+                                    <td>授权目标的安全自查：SQLi/XSS/敏感路径/响应头/CORS/HTTP 方法，发现含证据与修复建议</td>
                                 </tr>
                                 </tbody>
                             </table>
@@ -273,7 +277,7 @@
 
                 <!-- 8. 工具与请求器 -->
                 <div class="panel" id="tools">
-                    <div class="panel-head"><div class="panel-title">在线工具、请求器与接口测试</div></div>
+                    <div class="panel-head"><div class="panel-title">在线工具、请求器、接口测试、压力测试与渗透测试</div></div>
                     <div class="table-wrap">
                         <table class="tbl">
                             <thead>
@@ -309,6 +313,29 @@
                             5. 点「运行本用例」或「执行集合」，在「执行报告」里逐条查看断言的实际值与响应体。<br>
                             相对路径会拼到集合 BaseURL；没有配置断言时默认要求状态码 2xx。每个集合保留最近 20 次报告。
                         </div>
+
+                        <div class="section-title">压力测试</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            压力测试由 <b>master 本机</b>并发发起请求（当前版本尚未分发到探针）：<br>
+                            1. 填目标 URL、方法、Header/Query/Body；<br>
+                            2. 配置并发数、持续时间、单请求超时，可选目标 QPS、爬坡时间与总请求上限；<br>
+                            3. 点「开始压测」，页面每秒刷新 RPS、成功率、P50/P90/P95/P99、状态码与错误分类；<br>
+                            4. 可随时「停止」，结束后报告自动保存，历史列表可回看与删除。<br>
+                            压测不跟随 3xx 跳转；成功状态码默认 2xx，可写 200 或 200,201,204。默认禁止回环/内网目标，
+                            本机或内网压测需要在 app.yaml 设置 allowPrivateTargets: true。请只对已授权的目标压测，
+                            并注意 master 本机带宽/CPU 与目标服务的承受能力。
+                        </div>
+
+                        <div class="section-title">渗透测试（安全自查）</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            仅用于<b>已获授权</b>目标，且只做非破坏性检测：<br>
+                            1. 勾选“已获得目标授权”，填带查询参数的 URL（可配 Cookie/Authorization）；<br>
+                            2. 选择检查项：SQL 注入（引号报错回显 + 布尔差异）、反射型 XSS（标记是否被原样反射）、
+                            有限敏感路径（.env/.git/备份/调试端点等）、安全响应头/Cookie、CORS、HTTP 方法；<br>
+                            3. 「开始扫描」后实时展示发现，报告含证据片段、CWE、置信度与修复建议，历史可回看/删除。<br>
+                            工具不提供数据提取、提权、暴力破解或 DoS 能力；默认 5 请求/秒、最多 300 个请求，单次扫描最长 5 分钟。
+                            结果需要人工复核，扫描可能被 WAF/IDS 记录。
+                        </div>
                     </div>
                 </div>
 
@@ -317,7 +344,7 @@
                     <div class="panel-head"><div class="panel-title">数据、日志与备份</div></div>
                     <div class="panel-body">
                         <div class="kv-grid">
-                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、接口测试、邮件与 Webhook 配置</span></div>
+                            <div class="kv"><span class="k">data.db</span><span class="v">BoltDB：站点、规则、报警、请求器、接口测试、压力测试、渗透测试、邮件与 Webhook 配置</span></div>
                             <div class="kv"><span class="k">log/</span><span class="v">监测日志，按天切分</span></div>
                             <div class="kv"><span class="k">日志文件</span><span class="v">&lt;hostID&gt;_&lt;YYYYMMDD&gt;.log</span></div>
                             <div class="kv"><span class="k">日志目录</span><span class="v">conf/app.yaml 的 logPath</span></div>

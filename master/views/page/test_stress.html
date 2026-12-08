@@ -1,4 +1,5 @@
-{[ template "__start__.html" . ]}
+{[
+  template "__start__.html" . ]}
 <body>
 <div id="app">
     {[ template "__header__.html" . ]}
@@ -7,17 +8,323 @@
         <div class="page-head">
             <div>
                 <h1>压力测试</h1>
-                <p>由多个探针并发发起请求，观察目标站点承载能力</p>
+                <p>master 本机并发发起 HTTP 请求，观察目标服务的吞吐、延迟与错误分布<span v-if="meta.maxConcurrency"> · 上限 {{ meta.maxConcurrency }} 并发 / {{ meta.maxDurationSec }} 秒</span></p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn secondary" @click="resetConfig()">
+                    <svg class="icon sm"><use href="#i-refresh"/></svg>重置参数
+                </button>
+                <button type="button" class="btn danger" v-if="liveJobRunning" :disabled="stopping" @click="stopRun()">
+                    <svg class="icon sm"><use href="#i-pause"/></svg>{{ stopping ? '停止中…' : '停止' }}
+                </button>
+                <button type="button" class="btn primary" :disabled="starting || liveJobRunning" @click="startRun()">
+                    <svg class="icon sm"><use href="#i-activity"/></svg>{{ starting ? '启动中…' : '开始压测' }}
+                </button>
             </div>
         </div>
 
-        <div class="placeholder-box">
-            <div class="placeholder-inner">
-                <div class="ico"><svg class="icon lg"><use href="#i-activity"/></svg></div>
-                <h2>压力测试正在开发中</h2>
-                <p>计划支持并发数、持续时间、RPS 曲线与多探针分发。当前请勿在生产环境进行压测。</p>
-                <a class="btn secondary" href="/sites">查看站点</a>
+        <div class="panel stress-config">
+            <div class="panel-head">
+                <div class="panel-title">测试参数</div>
+                <span class="hint" style="margin:0">压测会持续对目标发请求，仅用于已获授权的站点</span>
             </div>
+            <div class="panel-body">
+                <div class="stress-target">
+                    <select class="input method" v-model="config.method">
+                        <option v-for="m in meta.methods" :key="m" :value="m">{{ m }}</option>
+                    </select>
+                    <input class="input url" v-model="config.url" placeholder="https://api.example.com/v1/health">
+                    <span class="tag" :class="liveJobRunning ? 'warn' : 'neutral'">{{ liveJobRunning ? '测试中' : '待启动' }}</span>
+                </div>
+
+                <div class="stress-grid">
+                    <div class="field">
+                        <label>并发数</label>
+                        <input class="input" type="number" min="1" :max="meta.maxConcurrency" v-model.number="config.concurrency">
+                    </div>
+                    <div class="field">
+                        <label>持续时间（秒）</label>
+                        <input class="input" type="number" min="1" :max="meta.maxDurationSec" v-model.number="config.durationSec">
+                    </div>
+                    <div class="field">
+                        <label>目标 QPS <span class="muted">0=不限</span></label>
+                        <input class="input" type="number" min="0" :max="meta.maxQPS" v-model.number="config.qps">
+                    </div>
+                    <div class="field">
+                        <label>单请求超时（ms）</label>
+                        <input class="input" type="number" min="1000" max="60000" v-model.number="config.timeoutMs">
+                    </div>
+                    <div class="field">
+                        <label>爬坡时间（秒）</label>
+                        <input class="input" type="number" min="0" :max="config.durationSec" v-model.number="config.rampSec">
+                    </div>
+                    <div class="field">
+                        <label>总请求上限 <span class="muted">0=不限</span></label>
+                        <input class="input" type="number" min="0" :max="meta.maxRequests" v-model.number="config.maxRequests">
+                    </div>
+                    <div class="field">
+                        <label>成功状态码</label>
+                        <input class="input" v-model="config.expectStatus" placeholder="2xx / 200,201">
+                    </div>
+                    <div class="field" style="display:flex;align-items:flex-end">
+                        <label class="stress-check">
+                            <input class="cb" type="checkbox" v-model="config.insecureTLS">
+                            跳过 TLS 证书校验（自签环境）
+                        </label>
+                    </div>
+                </div>
+
+                <div class="stress-target" style="margin-top:4px">
+                    <span class="hint" style="margin:0">不跟随 3xx 跳转；成功状态码支持 2xx / 200 / 200,201,204。</span>
+                </div>
+
+                <div class="form-grid" style="margin-top:4px">
+                    <div class="field">
+                        <label>Header</label>
+                        <table class="api-kv">
+                            <tbody>
+                            <tr v-for="(row, i) in config.header" :key="'sh-' + i">
+                                <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                <td>
+                                    <button type="button" class="row-del" @click="removeRow('header', i)">
+                                        <svg class="icon sm"><use href="#i-x"/></svg>
+                                    </button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                        <button type="button" class="btn xs ghost" @click="addRow('header')">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加 Header
+                        </button>
+                    </div>
+                    <div class="field">
+                        <label>Query</label>
+                        <table class="api-kv">
+                            <tbody>
+                            <tr v-for="(row, i) in config.query" :key="'sq-' + i">
+                                <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                <td>
+                                    <button type="button" class="row-del" @click="removeRow('query', i)">
+                                        <svg class="icon sm"><use href="#i-x"/></svg>
+                                    </button>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                        <button type="button" class="btn xs ghost" @click="addRow('query')">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加 Query
+                        </button>
+                    </div>
+                </div>
+
+                <div class="api-section">
+                    <span class="title">BODY</span>
+                    <div class="segmented">
+                        <button type="button" v-for="bt in bodyTypeOptions" :key="bt.value"
+                                :class="{on: config.bodyType === bt.value}"
+                                @click="config.bodyType = bt.value">{{ bt.label }}</button>
+                    </div>
+                </div>
+                <div v-if="config.bodyType === 'json'">
+                    <textarea class="input editor" rows="6" v-model="config.bodyJson"
+                              placeholder="{&#10;  &quot;key&quot;: &quot;value&quot;&#10;}"></textarea>
+                </div>
+                <div v-else-if="config.bodyType === 'x-www-form-urlencoded'">
+                    <table class="api-kv">
+                        <tbody>
+                        <tr v-for="(row, i) in config.bodyForm" :key="'sf-' + i">
+                            <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                            <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                            <td>
+                                <button type="button" class="row-del" @click="removeRow('bodyForm', i)">
+                                    <svg class="icon sm"><use href="#i-x"/></svg>
+                                </button>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                    <button type="button" class="btn xs ghost" @click="addRow('bodyForm')">
+                        <svg class="icon sm"><use href="#i-plus"/></svg>添加字段
+                    </button>
+                </div>
+                <div v-else-if="config.bodyType === 'text' || config.bodyType === 'xml'">
+                    <textarea class="input editor" rows="6" v-model="config.bodyText"
+                              :placeholder="config.bodyType === 'xml' ? '<root></root>' : 'text/plain'"></textarea>
+                </div>
+                <div v-else class="hint">无请求体，适合 GET / HEAD 等。</div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">
+                    压测结果
+                    <span class="tag" :class="statusClass(displayStatus)" v-if="report">{{ statusLabel(displayStatus) }}</span>
+                    <span class="tag info" v-if="viewingHistory">历史报告</span>
+                </div>
+                <div v-if="viewingHistory" class="panel-link" @click="backToLive()">
+                    <svg class="icon sm"><use href="#i-chevron-r"/></svg>返回实时
+                </div>
+            </div>
+
+            <div v-if="report && reportMetrics" class="stress-status-line">
+                <span class="tag" :class="statusClass(displayStatus)">{{ statusLabel(displayStatus) }}</span>
+                <span class="muted">{{ reportConfig.method || 'GET' }} <span style="font-family:var(--mono)">{{ reportConfig.url }}</span></span>
+                <span class="muted">并发 {{ reportConfig.concurrency }} · 持续 {{ reportConfig.durationSec }}s · QPS {{ reportConfig.qps || '不限' }}</span>
+                <div class="spacer"></div>
+                <span class="muted" v-if="!viewingHistory && liveRunning">已运行 {{ (report.elapsedMs / 1000).toFixed(1) }}s / {{ reportConfig.durationSec }}s</span>
+                <span class="muted" v-else>耗时 {{ fmtDuration(reportDurationMs) }}</span>
+            </div>
+
+            <div v-if="report && reportMetrics" class="panel-body" style="padding-top:10px">
+                <div class="stress-progress" :class="progressClass()" v-if="report">
+                    <span :style="{width: progressPct() + '%'}"></span>
+                </div>
+
+                <div class="stress-kpis" style="margin-top:14px">
+                    <div class="stat">
+                        <div class="stat-label">RPS</div>
+                        <div class="stat-value">{{ fmtNum(reportMetrics.rps) }}<span class="unit">req/s</span></div>
+                        <div class="stat-sub">峰值 {{ fmtNum(chartMaxRps) }} req/s</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">总请求</div>
+                        <div class="stat-value">{{ reportMetrics.total }}</div>
+                        <div class="stat-sub">成功 {{ reportMetrics.success }} · 失败 {{ reportMetrics.failed }} · 错误 {{ reportMetrics.errors }}</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">成功率</div>
+                        <div class="stat-value" :class="successRateValue >= 99 ? 'ok-text' : (successRateValue < 90 ? 'danger-text' : 'warn-text')">{{ successRateValue.toFixed(2) }}<span class="unit">%</span></div>
+                        <div class="stat-sub">按成功状态码统计</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">平均耗时</div>
+                        <div class="stat-value">{{ fmtMs(reportMetrics.latency.avgMs) }}<span class="unit">ms</span></div>
+                        <div class="stat-sub">最小 {{ reportMetrics.latency.minMs }}ms · 最大 {{ reportMetrics.latency.maxMs }}ms</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">P95 耗时</div>
+                        <div class="stat-value">{{ reportMetrics.latency.p95Ms }}<span class="unit">ms</span></div>
+                        <div class="stat-sub">P90 {{ reportMetrics.latency.p90Ms }}ms · P99 {{ reportMetrics.latency.p99Ms }}ms</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">错误</div>
+                        <div class="stat-value" :class="reportMetrics.errors > 0 ? 'danger-text' : ''">{{ reportMetrics.errors }}</div>
+                        <div class="stat-sub">连接/超时/TLS 等请求失败</div>
+                    </div>
+                </div>
+
+                <div class="stress-chart">
+                    <div class="stress-chart-head">
+                        <span class="legend"><span class="swatch rps"></span>每秒请求数</span>
+                        <span class="legend"><span class="swatch latency"></span>平均耗时 (ms)</span>
+                        <div class="spacer"></div>
+                        <span>峰值 RPS {{ fmtNum(chartMaxRps) }} · 峰值平均耗时 {{ chartMaxLatency }}ms</span>
+                    </div>
+                    <svg viewBox="0 0 1000 140" preserveAspectRatio="none" aria-label="RPS 与延迟曲线">
+                        <line x1="0" y1="10" x2="1000" y2="10"></line>
+                        <line x1="0" y1="50" x2="1000" y2="50"></line>
+                        <line x1="0" y1="90" x2="1000" y2="90"></line>
+                        <line x1="0" y1="130" x2="1000" y2="130"></line>
+                        <polyline class="latency" :points="latencyPoints"></polyline>
+                        <polyline class="rps" :points="rpsPoints"></polyline>
+                    </svg>
+                    <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--text-3)">
+                        <span>{{ chartFirstLabel }}</span>
+                        <span v-if="chartBuckets.length === 0">暂无请求数据</span>
+                        <span>{{ chartLastLabel }}</span>
+                    </div>
+                </div>
+
+                <div class="stress-latency" style="margin-top:12px">
+                    <div><div class="k">最小</div><div class="v">{{ reportMetrics.latency.minMs }}ms</div></div>
+                    <div><div class="k">平均</div><div class="v">{{ fmtMs(reportMetrics.latency.avgMs) }}ms</div></div>
+                    <div><div class="k">P50</div><div class="v">{{ reportMetrics.latency.p50Ms }}ms</div></div>
+                    <div><div class="k">P90</div><div class="v">{{ reportMetrics.latency.p90Ms }}ms</div></div>
+                    <div><div class="k">P95</div><div class="v">{{ reportMetrics.latency.p95Ms }}ms</div></div>
+                    <div><div class="k">P99</div><div class="v">{{ reportMetrics.latency.p99Ms }}ms</div></div>
+                    <div><div class="k">最大</div><div class="v">{{ reportMetrics.latency.maxMs }}ms</div></div>
+                </div>
+
+                <div class="form-grid" style="margin-top:14px">
+                    <div class="field">
+                        <label>状态码分布 <span class="muted">共 {{ reportMetrics.total }} 次</span></label>
+                        <div class="stress-dist">
+                            <span class="tag neutral" v-for="s in statusCodes" :key="'sc-' + s.code">{{ s.code }} × {{ s.count }}</span>
+                            <span class="hint" style="margin:0" v-if="statusCodes.length === 0">暂无响应</span>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>错误分类 <span class="muted">共 {{ reportMetrics.errors }} 次</span></label>
+                        <div class="stress-dist">
+                            <span class="tag danger" v-for="e in errorTypes" :key="'et-' + e.type">{{ e.type }} × {{ e.count }}</span>
+                            <span class="hint" style="margin:0" v-if="errorTypes.length === 0">无请求错误</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="hint" style="margin-top:4px">
+                    已读取响应流量 {{ fmtSize(reportMetrics.bytes) }}；压测不保存响应体，只保留指标与分布。
+                </div>
+            </div>
+
+            <div v-else class="empty" style="padding:44px 16px">
+                <div class="ico"><svg class="icon lg"><use href="#i-activity"/></svg></div>
+                <h4>还没有压测结果</h4>
+                <p>填好目标和并发参数后点「开始压测」，这里会实时刷新 RPS、延迟与错误分布</p>
+            </div>
+        </div>
+
+        <div class="panel stress-hist" style="margin-top:var(--d-gap)">
+            <div class="panel-head">
+                <div class="panel-title">历史报告<span class="count">{{ history.length }}</span></div>
+                <div class="panel-actions" style="display:flex;gap:6px">
+                    <button type="button" class="btn xs ghost" @click="loadHistory()">
+                        <svg class="icon sm"><use href="#i-refresh"/></svg>刷新
+                    </button>
+                    <button type="button" class="btn xs ghost danger" :disabled="history.length === 0" @click="clearHistory()">清空</button>
+                </div>
+            </div>
+            <div class="table-wrap" v-if="history.length > 0">
+                <table class="tbl">
+                    <thead>
+                    <tr>
+                        <th style="width:150px">开始时间</th>
+                        <th>目标</th>
+                        <th style="width:62px">并发</th>
+                        <th style="width:70px">时长</th>
+                        <th style="width:68px">请求数</th>
+                        <th style="width:70px">成功率</th>
+                        <th style="width:66px">P95</th>
+                        <th style="width:66px">RPS</th>
+                        <th style="width:74px">状态</th>
+                        <th style="width:44px"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="h in history" :key="h.id" :class="{on: selectedRun && selectedRun.id === h.id}"
+                        @click="openRun(h.id)">
+                        <td class="num">{{ fmtTime(h.startAt) }}</td>
+                        <td><span class="target" :title="h.url">{{ h.method }} {{ h.url }}</span></td>
+                        <td class="num">{{ h.concurrency }}</td>
+                        <td class="num">{{ fmtDuration(h.durationMs) }}</td>
+                        <td class="num">{{ h.total }}</td>
+                        <td class="num">{{ historySuccessRate(h) }}%</td>
+                        <td class="num">{{ h.p95Ms }}ms</td>
+                        <td class="num">{{ fmtNum(h.rps) }}</td>
+                        <td><span class="tag" :class="statusClass(h.status)">{{ statusLabel(h.status) }}</span></td>
+                        <td>
+                            <button type="button" class="mini always del" title="删除报告" @click.stop="deleteRun(h)">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>
+                            </button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div v-else class="hint" style="padding:14px;margin:0">暂无历史报告，完成一次压测后会自动保存。</div>
         </div>
 
         {[ template "mail_set_modal.html" . ]}
@@ -27,7 +334,5 @@
 </body>
 {[ template "__js__.html" . ]}
 <script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
-<script>
-    Vue.createApp({ data() { return { mail: Mail }; } }).mount('#app');
-</script>
+<script src="/static/js/testStress.js?v={[ .TimeStamp ]}"></script>
 {[ template "__end__.html" . ]}

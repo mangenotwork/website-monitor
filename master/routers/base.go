@@ -178,6 +178,26 @@ func API() {
 	api.POST("/apitest/run/del/:colId/:runId", ginHelper.Handle(handler.APITestRunDelete))        // 删除报告
 	api.POST("/apitest/run/clear/:colId", ginHelper.Handle(handler.APITestRunClear))              // 清空报告
 
+	// stress test（压力测试）
+	api.GET("/stress/meta", ginHelper.Handle(handler.StressTestMetaInfo))             // 参数上限与枚举
+	api.POST("/stress/start", ginHelper.Handle(handler.StressTestStart))              // 启动压测
+	api.GET("/stress/status/:jobId", ginHelper.Handle(handler.StressTestStatus))      // 实时进度 / 已结束报告
+	api.POST("/stress/stop/:jobId", ginHelper.Handle(handler.StressTestStop))         // 停止压测
+	api.GET("/stress/runs", ginHelper.Handle(handler.StressTestRunList))              // 历史摘要
+	api.GET("/stress/run/:runId", ginHelper.Handle(handler.StressTestRunGet))         // 报告详情
+	api.POST("/stress/run/del/:runId", ginHelper.Handle(handler.StressTestRunDelete)) // 删除报告
+	api.POST("/stress/runs/clear", ginHelper.Handle(handler.StressTestRunClear))      // 清空报告
+
+	// penetration test（渗透测试）
+	api.GET("/pentest/meta", ginHelper.Handle(handler.PenTestMetaInfo))                // 检查项与限制
+	api.POST("/pentest/start", ginHelper.Handle(handler.PenTestStart))                 // 启动扫描
+	api.GET("/pentest/status/:jobId", ginHelper.Handle(handler.PenTestStatus))         // 实时进度 / 已结束报告
+	api.POST("/pentest/stop/:jobId", ginHelper.Handle(handler.PenTestStop))            // 停止扫描
+	api.GET("/pentest/runs", ginHelper.Handle(handler.PenTestRunList))                 // 历史摘要
+	api.GET("/pentest/run/:runId", ginHelper.Handle(handler.PenTestRunGet))            // 报告详情
+	api.POST("/pentest/run/del/:runId", ginHelper.Handle(handler.PenTestRunDelete))    // 删除报告
+	api.POST("/pentest/runs/clear", ginHelper.Handle(handler.PenTestRunClear))         // 清空报告
+
 }
 
 func Data() {
