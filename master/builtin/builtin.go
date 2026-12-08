@@ -141,6 +141,8 @@ func registerHandlers(client *udp.Client) {
 	client.NoticeHandleFunc("websiteDel", monitorHandler.NoticeDelWebsite)
 	client.NoticeHandleFunc("allUrl", monitorHandler.NoticeUpdateWebsiteAllUrl)
 	client.NoticeHandleFunc("point", monitorHandler.NoticeUpdateWebsitePoint)
+	// 内置探针同样可以执行请求器任务
+	client.NoticeHandleFunc("requester", monitorHandler.NoticeRequester)
 }
 
 // startupSync 客户端上线前的配置变更通知可能收不到，上线后补拉一次站点配置。

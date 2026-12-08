@@ -7,242 +7,295 @@
         <div class="page-head">
             <div>
                 <h1>请求器</h1>
-                <p>{{ history.list.length }} 个历史请求 · 支持 Header / Query / Body 调试</p>
+                <p>{{ history.list.length }} 条请求记录 · {{ saved.list.length }} 个保存请求 · 支持指定探针执行</p>
             </div>
             <div class="page-actions">
-                <button type="button" class="btn secondary" @click="openGlobalParamModal">
+                <button type="button" class="btn secondary" @click="openGlobalParamModal()">
                     <svg class="icon sm"><use href="#i-settings"/></svg>全局参数
                 </button>
-                <button type="button" class="btn primary" @click="createTab">
+                <button type="button" class="btn primary" @click="createTab()">
                     <svg class="icon sm"><use href="#i-plus"/></svg>新建请求
                 </button>
             </div>
         </div>
 
         <div class="req-shell">
+            <!-- 左栏：历史 / 保存 -->
             <aside class="panel req-side">
                 <div class="panel-head" style="height:38px">
-                    <div class="panel-title">历史<span class="count">{{ history.list.length }}</span></div>
+                    <div class="panel-title">
+                        {{ sideTab === 'history' ? '请求记录' : '保存请求' }}
+                        <span class="count">{{ sideTab === 'history' ? history.list.length : saved.list.length }}</span>
+                    </div>
+                    <button type="button" class="mini always" style="margin-left:auto" title="刷新" @click="refreshSide()">
+                        <svg class="icon sm"><use href="#i-refresh"/></svg>
+                    </button>
+                    <button type="button" class="mini always del" title="清空请求记录" v-if="sideTab === 'history'"
+                            @click="clearHistory()">
+                        <svg class="icon sm"><use href="#i-trash"/></svg>
+                    </button>
                 </div>
                 <div class="panel-body">
-                    <input class="input" v-model="historyKw" placeholder="过滤历史" style="height:26px;margin-bottom:4px">
-                    <div class="req-group">最近请求</div>
-                    <div class="req-item" v-for="item in historyFiltered" :key="item.id" @click="openHistory(item)">
-                        <span class="m" :class="{post: item.method === 'POST' || item.method === 'PUT'}">{{ item.method }}</span>
-                        <span class="n" :title="item.name">{{ item.name }}</span>
-                        <button type="button" class="mini always del" @click.stop="deleteHistory(item.id)" title="删除">
-                            <svg class="icon sm"><use href="#i-trash"/></svg>
-                        </button>
+                    <div class="segmented" style="margin-bottom:6px">
+                        <button type="button" :class="{on: sideTab === 'history'}" @click="sideTab = 'history'; loadHistory()">历史</button>
+                        <button type="button" :class="{on: sideTab === 'saved'}" @click="sideTab = 'saved'; loadSaved()">保存<span class="count">{{ saved.list.length }}</span></button>
                     </div>
-                    <div v-if="historyLoading" class="hint" style="padding:8px">正在加载…</div>
-                    <div v-else-if="historyFiltered.length === 0" class="hint" style="padding:8px">暂无历史请求</div>
+
+                    <div v-if="sideTab === 'history'">
+                        <input class="input" v-model="historyKw" placeholder="过滤名称 / URL / 节点" style="height:26px;margin-bottom:4px">
+                        <div class="req-item" v-for="item in historyFiltered" :key="item.id" @click="openRecord(item.id)">
+                            <span class="m" :class="{post: item.method === 'POST' || item.method === 'PUT' || item.method === 'PATCH' || item.method === 'DELETE'}">{{ item.method }}</span>
+                            <span class="n" :title="item.name + ' ' + item.url">{{ item.name }}</span>
+                            <span class="tag" :class="item.respCode >= 400 || item.error ? 'danger' : (item.respCode > 0 ? 'ok' : 'neutral')" style="height:17px;padding:0 4px;font-size:10.5px">
+                                {{ item.error ? 'ERR' : (item.respCode || '—') }}
+                            </span>
+                            <button type="button" class="mini always del" title="删除" @click.stop="deleteHistory(item.id)">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>
+                            </button>
+                        </div>
+                        <div v-if="historyLoading" class="hint" style="padding:8px">正在加载…</div>
+                        <div v-else-if="historyFiltered.length === 0" class="hint" style="padding:8px">暂无请求记录</div>
+                    </div>
+
+                    <div v-else>
+                        <input class="input" v-model="savedKw" placeholder="过滤名称 / URL / 目录" style="height:26px;margin-bottom:4px">
+                        <div class="req-item" v-for="item in savedFiltered" :key="item.id" @click="openSaved(item.id)">
+                            <span class="m" :class="{post: item.method === 'POST' || item.method === 'PUT' || item.method === 'PATCH' || item.method === 'DELETE'}">{{ item.method }}</span>
+                            <span class="n" :title="item.name + ' ' + item.url">{{ item.name }}</span>
+                            <span class="tag neutral" v-if="item.folder" style="height:17px;padding:0 4px;font-size:10px">{{ item.folder }}</span>
+                            <button type="button" class="mini always del" title="删除保存" @click.stop="deleteSaved(item)">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>
+                            </button>
+                        </div>
+                        <div v-if="savedLoading" class="hint" style="padding:8px">正在加载…</div>
+                        <div v-else-if="savedFiltered.length === 0" class="hint" style="padding:8px;line-height:1.8">
+                            暂无保存请求。在编辑器里点「保存」可以把当前请求保存下来。
+                        </div>
+                    </div>
                 </div>
-                <button type="button" class="panel-foot" @click="createTab">
+                <button type="button" class="panel-foot" @click="createTab()">
                     <svg class="icon sm"><use href="#i-plus"/></svg>新建请求
                 </button>
             </aside>
 
             <div class="req-main">
+                <!-- 请求编辑 -->
                 <div class="panel req-panel">
                     <div class="tabs gdtiao" style="padding-top:8px">
                         <div class="tab" v-for="item in nowReqList.list" :key="item.id"
                              :class="{on: item.isNow}" @click="openTab(item.id)">
                             <span>{{ item.name }}</span>
-                            <span @click.stop="closeTab(item.id)" style="color:var(--text-3);display:inline-flex">
+                            <span v-if="item.monitor" class="tag info" style="height:16px;padding:0 4px;font-size:10px;margin-left:4px">{{ item.monitor }}</span>
+                            <span @click.stop="closeTab(item.id)" style="color:var(--text-3);display:inline-flex;margin-left:4px">
                                 <svg class="icon sm"><use href="#i-x"/></svg>
                             </span>
                         </div>
                     </div>
 
-                    <div style="display:flex;align-items:center;gap:8px;padding:10px 14px 0">
-                        <input class="input" v-model="param.name" placeholder="接口名称" style="width:220px;height:26px">
+                    <div class="req-toolbar">
+                        <input class="input" v-model="param.name" placeholder="请求名称" style="width:200px;height:26px">
+                        <span class="tag info" v-if="param.savedId">已保存</span>
                         <div class="spacer"></div>
+                        <label class="req-monitor-label">执行节点</label>
+                        <select class="input req-monitor" v-model="param.monitor">
+                            <option value="">本机 master</option>
+                            <option v-for="m in onlineMonitors" :key="m.name" :value="m.name.trim()">{{ m.name.trim() }}（{{ m.publicIP || m.ip || '探针' }}）</option>
+                        </select>
+                        <button type="button" class="btn secondary sm" @click="openSaveModal(false)">
+                            <svg class="icon sm"><use href="#i-download"/></svg>保存
+                        </button>
                         <div class="dropdown">
-                            <button type="button" class="btn xs ghost" data-bs-toggle="dropdown">
-                                更多<svg class="icon sm"><use href="#i-chevron-d"/></svg>
-                            </button>
+                            <button type="button" class="btn xs ghost" data-bs-toggle="dropdown">更多<svg class="icon sm"><use href="#i-chevron-d"/></svg></button>
                             <ul class="dropdown-menu dropdown-menu-end">
-                                <li><a class="dropdown-item" href="javascript:" @click="openCookieManageModal">
-                                    <svg class="icon sm"><use href="#i-globe"/></svg>Cookie 管理</a></li>
-                                <li><a class="dropdown-item" href="javascript:" @click="openApiNoteModal">
-                                    <svg class="icon sm"><use href="#i-book"/></svg>接口说明</a></li>
-                                <li><a class="dropdown-item" href="javascript:" @click="openCodeModal">
-                                    <svg class="icon sm"><use href="#i-layers"/></svg>生成代码</a></li>
-                                <li><a class="dropdown-item" href="javascript:" @click="openGotoDirModal">
-                                    <svg class="icon sm"><use href="#i-download"/></svg>保存到目录</a></li>
+                                <li><a class="dropdown-item" href="javascript:" @click="openSaveModal(true)">另存为新请求</a></li>
+                                <li><a class="dropdown-item" href="javascript:" @click="openGlobalParamModal()">全局 Header</a></li>
                                 <li><hr class="dropdown-divider"></li>
-                                <li><a class="dropdown-item" href="javascript:" @click="openDirModal">
-                                    <svg class="icon sm"><use href="#i-settings"/></svg>目录管理</a></li>
+                                <li><a class="dropdown-item danger" href="javascript:" @click="deleteCurrentSaved()" v-if="param.savedId">删除已保存请求</a></li>
                             </ul>
                         </div>
                     </div>
 
                     <div class="req-bar">
                         <select class="input method" v-model="param.method">
-                            <option value="GET">GET</option>
-                            <option value="POST">POST</option>
-                            <option value="PUT">PUT</option>
-                            <option value="DELETE">DELETE</option>
-                            <option value="OPTIONS">OPTIONS</option>
-                            <option value="HEAD">HEAD</option>
+                            <option v-for="m in methods" :key="m" :value="m">{{ m }}</option>
                         </select>
                         <input type="text" class="input req-url" v-model="param.url" placeholder="https://api.example.com/v1/resource">
-                        <button type="button" class="btn primary" @click="execute" :disabled="sending">
-                            {{ sending ? '发送中…' : '发送' }}
+                        <button type="button" class="btn primary" @click="execute()" :disabled="sending">
+                            {{ sending ? (remoteTask ? '探针执行中…' : '发送中…') : '发送' }}
                         </button>
                     </div>
 
+                    <div class="req-adv">
+                        <span class="hint" style="margin:0">超时</span>
+                        <input class="input" type="number" min="1000" max="60000" v-model.number="param.timeoutMs" style="width:90px;height:26px">
+                        <span class="hint" style="margin:0">ms</span>
+                        <span class="hint" style="margin:0 0 0 8px">User-Agent</span>
+                        <input class="input" v-model="param.userAgent" placeholder="留空使用默认 UA" style="width:220px;height:26px">
+                        <label class="stress-check" style="margin-left:8px">
+                            <input class="cb" type="checkbox" v-model="param.insecureTLS">跳过 TLS 校验
+                        </label>
+                        <div class="spacer"></div>
+                        <span class="hint" style="margin:0" v-if="param.monitor">由探针 <b>{{ param.monitor }}</b> 发起请求</span>
+                    </div>
+
                     <div class="tabs">
-                        <div class="tab select_activity" id="openHeaderLi" @click="openHeaderTable()">Header</div>
-                        <div class="tab" id="openQueryLi" @click="openQueryTable()">Query</div>
-                        <div class="tab" id="openBodyLi" @click="openBodyTable()">Body</div>
+                        <div class="tab" :class="{on: editTab === 'header'}" @click="editTab = 'header'">Header<span class="count" v-if="param.headerRows.length">{{ param.headerRows.length }}</span></div>
+                        <div class="tab" :class="{on: editTab === 'query'}" @click="editTab = 'query'">Query<span class="count" v-if="param.queryRows.length">{{ param.queryRows.length }}</span></div>
+                        <div class="tab" :class="{on: editTab === 'body'}" @click="editTab = 'body'">Body<span class="count" v-if="param.bodyType !== 'none'">1</span></div>
                     </div>
 
                     <div class="req-body">
-                        <table class="tbl" id="setHeaderTable">
-                            <thead>
-                            <tr><th style="width:36px"></th><th style="width:180px">Key</th><th>Value</th><th style="width:180px">描述</th></tr>
-                            </thead>
-                            <tbody>
-                            <tr style="cursor:default">
-                                <td><input class="cb" type="checkbox" checked></td>
-                                <td><input class="input" type="text" placeholder="Key"></td>
-                                <td><input class="input" type="text" placeholder="Value"></td>
-                                <td><input class="input" type="text" placeholder="描述"></td>
-                            </tr>
-                            </tbody>
-                        </table>
+                        <div v-show="editTab === 'header'">
+                            <table class="api-kv">
+                                <tbody>
+                                <tr v-for="(row, i) in param.headerRows" :key="'h-' + i">
+                                    <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                    <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                    <td>
+                                        <button type="button" class="row-del" @click="removeRow('headerRows', i)">
+                                            <svg class="icon sm"><use href="#i-x"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn xs ghost" @click="addRow('headerRows')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加 Header
+                            </button>
+                        </div>
 
-                        <table class="tbl" id="setQueryTable" style="display:none">
-                            <thead>
-                            <tr><th style="width:36px"></th><th style="width:170px">Key</th><th>Value</th><th style="width:120px">类型</th><th style="width:110px">必填</th></tr>
-                            </thead>
-                            <tbody>
-                            <tr style="cursor:default">
-                                <td><input class="cb" type="checkbox" checked></td>
-                                <td><input class="input" type="text" placeholder="Key"></td>
-                                <td><input class="input" type="text" placeholder="Value"></td>
-                                <td>
-                                    <select class="input">
-                                        <option>String</option><option>Number</option><option>Bool</option><option>Array</option><option>Object</option>
-                                    </select>
-                                </td>
-                                <td>
-                                    <select class="input"><option>必填</option><option>非必填</option></select>
-                                </td>
-                            </tr>
-                            </tbody>
-                        </table>
+                        <div v-show="editTab === 'query'">
+                            <table class="api-kv">
+                                <tbody>
+                                <tr v-for="(row, i) in param.queryRows" :key="'q-' + i">
+                                    <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                    <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                    <td>
+                                        <button type="button" class="row-del" @click="removeRow('queryRows', i)">
+                                            <svg class="icon sm"><use href="#i-x"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <button type="button" class="btn xs ghost" @click="addRow('queryRows')">
+                                <svg class="icon sm"><use href="#i-plus"/></svg>添加 Query
+                            </button>
+                        </div>
 
-                        <div id="setBodyTable" style="display:none">
+                        <div v-show="editTab === 'body'">
                             <div class="segmented" style="margin-bottom:10px">
-                                <button type="button" :class="{on: bodyType === 'json'}" @click="openBodyMain('json')">JSON</button>
-                                <button type="button" :class="{on: bodyType === 'from-data'}" @click="openBodyMain('from-data')">form-data</button>
-                                <button type="button" :class="{on: bodyType === 'x-www-form-urlencoded'}" @click="openBodyMain('x-www-form-urlencoded')">x-www-form-urlencoded</button>
-                                <button type="button" :class="{on: bodyType === 'xml'}" @click="openBodyMain('xml')">XML</button>
-                                <button type="button" :class="{on: bodyType === 'plain'}" @click="openBodyMain('plain')">Text</button>
+                                <button type="button" v-for="bt in bodyTypes" :key="bt.value"
+                                        :class="{on: param.bodyType === bt.value}"
+                                        @click="param.bodyType = bt.value">{{ bt.label }}</button>
                             </div>
 
-                            <div id="bodyJson">
-                                <textarea class="input editor" rows="6" style="min-height:140px" placeholder="{&#10;  &quot;key&quot;: &quot;value&quot;&#10;}"></textarea>
+                            <div v-if="param.bodyType === 'json'">
+                                <textarea class="input editor" rows="6" v-model="param.bodyJson" placeholder="{&#10;  &quot;key&quot;: &quot;value&quot;&#10;}"></textarea>
                             </div>
-
-                            <div id="bodyFromData" style="display:none">
-                                <table class="tbl">
-                                    <thead><tr><th style="width:36px"></th><th style="width:170px">Key</th><th>Value</th><th style="width:100px">类型</th></tr></thead>
+                            <div v-else-if="param.bodyType === 'form-data'">
+                                <table class="api-kv">
                                     <tbody>
-                                    <tr style="cursor:default">
-                                        <td><input class="cb" type="checkbox" checked></td>
-                                        <td><input class="input" type="text" placeholder="Key"></td>
+                                    <tr v-for="(row, i) in param.bodyFormRows" :key="'fd-' + i">
+                                        <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                        <td><input class="input" v-model="row.v" placeholder="Value（暂不支持文件）"></td>
                                         <td>
-                                            <div style="display:flex;gap:6px">
-                                                <select class="input" style="width:80px;flex:0 0 80px"><option>text</option><option>file</option></select>
-                                                <input class="input" type="text" placeholder="Value">
-                                            </div>
+                                            <button type="button" class="row-del" @click="removeRow('bodyFormRows', i)">
+                                                <svg class="icon sm"><use href="#i-x"/></svg>
+                                            </button>
                                         </td>
-                                        <td><select class="input"><option>String</option><option>Number</option></select></td>
                                     </tr>
                                     </tbody>
                                 </table>
+                                <button type="button" class="btn xs ghost" @click="addRow('bodyFormRows')">
+                                    <svg class="icon sm"><use href="#i-plus"/></svg>添加字段
+                                </button>
                             </div>
-
-                            <div id="bodyXwwwFrom" style="display:none">
-                                <table class="tbl">
-                                    <thead><tr><th style="width:36px"></th><th style="width:170px">Key</th><th>Value</th><th style="width:100px">类型</th></tr></thead>
+                            <div v-else-if="param.bodyType === 'x-www-form-urlencoded'">
+                                <table class="api-kv">
                                     <tbody>
-                                    <tr style="cursor:default">
-                                        <td><input class="cb" type="checkbox" checked></td>
-                                        <td><input class="input" type="text" placeholder="Key"></td>
-                                        <td><input class="input" type="text" placeholder="Value"></td>
-                                        <td><select class="input"><option>String</option><option>Number</option></select></td>
+                                    <tr v-for="(row, i) in param.bodyXWWRows" :key="'xw-' + i">
+                                        <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                                        <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                                        <td>
+                                            <button type="button" class="row-del" @click="removeRow('bodyXWWRows', i)">
+                                                <svg class="icon sm"><use href="#i-x"/></svg>
+                                            </button>
+                                        </td>
                                     </tr>
                                     </tbody>
                                 </table>
+                                <button type="button" class="btn xs ghost" @click="addRow('bodyXWWRows')">
+                                    <svg class="icon sm"><use href="#i-plus"/></svg>添加字段
+                                </button>
                             </div>
-
-                            <div id="bodyXml" style="display:none">
-                                <textarea class="input editor" rows="6" style="min-height:140px" placeholder="<root></root>"></textarea>
+                            <div v-else-if="param.bodyType === 'xml'">
+                                <textarea class="input editor" rows="6" v-model="param.bodyXml" placeholder="<root></root>"></textarea>
                             </div>
-                            <div id="bodyText" style="display:none">
-                                <textarea class="input editor" rows="6" style="min-height:140px" placeholder="text/plain"></textarea>
+                            <div v-else-if="param.bodyType === 'text'">
+                                <textarea class="input editor" rows="6" v-model="param.bodyText" placeholder="text/plain"></textarea>
                             </div>
+                            <div v-else class="hint">无请求体，适合 GET / HEAD 等。</div>
                         </div>
                     </div>
                 </div>
 
+                <!-- 响应 -->
                 <div class="panel req-panel">
                     <div class="resp-bar">
-                        <span class="code">{{ resp.respCode || '—' }}</span>
+                        <span class="code" :class="{danger: resp.respCode >= 400}">{{ resp.respCode || '—' }}</span>
                         <span>{{ resp.respTime || '—' }}</span>
-                        <span class="muted">{{ resp.clientName || '' }}</span>
+                        <span class="tag info" v-if="resp.monitor && resp.monitor !== 'master'">{{ resp.monitor }}</span>
+                        <span class="tag warn" v-if="remoteTask && remoteTask.status === 'pending'">探针执行中…</span>
                         <div class="spacer"></div>
-                        <span class="hint" v-if="resp.clientIP">内网 {{ resp.clientIP }}</span>
-                        <span class="hint" v-if="resp.clientPublicIP">公网 {{ resp.clientPublicIP }}</span>
-                        <button type="button" class="btn xs ghost" @click="copyResp" v-if="resp.respBody">
+                        <span class="hint" v-if="resp.error" style="color:var(--danger)">{{ resp.error }}</span>
+                        <button type="button" class="btn xs ghost" @click="copyResp()" v-if="resp.respBody">
                             <svg class="icon sm"><use href="#i-copy"/></svg>复制
                         </button>
                     </div>
 
                     <div class="tabs">
-                        <div class="tab select_activity" id="openRse" @click="openRseDiv()">响应结果</div>
-                        <div class="tab" id="openRseRpHeader" @click="openRseRpHeaderDiv()">请求头</div>
-                        <div class="tab" id="openRseHeader" @click="openRseHeaderDiv()">响应头</div>
-                        <div class="tab" id="openRseCookie" @click="openRseCookieDiv()">Cookie</div>
+                        <div class="tab" :class="{on: respTab === 'body'}" @click="respTab = 'body'">响应结果</div>
+                        <div class="tab" :class="{on: respTab === 'reqHeader'}" @click="respTab = 'reqHeader'">请求头</div>
+                        <div class="tab" :class="{on: respTab === 'respHeader'}" @click="respTab = 'respHeader'">响应头</div>
+                        <div class="tab" :class="{on: respTab === 'cookie'}" @click="respTab = 'cookie'">Cookie</div>
                     </div>
 
                     <div style="flex:1;overflow:auto;min-height:0">
-                        <div id="rseDiv">
+                        <div v-show="respTab === 'body'">
                             <pre class="json" v-if="resp.respBody">{{ resp.respBody }}</pre>
                             <div class="empty" v-else>
                                 <div class="ico"><svg class="icon"><use href="#i-send"/></svg></div>
-                                <h4>还没有响应</h4>
+                                <h4>{{ remoteTask && remoteTask.status === 'pending' ? '等待探针返回…' : '还没有响应' }}</h4>
                                 <p>填写 URL 后点击发送，响应会显示在这里</p>
                             </div>
                         </div>
 
-                        <div id="rseRpHeader" style="display:none">
+                        <div v-show="respTab === 'reqHeader'">
                             <table class="tbl">
                                 <tbody>
                                 <tr style="cursor:default" v-for="(v, k) in resp.reqHeader" :key="'req-' + k">
                                     <td class="muted" style="width:220px">{{ k }}</td>
-                                    <td class="num">{{ v }}</td>
+                                    <td class="num">{{ joinHeader(v) }}</td>
                                 </tr>
                                 </tbody>
                             </table>
+                            <div class="hint" style="padding:10px" v-if="!resp.reqHeader || Object.keys(resp.reqHeader).length === 0">暂无请求头</div>
                         </div>
 
-                        <div id="rseHeader" style="display:none">
+                        <div v-show="respTab === 'respHeader'">
                             <table class="tbl">
                                 <tbody>
                                 <tr style="cursor:default" v-for="(v, k) in resp.respHeader" :key="'resp-' + k">
                                     <td class="muted" style="width:220px">{{ k }}</td>
-                                    <td class="num">{{ v }}</td>
+                                    <td class="num">{{ joinHeader(v) }}</td>
                                 </tr>
                                 </tbody>
                             </table>
+                            <div class="hint" style="padding:10px" v-if="!resp.respHeader || Object.keys(resp.respHeader).length === 0">暂无响应头</div>
                         </div>
 
-                        <div id="rseCookie" style="display:none">
+                        <div v-show="respTab === 'cookie'">
                             <table class="tbl">
                                 <thead>
                                 <tr><th>Name</th><th>Value</th><th style="width:70px">HttpOnly</th><th style="width:140px">Domain</th><th style="width:70px">Path</th><th style="width:60px">Secure</th></tr>
@@ -258,7 +311,104 @@
                                 </tr>
                                 </tbody>
                             </table>
+                            <div class="hint" style="padding:10px" v-if="!resp.respCookie || resp.respCookie.length === 0">暂无 Cookie</div>
                         </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 保存请求 -->
+        <div class="modal fade" id="requesterSaveModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="max-width:520px">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h1 class="modal-title">{{ saveForm.id ? '保存请求' : '新建保存请求' }}</h1>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="form-grid">
+                            <div class="field full">
+                                <label>名称</label>
+                                <input class="input" v-model="saveForm.name" placeholder="例如：登录接口">
+                            </div>
+                            <div class="field">
+                                <label>目录（可选）</label>
+                                <input class="input" v-model="saveForm.folder" placeholder="例如：订单服务">
+                            </div>
+                            <div class="field">
+                                <label>执行节点</label>
+                                <input class="input" :value="param.monitor || '本机 master'" disabled>
+                            </div>
+                            <div class="field full">
+                                <label>备注</label>
+                                <textarea class="input" rows="2" v-model="saveForm.note" placeholder="可选"></textarea>
+                            </div>
+                        </div>
+                        <div class="hint">保存会记录当前方法、URL、Header/Query/Body、超时与执行节点；保存后可在左侧「保存」列表随时打开。</div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="button" class="btn secondary" @click="submitSave(true)" :disabled="savingRequest">另存为新请求</button>
+                        <button type="button" class="btn primary" @click="submitSave(false)" :disabled="savingRequest">
+                            {{ savingRequest ? '保存中…' : '保存' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 请求记录详情 -->
+        <div class="modal fade" id="requesterRecordModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1">
+            <div class="modal-dialog modal-xl modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h1 class="modal-title">请求记录</h1>
+                           <div class="hint" style="margin-top:2px">{{ recordDetail.reqTime || '' }} · {{ recordDetail.clientName || 'master' }}</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body" v-if="recordDetail.id">
+                        <div class="req-bar" style="border:1px solid var(--border);border-radius:8px;margin-bottom:10px">
+                            <span class="method-tag" :class="methodClass(recordDetail.method)">{{ recordDetail.method }}</span>
+                            <span class="num" style="word-break:break-all">{{ recordDetail.url }}</span>
+                        </div>
+                        <div class="resp-bar" style="border:1px solid var(--border);border-radius:8px;margin-bottom:10px">
+                            <span class="code" :class="{danger: recordDetail.respCode >= 400}">{{ recordDetail.respCode || '—' }}</span>
+                            <span>{{ recordDetail.respTime || '—' }}</span>
+                            <span class="tag info" v-if="recordDetail.monitor && recordDetail.monitor !== 'master'">{{ recordDetail.monitor }}</span>
+                            <span class="hint" style="color:var(--danger)" v-if="recordDetail.error">{{ recordDetail.error }}</span>
+                        </div>
+                        <div class="segmented" style="margin-bottom:8px">
+                            <button type="button" :class="{on: recordTab === 'body'}" @click="recordTab = 'body'">响应体</button>
+                            <button type="button" :class="{on: recordTab === 'reqHeader'}" @click="recordTab = 'reqHeader'">请求头</button>
+                            <button type="button" :class="{on: recordTab === 'respHeader'}" @click="recordTab = 'respHeader'">响应头</button>
+                        </div>
+                        <div v-show="recordTab === 'body'">
+                            <pre class="json" style="max-height:420px" v-if="recordDetail.respBody">{{ recordDetail.respBody }}</pre>
+                            <div class="hint" v-else>响应体为空</div>
+                        </div>
+                        <div v-show="recordTab === 'reqHeader'">
+                            <table class="tbl"><tbody>
+                            <tr style="cursor:default" v-for="(v, k) in recordDetail.reqHeader" :key="'rq-' + k">
+                                <td class="muted" style="width:220px">{{ k }}</td><td class="num">{{ joinHeader(v) }}</td>
+                            </tr>
+                            </tbody></table>
+                        </div>
+                        <div v-show="recordTab === 'respHeader'">
+                            <table class="tbl"><tbody>
+                            <tr style="cursor:default" v-for="(v, k) in recordDetail.respHeader" :key="'rp-' + k">
+                                <td class="muted" style="width:220px">{{ k }}</td><td class="num">{{ joinHeader(v) }}</td>
+                            </tr>
+                            </tbody></table>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn danger" @click="deleteRecordDetail()" v-if="recordDetail.id">删除记录</button>
+                        <div class="spacer"></div>
+                        <button type="button" class="btn secondary" data-bs-dismiss="modal">关闭</button>
+                        <button type="button" class="btn primary" @click="loadRecordAsTab()" v-if="recordDetail.id">恢复为新标签</button>
                     </div>
                 </div>
             </div>
@@ -266,12 +416,7 @@
 
         {[ template "mail_set_modal.html" . ]}
         {[ template "toast.html" . ]}
-        {[ template "requester_api_note_modal.html" . ]}
-        {[ template "requester_code_modal.html" . ]}
-        {[ template "requester_cookie_manage_modal.html" . ]}
         {[ template "requester_global_param_modal.html" . ]}
-        {[ template "requester_goto_dir_modal.html" . ]}
-        {[ template "requester_dir_modal.html" . ]}
     </main>
 </div>
 </body>

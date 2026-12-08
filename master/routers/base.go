@@ -145,20 +145,29 @@ func API() {
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
 
 	// requester
-	api.POST("/requester/create/tab", ginHelper.Handle(handler.RequesterCreateTab))                // 创建一个新请求标签页
-	api.POST("/requester/close/tab/:reqId", ginHelper.Handle(handler.RequesterCloseTab))           // 删除一个标签页
-	api.POST("/requester/execute", ginHelper.Handle(handler.RequesterExecute))                     // TODO 请求调试执行
-	api.GET("/requester/data/:reqId", ginHelper.Handle(handler.RequesterGetData))                  // 获取指定请求数据
-	api.GET("/requester/list", ginHelper.Handle(handler.RequesterList))                            // 请求调试列表
-	api.GET("/requester/history/list", ginHelper.Handle(handler.RequesterHistoryList))             // 请求调试历史列表
-	api.POST("/requester/history/open/:reqId", ginHelper.Handle(handler.RequesterHistoryOpen))     // 历史请求重新打开为标签
-	api.POST("/requester/history/delete/:reqId", ginHelper.Handle(handler.RequesterHistoryDelete)) // 请求调试历史删除
-	api.GET("/requester/dir/creat", ginHelper.Handle(handler.RequesterDirCreat))                   // TODO 请求目录-创建
-	api.GET("/requester/dir/list", ginHelper.Handle(handler.RequesterDirList))                     // TODO 请求目录-列表
-	api.GET("/requester/dir/join", ginHelper.Handle(handler.RequesterDirJoin))                     // TODO 请求目录-加入
-	api.POST("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderSet))       // 设置全局Header
-	api.GET("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderGet))        // 获取全局Header
-	api.POST("/requester/global/header/del", ginHelper.Handle(handler.RequesterGlobalHeaderDel))   // 删除指定Header
+	api.POST("/requester/create/tab", ginHelper.Handle(handler.RequesterCreateTab))                  // 新建标签页
+	api.POST("/requester/close/tab/:reqId", ginHelper.Handle(handler.RequesterCloseTab))            // 关闭标签页
+	api.POST("/requester/execute", ginHelper.Handle(handler.RequesterExecute))                      // 执行请求（本机或指定探针）
+	api.GET("/requester/task/:taskId", ginHelper.Handle(handler.RequesterTaskStatus))               // 指定探针任务状态
+	api.GET("/requester/data/:reqId", ginHelper.Handle(handler.RequesterGetData))                   // 标签页草稿
+	api.GET("/requester/list", ginHelper.Handle(handler.RequesterList))                             // 标签页列表
+	api.GET("/requester/history/list", ginHelper.Handle(handler.RequesterHistoryList))              // 请求记录列表
+	api.GET("/requester/history/get/:recordId", ginHelper.Handle(handler.RequesterHistoryGet))      // 请求记录详情
+	api.POST("/requester/history/open/:recordId", ginHelper.Handle(handler.RequesterHistoryOpen))   // 记录恢复为新标签
+	api.POST("/requester/history/delete/:recordId", ginHelper.Handle(handler.RequesterHistoryDelete)) // 删除记录
+	api.POST("/requester/history/clear", ginHelper.Handle(handler.RequesterHistoryClear))           // 清空记录
+	api.GET("/requester/saved/list", ginHelper.Handle(handler.RequesterSavedList))                  // 保存请求列表
+	api.GET("/requester/saved/folders", ginHelper.Handle(handler.RequesterSavedFolders))            // 保存请求目录
+	api.GET("/requester/saved/get/:savedId", ginHelper.Handle(handler.RequesterSavedGet))           // 保存请求详情
+	api.POST("/requester/saved/save", ginHelper.Handle(handler.RequesterSavedSave))                 // 新增/更新保存请求
+	api.POST("/requester/saved/delete/:savedId", ginHelper.Handle(handler.RequesterSavedDelete))    // 删除保存请求
+	api.POST("/requester/saved/open/:savedId", ginHelper.Handle(handler.RequesterSavedOpen))        // 打开保存请求
+	api.GET("/requester/dir/creat", ginHelper.Handle(handler.RequesterDirCreat))                    // 目录-暂未实现
+	api.GET("/requester/dir/list", ginHelper.Handle(handler.RequesterDirList))                      // 目录-暂未实现
+	api.GET("/requester/dir/join", ginHelper.Handle(handler.RequesterDirJoin))                      // 目录-暂未实现
+	api.POST("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderSet))        // 设置全局Header
+	api.GET("/requester/global/header", ginHelper.Handle(handler.RequesterGlobalHeaderGet))         // 获取全局Header
+	api.POST("/requester/global/header/del", ginHelper.Handle(handler.RequesterGlobalHeaderDel))    // 删除指定Header
 
 	// api test（接口测试）
 	api.GET("/apitest/meta", ginHelper.Handle(handler.APITestMetaInfo))                           // 枚举与说明
@@ -209,6 +218,8 @@ func Data() {
 	data.GET("/all/website", ginHelper.Handle(handler.AllWebsite))                 // 获取所有需要监测的网站
 	data.GET("/website/point/:hostId", ginHelper.Handle(handler.WebsitePointList)) // 获取网站监测点
 	data.GET("/website/:hostId", ginHelper.Handle(handler.GetWebsiteData))         // 获取指定网站信息
+	data.GET("/requester/task/:taskId", ginHelper.Handle(handler.RequesterTaskData)) // 探针拉取请求器任务
+	data.POST("/requester/result", ginHelper.Handle(handler.RequesterTaskResult))    // 探针回传请求器结果
 }
 
 // DataAuth 校验探针访问 /data 的共享口令。

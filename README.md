@@ -37,7 +37,7 @@
 | 接口测试 | 集合 / 用例编排，BaseURL、公共 Header 与变量，JSONPath / 响应头 / 正则 / Cookie 提取，状态码 / 耗时 / JSON / Header / 响应体断言，批量执行与执行报告 |
 | 压力测试 | master 本机并发（1-200）、持续时间、目标 QPS 限速、爬坡、成功状态码；实时 RPS / 延迟分位 / 状态码 / 错误分布，历史报告 |
 | 渗透测试 | 已授权目标的非破坏性安全自查：SQL 注入错误回显/布尔差异、反射型 XSS、敏感路径、安全响应头/Cookie、CORS、HTTP 方法；报告含证据、CWE 与修复建议 |
-| 请求器 | 接口 GET 调试（状态码/耗时/响应头/响应体）、请求历史 |
+| 请求器 | 任意方法（GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS）+ JSON/表单/XML/text Body，可指定在线探针发起请求；请求记录与保存请求的增删改查 |
 | 部署 | 源码运行、Docker / docker compose（详见 [DOCKER.md](./DOCKER.md)） |
 
 **规划中**：运维面板（页面上是占位，见 [TODOLIST.md](./TODOLIST.md)）。
@@ -60,6 +60,7 @@
 ```
 
 - **master**：Web 管理界面、站点/规则/报警/请求器数据存储、监测结果落盘与聚合、报警分析、邮件与 Webhook 通知、内置探针。
+- **请求器**：master 与探针共用 `monitor/requester` 执行器；指定探针时 master 只下发任务 ID，探针经 `/data` 拉取配置并回传结果。
 - **monitor**：按 master 下发的配置在本地执行监测（HTTP + ICMP），把结果通过 UDP 上报；部署在多个地域/运营商就是多地域监测。
 - **内置探针**：master 内部以 `clientName=builtin` 起一个探针，外部探针全部离线时自动接管，避免单机部署时没有数据。
 - 两个应用是两个独立 Go module，master 通过 `replace website-monitor/monitor => ../monitor` 复用 monitor 的监测逻辑，因此**构建 master 需要同仓库的 monitor 目录**。
@@ -149,6 +150,7 @@ connSecret: abc123!@             # 必须与 master 一致
 
    - 只做**非破坏性检测**：SQLi 仅追加引号观察报错/布尔差异，不做数据提取、堆叠查询、SLEEP；XSS 只看标记是否被原样反射；敏感路径是有限列表，不做目录爆破。
    - 默认 5 请求/秒、最多 300 个请求，单次扫描最长 5 分钟；结果需要人工复核，扫描可能被 WAF/IDS 记录。
+9. **接口调试/回归** → 「请求器」：可指定由某个在线探针发起请求（模拟该节点网络视角），每次执行保存为一条请求记录；「保存」可把请求配置存下来，支持目录、备注、另存、打开与删除。
 
 页面与完整使用说明也在系统内的 **「使用说明」页（`/instructions`）**。
 
@@ -172,7 +174,7 @@ Docker 部署时这些都可以用环境变量覆盖，变量表见 [DOCKER.md](
 ## 数据与存储
 
 ```
-data.db                            # BoltDB：站点、报警规则、报警、请求器、接口测试、压力测试、渗透测试、邮件与 Webhook 配置
+data.db                            # BoltDB：站点、报警规则、报警、请求器（记录/保存请求）、接口测试、压力测试、渗透测试、邮件与 Webhook 配置
 log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logPath 可配）
 ```
 
@@ -188,7 +190,8 @@ master/          # 管理端：routers → handler → dao → entity，business
 master/apitest/  # 接口测试执行引擎：变量替换、JSONPath、断言、变量提取、批量执行
 master/stress/   # 压力测试执行引擎：并发 worker、QPS 限速、指标聚合与报告
 master/pentest/  # 渗透测试引擎：SQLi/XSS/敏感路径/响应头/CORS/方法检查与报告
-monitor/         # 探针：business（监测循环）、handler（通知/查询回调）
+master/reqtask/  # 请求器「指定探针执行」的内存任务（master 下发、探针回传）
+monitor/         # 探针：business（监测循环）、handler（通知/查询回调）、requester（请求器 HTTP 执行器，与本机共用）
 docker/          # 容器入口脚本
 Dockerfile       # 多阶段构建，master / monitor 两个 target
 docker-compose.yml

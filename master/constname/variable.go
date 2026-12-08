@@ -35,6 +35,7 @@ const (
 	NoticeDelWebsiteLabel          = "websiteDel" // 通知删除网站监测
 	NoticeUpdateWebsiteAllUrlLabel = "allUrl"     // 通知更新网站url
 	NoticeUpdateWebsitePointLabel  = "point"      // 通知更新网站监测点
+	NoticeRequesterLabel           = "requester"  // 通知探针执行请求器任务
 )
 
 // log & alert

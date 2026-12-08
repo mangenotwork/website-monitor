@@ -2,10 +2,24 @@ package handler
 
 import (
 	"encoding/json"
+	"strings"
+
 	"github.com/mangenotwork/common/log"
 	udp "github.com/mangenotwork/udp_comm"
 	"website-monitor/monitor/business"
 )
+
+// NoticeRequester 处理 master 下发的“请求器在探针执行”任务。
+// 通知只需要携带任务 ID；真正的请求配置通过 /data HTTP 接口拉取。
+func NoticeRequester(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("请求器任务 id 为空")
+		return
+	}
+	// 立刻返回让 UDP 通知先 ACK；实际拉取/执行在后台完成
+	go business.RunRequesterTask(taskID)
+}
 
 // NoticeUpdateWebsiteAll 处理全量站点更新通知。
 func NoticeUpdateWebsiteAll(c *udp.Client, data []byte) {

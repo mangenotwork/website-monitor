@@ -118,3 +118,10 @@
 - 引擎 `master/pentest`：SQLi（引号报错签名 + `1=1/1=2` 长度差异）、XSS 标记反射、有限敏感路径、安全头/Cookie、CORS、OPTIONS 方法；仅 GET、前 12 个参数、默认 5 req/s、最多 300 请求、5 分钟上限、不跟随跳转。
 - 安全：服务端强制 `confirmAuthorized`；只做检测不利用；SQLi 不含 UNION/堆叠/SLEEP；不做目录爆破；状态接口支持重启后回落 DB。
 - 前端注意：授权确认不持久化；`phase` 在停止/异常时可能是 done，界面以 status 为准。
+
+## 请求器（v0.0.5，2026-12-08）
+- 页面 `/requester` 重做：可指定**在线探针**执行请求（`monitor` 为空=master 本机）；API `/api/requester/*`，细节见 `2026-12-08.md`。
+- 执行器 `monitor/requester`（master 与探针共用）：任意方法 + JSON/form-data/x-www-form-urlencoded/XML/text，超时 1-60s，2MB 响应截断。
+- 指定探针：master 内存任务 `master/reqtask`，UDP notice label `requester` 只发任务 ID；探针从 `/data/requester/task/:id` 拉配置、执行并 POST `/data/requester/result` 回传（需 dataToken，内置探针也注册了该通知）。
+- 存储：`Request_Table`=执行记录（每次一条）、`RequestDraft_Table`=标签草稿、`RequestSaved_Table`=保存请求（目录/名称/备注/配置，支持增删改查）。
+- 前端注意：左侧「历史/保存」切换；保存请求被删后要清理 `savedId`，否则再保存会报“不存在”；远程执行靠 `/api/requester/task/:taskId` 轮询。

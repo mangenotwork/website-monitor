@@ -43,7 +43,7 @@
 
                         <div class="note" style="margin-top:12px">
                             <svg class="icon sm"><use href="#i-alert"/></svg>
-                            <span>当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器（GET 调试）、接口测试、压力测试、渗透测试。运维面板仍是占位页面。</span>
+                            <span>当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器、接口测试、压力测试、渗透测试。运维面板仍是占位页面。</span>
                         </div>
                     </div>
                 </div>
@@ -298,9 +298,16 @@
                     <div class="panel-body" style="border-top:1px solid var(--border)">
                         <div class="section-title" style="margin-top:0">请求器</div>
                         <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
-                            用于临时调接口：新建标签页 → 选方法 → 填 URL 与 Query/Header → 发送，右侧看状态码、耗时、响应头与响应体；
-                            请求会自动进入「历史」，可以重新打开或删除。<br>
-                            当前版本方法仅 GET 真正执行，POST/PUT/DELETE 与请求体编辑、Cookie 管理、代码生成还在开发中。
+                            用于临时调接口，也可以指定由某个探针发起请求：<br>
+                            1. 新建标签页 → 选方法（GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS）→ 填 URL、Header、Query、Body；
+                            支持 JSON / form-data / x-www-form-urlencoded / XML / text，单请求超时 1-60 秒；<br>
+                            2. 「执行节点」默认是本机 master，也可以选在线探针，由探针从它所在网络发起请求；<br>
+                            3. 发送后右侧看状态码、耗时、请求头、响应头、Cookie 与响应体；<br>
+                            4. 每次执行都会进入「请求记录」（含执行节点），可查看详情、删除、清空，或恢复为新标签页；<br>
+                            5. 「保存」会记录请求配置（含方法/URL/Header/Body/超时/执行节点），保存请求支持名称/目录/备注，
+                            可在左侧「保存」列表打开、另存、删除。<br>
+                            指定探针执行时：master 下发任务后由探针通过 /data 拉取配置、执行并回传结果，页面会自动轮询；
+                            探针离线或超时会提示失败。目标地址仍由 master 做 SSRF 校验，默认禁止内网/回环目标。
                         </div>
 
                         <div class="section-title">接口测试</div>

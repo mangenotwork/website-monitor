@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -93,15 +94,15 @@ func TestNormalizeAlertIds(t *testing.T) {
 	}
 }
 
-func TestIsMethod(t *testing.T) {
-	for _, m := range []string{"GET", "get", "Post", "PUT", "DELETE", "OPTIONS", "HEAD"} {
-		if !isMethod(m) {
-			t.Errorf("isMethod(%q) 应为 true", m)
+func TestRequesterMethod(t *testing.T) {
+	for _, m := range []string{"GET", "get", "Post", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"} {
+		if !requesterMethod(strings.ToUpper(m)) {
+			t.Errorf("requesterMethod(%q) 应为 true", m)
 		}
 	}
-	for _, m := range []string{"", "PATCH", "TRACE", "GET2", " "} {
-		if isMethod(m) {
-			t.Errorf("isMethod(%q) 应为 false", m)
+	for _, m := range []string{"", "TRACE", "GET2", " "} {
+		if requesterMethod(m) {
+			t.Errorf("requesterMethod(%q) 应为 false", m)
 		}
 	}
 }

@@ -42,6 +42,8 @@ const (
 	RequestCookieTable       = "RequestCookie_Table"       // RequestCookie
 	RequestGlobalHeaderTable = "RequestGlobalHeader_Table" // RequestGlobalHeader
 	RequestNowListTable      = "RequestNowList_Table"      // RequestNowList 导航栏上的请求
+	RequestDraftTable        = "RequestDraft_Table"        // 请求器标签页的编辑草稿
+	RequestSavedTable        = "RequestSaved_Table"        // 保存的请求
 	APITestCollectionTable   = "apitest_collection_table"  // 接口测试集合
 	APITestCaseTable         = "apitest_case_table"        // 接口测试用例
 	APITestRunTable          = "apitest_run_table"         // 接口测试运行报告
@@ -76,6 +78,7 @@ var (
 		WebsiteStatusTable, AlertCooldownTable,
 		WebhookTable,
 		RequestTable, RequestDirTable, RequestCookieTable, RequestGlobalHeaderTable, RequestNowListTable,
+		RequestDraftTable, RequestSavedTable,
 		APITestCollectionTable, APITestCaseTable, APITestRunTable,
 		StressTestRunTable,
 		PenTestRunTable,
