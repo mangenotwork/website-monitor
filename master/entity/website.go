@@ -178,16 +178,51 @@ type TDKI struct {
 	Icon        string `json:"icon"`
 }
 
-// ICPInfo icp信息
+// ICPInfo ICP 备案号提取结果。
+// 说明：只做网页公示信息的提取，不做官方核验；AuditDate/Nature/RestrictAccess
+// 为旧版第三方接口字段，保留是为了兼容已落库的老数据。
 type ICPInfo struct {
-	Host           string `json:"host"`           // 网站
-	Company        string `json:"company"`        // 公司
-	Nature         string `json:"nature"`         // 性质
-	IPC            string `json:"ipc"`            // ipc
-	WebsiteName    string `json:"websiteName"`    // 网站名称
-	WebsiteIndex   string `json:"websiteIndex"`   // 网站主页
-	AuditDate      string `json:"auditDate"`      // 审核日期
-	RestrictAccess string `json:"restrictAccess"` // 是否限制接入
+	Host        string           `json:"host"`        // 域名
+	ICP         string           `json:"ipc"`         // 规范化后的最佳备案号，如 京ICP备12345678号-1
+	ICPType     string           `json:"icpType"`     // ICP备案 / ICP许可证 / 公安备案
+	ICPLink     string           `json:"icpLink"`     // 页面上指向 beian.miit.gov.cn 的链接
+	Confidence  int              `json:"confidence"`  // 0-100，依据命中位置（footer/页面尾部/全文）给出的参考值
+	Company     string           `json:"company"`     // 公司/主办单位
+	Contact     string           `json:"contact"`     // 联系人
+	Phone       string           `json:"phone"`       // 联系电话
+	Email       string           `json:"email"`       // 联系邮箱
+	Address     string           `json:"address"`     // 公司地址
+	WebsiteName string           `json:"websiteName"` // 网站名称
+	Note        string           `json:"note"`        // 说明（未提取到时的原因等）
+	Ms          int64            `json:"ms"`          // 总耗时（毫秒）
+	Matches     []*ICPMatch      `json:"matches"`     // 命中的全部备案号（去重后）
+	Pages       []*ICPSourcePage `json:"pages"`       // 抓取过的页面与状态
+
+	// 旧字段：兼容历史数据，新的提取流程不再填充
+	Nature         string `json:"nature"`
+	AuditDate      string `json:"auditDate"`
+	WebsiteIndex   string `json:"websiteIndex"`
+	RestrictAccess string `json:"restrictAccess"`
+}
+
+// ICPMatch 一条备案号命中记录。
+type ICPMatch struct {
+	Number     string `json:"number"`     // 规范化后的备案号
+	Type       string `json:"type"`       // ICP备案 / ICP许可证 / 公安备案
+	SourceURL  string `json:"sourceUrl"`  // 命中的页面
+	Scope      string `json:"scope"`      // footer / beian-link / page-tail / body
+	Confidence int    `json:"confidence"` // 命中位置对应的参考置信度
+	Context    string `json:"context"`    // 命中位置附近的文本（截断）
+}
+
+// ICPSourcePage 一次页面抓取的结果，便于解释“为什么没提取到”。
+type ICPSourcePage struct {
+	URL   string `json:"url"`
+	Code  int    `json:"code"`
+	Ms    int64  `json:"ms"`
+	OK    bool   `json:"ok"`
+	ICP   string `json:"icp"`
+	Error string `json:"error"`
 }
 
 // WebSitePoint 指定监测点(URL)

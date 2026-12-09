@@ -53,7 +53,7 @@ const TOOLS = [
     { id: 3, group: "网络", name: "DNS 查询", icon: "server", key: "host", placeholder: "www.example.com", desc: "使用本地与公共 DNS 解析域名，对比解析结果与耗时" },
     { id: 6, group: "网络", name: "在线 Ping", icon: "activity", key: "ip", placeholder: "223.5.5.5", desc: "连续发起 4 次 ICMP 探测" },
     { id: 4, group: "域名与证书", name: "Whois", icon: "search", key: "host", placeholder: "example.com", desc: "查询域名注册信息与 IANA 根服务器响应" },
-    { id: 5, group: "域名与证书", name: "ICP 备案", icon: "book", key: "host", placeholder: "example.com", desc: "查询网站备案主体与备案号" },
+    { id: 5, group: "域名与证书", name: "ICP备案号提取", icon: "book", key: "host", placeholder: "example.com", desc: "抓取网站页面并从页脚提取 ICP 备案号，同时提取公司信息与联系方式" },
     { id: 7, group: "域名与证书", name: "SSL 证书", icon: "shield", key: "url", placeholder: "https://www.example.com", desc: "获取证书有效期、颁发者、算法与备用域名" },
 ];
 
@@ -62,7 +62,7 @@ const API = {
     2: function (v) { return "/api/tool/ip?ip=" + encodeURIComponent(v); },
     3: function (v) { return "/api/tool/nsLookUp/all?host=" + encodeURIComponent(v); },
     4: function (v) { return "/api/tool/whois?host=" + encodeURIComponent(v); },
-    5: function (v) { return "/api/tool/icp?host=" + encodeURIComponent(v); },
+    5: function (v, deep) { return "/api/tool/icp?host=" + encodeURIComponent(v) + (deep ? "&deep=1" : ""); },
     6: function (v) { return "/api/tool/ping?ip=" + encodeURIComponent(v); },
     7: function (v) { return "/api/tool/certificate?url=" + encodeURIComponent(v); },
     8: function (v) { return "/api/tool/website/collectInfo?host=" + encodeURIComponent(v); },
@@ -75,6 +75,7 @@ const app = createApp({
             tools: TOOLS,
             active: 1,
             params: { 1: "", 2: "", 3: "", 4: "", 5: "", 6: "", 7: "", 8: "" },
+            icpDeep: false,
             result: {},
             loading: false,
             error: "",
@@ -154,7 +155,7 @@ const app = createApp({
 
             this.loading = true;
             this.error = "";
-            common.AjaxGet(API[id](value), function (data) {
+            common.AjaxGet(API[id](value, this.icpDeep), function (data) {
                 self.loading = false;
                 if (data.code !== 0) {
                     self.error = data.msg || "查询失败";
@@ -168,6 +169,30 @@ const app = createApp({
         hasResult: function () {
             const r = this.result[this.active];
             return r !== undefined && r !== null && r !== "";
+        },
+
+        icpTypeClass: function (type) {
+            if (!type) return "neutral";
+            if (type.indexOf("许可") !== -1) return "warn";
+            if (type.indexOf("公安") !== -1) return "info";
+            return "ok";
+        },
+
+        icpScopeLabel: function (scope) {
+            const map = {
+                "beian-link": "备案链接",
+                footer: "页脚区域",
+                "page-tail": "页面尾部",
+                body: "全文",
+                deep: "栏目页",
+            };
+            return map[scope] || scope || "—";
+        },
+
+        pageStatusClass: function (p) {
+            if (!p || !p.ok) return "danger";
+            if (p.icp) return "ok";
+            return "neutral";
         },
 
         setHistory: function (id, value) {

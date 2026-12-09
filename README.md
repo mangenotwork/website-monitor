@@ -32,7 +32,8 @@
 | 探针管理 | 多节点、在线状态与心跳（5s）、公网 IP 与属地、系统信息；**内置探针**在没有外部探针时自动接管 |
 | 报警 | 状态码 400/404/5xx、请求失败、慢响应（连续 N 次）、证书到期、死链、TDK 为空、外链变化；邮件通知、全局/站点级 Webhook、已读/删除/筛选/搜索 |
 | 图表与日志 | 响应时间按 时/天/周/月/年 与自定义区间聚合；按天日志、按监测类型筛选、原始文件下载 |
-| 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案、Whois || 在线工具 | TDK 与图标、站点信息、IP 属地（内置离线库，可切阿里云/腾讯云/百度云/自定义 HTTP 接口）、DNS 查询（A/AAAA/CNAME、多服务器对比与服务器体检）、在线 Ping、Whois、ICP 备案、SSL 证书 |
+| 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案号与联系方式、Whois |
+| 在线工具 | TDK 与图标、站点信息、IP 属地（内置离线库，可切阿里云/腾讯云/百度云/自定义 HTTP 接口）、DNS 查询（A/AAAA/CNAME、多服务器对比与服务器体检）、在线 Ping、Whois、ICP备案号提取（网页公示信息，非官方核验）、SSL 证书 |
 | 接口测试 | 集合 / 用例编排，BaseURL、公共 Header 与变量，JSONPath / 响应头 / 正则 / Cookie 提取，状态码 / 耗时 / JSON / Header / 响应体断言，批量执行与执行报告 |
 | 压力测试 | master 本机并发（1-200）、持续时间、目标 QPS 限速、爬坡、成功状态码；实时 RPS / 延迟分位 / 状态码 / 错误分布，历史报告 |
 | 渗透测试 | 已授权目标的非破坏性安全自查：SQL 注入错误回显/布尔差异、反射型 XSS、敏感路径、安全响应头/Cookie、CORS、HTTP 方法；报告含证据、CWE 与修复建议 |
@@ -193,6 +194,7 @@ master/pentest/  # 渗透测试引擎：SQLi/XSS/敏感路径/响应头/CORS/方
 master/reqtask/  # 请求器「指定探针执行」的内存任务（master 下发、探针回传）
 master/dnsx/     # 轻量 DNS 客户端（UDP/TCP、超时控制），供在线工具与站点采集使用
 master/iploc/    # IP 属地：内置离线库（数据 2026.12，随二进制分发）+ 可配置 HTTP 接口
+master/icp/      # ICP 备案号提取：首页/栏目页抓取 + 页脚定位 + 正则规范化 + 联系方式提取
 third_party/ipgeo-sdk/ # 内置 IP 离线库读取 SDK（零第三方依赖，来源见其 README/ NOTICE）
 monitor/         # 探针：business（监测循环）、handler（通知/查询回调）、requester（请求器 HTTP 执行器，与本机共用）
 docker/          # 容器入口脚本
@@ -212,6 +214,7 @@ _doc/            # 截图
 - **DNS 查询很慢或部分服务器一直超时**：工具页会标出每台服务器的状态；长期超时的地址从 `app.yaml` 的 `dnsServers` 里删掉即可，单台失效不会阻塞整页（单台 1.5s、整页 8s 封顶）。
 - **IP 属地不准 / 想换数据源**：默认用内置离线库（数据更新至 **2026 年 12 月**，随二进制分发、无需联网），页面「IP 属地设置」可切换为阿里云/腾讯云/百度云或自定义 HTTP 接口，支持联调测试后保存即时生效；离线库建议每半年到一年重新生成一次（见 [`third_party/ipgeo-sdk/README.website-monitor.md`](./third_party/ipgeo-sdk/README.website-monitor.md)）。
 - **数据在哪、怎么备份**：见上一节「数据与存储」。
+- **ICP备案号提取为空**：该工具从网页**公示信息**里提取（页脚/底部/备案链接），不是工信部查询；页面用图片或 JS 渲染备案号时抓不到。可勾选「深度抓取」再抓 about/contact 等栏目页，或手动打开站点页脚核对。结果为参考，不构成官方核验。
 
 更多排错（端口、权限、时区、升级）见 [DOCKER.md](./DOCKER.md) 与系统内「使用说明」页。
 

@@ -343,7 +343,7 @@ func (w *websiteDao) Collect(host string) *entity.WebsiteInfo {
 	// Whois
 	info.Whois = Whois(domain)
 
-	// ipc
+	// icp
 	info.IPC = GetICP(domain)
 
 	header := w.responseHeaders(host)

@@ -36,6 +36,9 @@
                 <div class="query-row">
                     <input class="input" v-model="params[active]" :placeholder="current.placeholder"
                            @keyup.enter="submit">
+                    <label class="stress-check" v-if="active === 5" style="white-space:nowrap" title="额外抓取 about/contact/help 等页面，耗时更长但更容易找到备案号与联系方式">
+                        <input class="cb" type="checkbox" v-model="icpDeep">深度抓取
+                    </label>
                     <button type="button" class="btn primary" @click="submit" :disabled="loading">
                         {{ loading ? '查询中…' : '查询' }}
                     </button>
@@ -174,17 +177,89 @@
 
                     <!-- ICP -->
                     <div v-if="active === 5" class="panel-body">
-                        <div class="kv-grid">
-                            <div class="kv"><span class="k">备案号</span><span class="v">{{ result[5].ipc || '—' }}</span></div>
-                            <div class="kv"><span class="k">主办单位</span><span class="v">{{ result[5].company || '—' }}</span></div>
-                            <div class="kv"><span class="k">单位性质</span><span class="v">{{ result[5].nature || '—' }}</span></div>
-                            <div class="kv"><span class="k">网站名称</span><span class="v">{{ result[5].websiteName || '—' }}</span></div>
-                            <div class="kv"><span class="k">首页地址</span><span class="v">{{ result[5].websiteIndex || '—' }}</span></div>
-                            <div class="kv"><span class="k">审核日期</span><span class="v">{{ result[5].auditDate || '—' }}</span></div>
+                        <!-- 主要信息：ICP 备案号 -->
+                        <div class="icp-hero" :class="{empty: !result[5].ipc}">
+                            <div class="icp-hero-main">
+                                <div class="icp-number">{{ result[5].ipc || '未提取到备案号' }}</div>
+                                <div class="icp-tags">
+                                    <span class="tag" :class="icpTypeClass(result[5].icpType)" v-if="result[5].icpType">{{ result[5].icpType }}</span>
+                                    <span class="tag neutral" v-if="result[5].confidence">置信度 {{ result[5].confidence }}</span>
+                                    <span class="tag neutral" v-if="result[5].ms">{{ result[5].ms }}ms</span>
+                                    <span class="tag warn" v-if="result[5].matches && result[5].matches.length > 1">{{ result[5].matches.length }} 条命中</span>
+                                </div>
+                            </div>
+                            <div class="icp-hero-side">
+                                <a v-if="result[5].icpLink" :href="result[5].icpLink" target="_blank" rel="noopener" class="btn xs secondary">
+                                    <svg class="icon sm"><use href="#i-external"/></svg>备案链接
+                                </a>
+                                <span class="hint" v-if="result[5].note">{{ result[5].note }}</span>
+                            </div>
                         </div>
-                        <div class="note" style="margin-top:12px">
+
+                        <div class="note" style="margin:10px 0 14px">
                             <svg class="icon sm"><use href="#i-alert"/></svg>
-                            <span>备案数据来自第三方站点，若为空通常是对方反爬或接口调整导致的。</span>
+                            <span>仅从网页公示信息中提取备案号/联系方式，<b>不做官方核验</b>，也不访问工信部系统；请以
+                                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">beian.miit.gov.cn</a> 查询结果为准。</span>
+                        </div>
+
+                        <!-- 次要信息：公司信息与联系方式 -->
+                        <div class="icp-secondary">
+                            <div class="api-section" style="margin-top:0"><span class="title">公司信息</span></div>
+                            <div class="kv-grid">
+                                <div class="kv"><span class="k">公司/主办单位</span><span class="v">{{ result[5].company || '—' }}</span></div>
+                                <div class="kv"><span class="k">网站名称</span><span class="v">{{ result[5].websiteName || '—' }}</span></div>
+                                <div class="kv" v-if="result[5].nature"><span class="k">单位性质</span><span class="v">{{ result[5].nature }}</span></div>
+                                <div class="kv" v-if="result[5].auditDate"><span class="k">审核日期</span><span class="v">{{ result[5].auditDate }}</span></div>
+                                <div class="kv full" v-if="result[5].address"><span class="k">公司地址</span><span class="v">{{ result[5].address }}</span></div>
+                            </div>
+
+                            <div class="api-section"><span class="title">联系方式</span></div>
+                            <div class="kv-grid">
+                                <div class="kv"><span class="k">联系人</span><span class="v">{{ result[5].contact || '—' }}</span></div>
+                                <div class="kv"><span class="k">电话</span><span class="v">{{ result[5].phone || '—' }}</span></div>
+                                <div class="kv"><span class="k">邮箱</span><span class="v">{{ result[5].email || '—' }}</span></div>
+                            </div>
+
+                            <div class="api-section" v-if="result[5].matches && result[5].matches.length">
+                                <span class="title">全部命中</span>
+                            </div>
+                            <div class="table-wrap" v-if="result[5].matches && result[5].matches.length">
+                                <table class="tbl">
+                                    <thead><tr><th style="width:120px">类型</th><th>备案号</th><th style="width:110px">位置</th><th>上下文</th></tr></thead>
+                                    <tbody>
+                                    <tr style="cursor:default" v-for="(m, i) in result[5].matches" :key="'icpm-' + i">
+                                        <td><span class="tag" :class="icpTypeClass(m.type)">{{ m.type || '—' }}</span></td>
+                                        <td class="num">{{ m.number }}</td>
+                                        <td class="muted">{{ icpScopeLabel(m.scope) }}</td>
+                                        <td class="muted" style="max-width:420px">{{ m.context || '—' }}</td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="api-section" v-if="result[5].pages && result[5].pages.length">
+                                <span class="title">抓取页面</span>
+                                <span class="tag neutral">{{ result[5].pages.length }}</span>
+                            </div>
+                            <div class="table-wrap" v-if="result[5].pages && result[5].pages.length">
+                                <table class="tbl">
+                                    <thead><tr><th style="width:76px">状态</th><th>URL</th><th style="width:64px">状态码</th><th style="width:70px">耗时</th><th>说明</th></tr></thead>
+                                    <tbody>
+                                    <tr style="cursor:default" v-for="(p, i) in result[5].pages" :key="'icpp-' + i">
+                                        <td><span class="tag" :class="pageStatusClass(p)">{{ p.ok ? (p.icp ? '命中' : '已抓取') : '失败' }}</span></td>
+                                        <td class="num" style="max-width:520px;word-break:break-all">{{ p.url }}</td>
+                                        <td class="num">{{ p.code || '—' }}</td>
+                                        <td class="num">{{ p.ms }}ms</td>
+                                        <td class="muted">{{ p.error || p.icp || '—' }}</td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="hint" style="margin-top:10px">
+                                抓取顺序：https 首页 → http 首页 →（勾选深度抓取）about / contact / help 等常见栏目页（并发 2）；
+                                 页面内优先定位备案链接容器、footer/底部区域，再看页面最后 1500 字符。
+                            </div>
                         </div>
                     </div>
 

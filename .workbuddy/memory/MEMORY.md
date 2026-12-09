@@ -140,3 +140,12 @@
 - 公网 IP 发现多接口回退（ipinfo → ip-api → ip.cn → ipify）只取 IP；探针只上报 IP，属地由 master 解析（`GetClientListDetail` 覆盖 PublicIPAddr）。
 - 页面：工具页 IP 区块结构化展示 + 「IP 属地设置」弹窗（预设/测试/原始响应/保存即时生效）。
 - 离线库更新：替换 `master/iploc/data/ipgeo.ipdb` + 改 `iploc.OfflineDataVersion` + 重新编译，建议半年到一年一次。
+
+## ICP 备案号提取（v0.0.5，2026-12-09）
+- 旧的第三方备案查询（beianx.cn）有反爬且解析被注释掉，接口直接返回“暂未实现”；现改为**网页公示信息提取**（不访问工信部系统，不做核验）。
+- `master/icp`：https 首页 → http 首页 → 深度模式抓 about/contact 等 24 个常见路径（并发 2）；页面预算浅层 6s/深度 12s，单页 6s，2MB 上限。
+- 定位：备案链接父容器 → footer/bottom/copyright/icp 容器 → 末尾 1500 字符 → 全文；正则覆盖 ICP备/ICP证/公网安备/数字+-N 兜底（省份字符集补全）。
+- 清洗：全角转半角、去零宽、压缩空白、补“号”/省份；同一主号的“无后缀/有后缀”合并保留最完整；主展示优先级 ICP备案 > 许可证 > 公安备案。
+- 同时提取 公司/联系人/电话/邮箱/地址（footer 优先、整页兜底），页面主展示备案号、其余为辅。
+- 接口 `GET /api/tool/icp?host=&deep=1`；工具名已改为「ICP备案号提取」；`dao.GetICP`（浅层）供站点信息采集复用。
+- 边界：图片/纯 JS 渲染的备案号抓不到；联系方式是启发式提取，需人工复核。

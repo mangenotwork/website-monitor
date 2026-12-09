@@ -10,6 +10,7 @@ require (
 	github.com/mangenotwork/common v0.1.3
 	github.com/mangenotwork/gathertool v0.4.7
 	github.com/mangenotwork/udp_comm v0.0.1
+	golang.org/x/net v0.10.0
 	website-monitor/monitor v0.0.0
 )
 
@@ -79,7 +80,6 @@ require (
 	go.mongodb.org/mongo-driver v1.5.2 // indirect
 	golang.org/x/arch v0.3.0 // indirect
 	golang.org/x/crypto v0.9.0 // indirect
-	golang.org/x/net v0.10.0 // indirect
 	golang.org/x/sync v0.1.0 // indirect
 	golang.org/x/sys v0.8.0 // indirect
 	golang.org/x/text v0.9.0 // indirect

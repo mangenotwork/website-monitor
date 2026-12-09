@@ -1047,6 +1047,24 @@ a.status:hover, a.tag:hover { opacity: .82; }
 }
 .ip-test-result .hint { margin-top: 4px; }
 
+/* ICP 备案号提取 */
+.icp-hero {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 16px 18px; border: 1px solid var(--accent-border);
+  border-radius: var(--radius-lg); background: var(--accent-soft);
+}
+.icp-hero.empty { border-color: var(--border); background: var(--bg-subtle); }
+.icp-hero-main { min-width: 0; flex: 1; }
+.icp-number {
+  font-family: var(--mono); font-size: 22px; font-weight: 600;
+  letter-spacing: -.01em; color: var(--text); word-break: break-all;
+}
+.icp-hero.empty .icp-number { font-size: 15px; font-weight: 500; color: var(--text-2); }
+.icp-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.icp-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.icp-hero-side .hint { margin: 0; text-align: right; max-width: 260px; }
+.icp-secondary { border-top: 1px solid var(--border); padding-top: 14px; }
+
 @media (max-width: 1180px) {
   .pen-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pen-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }

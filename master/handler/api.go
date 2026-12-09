@@ -397,7 +397,7 @@ func CollectWebSite(c *ginHelper.GinCtx) {
 	return
 }
 
-// GetICP 查询域名备案信息。
+// GetICP 从网站页面提取 ICP 备案号与联系方式（非官方核验）。
 func GetICP(c *ginHelper.GinCtx) {
 	host := c.GetQuery("host")
 	if len(host) < 1 {
@@ -405,8 +405,9 @@ func GetICP(c *ginHelper.GinCtx) {
 		return
 	}
 
-	// 备案接口依赖第三方页面且带反爬，当前实现不可用，明确返回未实现
-	c.APIOutPutError(nil, "备案查询暂未实现")
+	deep := c.GetQuery("deep") == "1" || strings.EqualFold(c.GetQuery("deep"), "true")
+	data := dao.ExtractICP(host, deep)
+	c.APIOutPut(data, "")
 	return
 }
 
