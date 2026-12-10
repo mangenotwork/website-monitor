@@ -408,6 +408,67 @@ func WebsiteAllUrl(c *ginHelper.GinCtx) {
 	return
 }
 
+type WebsiteUrlParam struct {
+	Url string `json:"url"`
+}
+
+// WebsiteUrlDel 删除一条采集到的 URL（从随机监测池中移除）。
+func WebsiteUrlDel(c *ginHelper.GinCtx) {
+	hostId := c.Param("hostId")
+
+	param := &WebsiteUrlParam{}
+	if err := c.GetPostArgs(param); err != nil {
+		c.APIOutPutError(err, "参数或参数类型错误")
+		return
+	}
+	if strings.TrimSpace(param.Url) == "" {
+		c.APIOutPutError(nil, "URL 不能为空")
+		return
+	}
+
+	if err := dao.NewWebsite().DelWebSiteUrl(hostId, param.Url); err != nil {
+		c.APIOutPutError(err, err.Error())
+		return
+	}
+	c.APIOutPut("", "删除成功")
+	return
+}
+
+// WebsiteUrlRescan 手动重新采集站点 URL。
+// 采集在后台执行，接口立即返回，前端轮询状态接口显示「采集中」。
+func WebsiteUrlRescan(c *ginHelper.GinCtx) {
+	hostId := c.Param("hostId")
+
+	website, err := dao.NewWebsite().Select(hostId)
+	if err != nil {
+		c.APIOutPutError(err, "站点不存在")
+		return
+	}
+
+	depth := constname.DefaultUriDepth
+	if scan, sErr := dao.NewWebsite().GetScanCheckUp(hostId); sErr == nil && scan != nil && scan.ScanDepth > 0 {
+		depth = scan.ScanDepth
+	}
+
+	if !dao.StartScanAsync(website.Host, hostId, depth) {
+		// 已在采集时按成功返回，前端会继续显示「采集中」并等待完成
+		c.APIOutPut(map[string]any{"running": true}, "正在采集中，请稍候")
+		return
+	}
+
+	// 手动采集也记录一次扫描时间，避免定时任务紧接着再扫一遍
+	_ = dao.NewWebsite().MarkScan(hostId, time.Now().Unix())
+
+	c.APIOutPut(map[string]any{"running": true}, "已开始采集，完成后自动刷新")
+	return
+}
+
+// WebsiteUrlScanStatus 返回站点 URL 采集进度，供「采集中」按钮轮询。
+func WebsiteUrlScanStatus(c *ginHelper.GinCtx) {
+	c.APIOutPut(dao.GetScanStatus(c.Param("hostId")), "")
+	return
+}
+
 // AllWebsite 供探针拉取全部站点配置（/data/all/website）。
 func AllWebsite(c *ginHelper.GinCtx) {
 	data := make([]*WebsiteDataOut, 0)

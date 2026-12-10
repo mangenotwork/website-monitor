@@ -251,10 +251,17 @@
                 采集 URL
                 <span style="display:flex;align-items:center;gap:8px">
                     <span style="font-family:var(--mono);font-size:11px;color:var(--text-3)">{{ site.urlTotal() }}</span>
-                    <button type="button" class="btn xs secondary" @click="site.loadUrls()">
+                    <button type="button" class="btn xs secondary" @click="site.rescanUrls()" :disabled="site.urlScanning">
+                        <svg class="icon sm"><use href="#i-refresh"/></svg>{{ site.urlScanning ? '采集中…' : '重新采集' }}
+                    </button>
+                    <button type="button" class="btn xs secondary" @click="site.loadUrls()" :disabled="site.urlLoading">
                         <svg class="icon sm"><use href="#i-refresh"/></svg>刷新
                     </button>
                 </span>
+            </div>
+            <div class="note" v-if="site.urlScanning" style="margin-bottom:10px">
+                <svg class="icon sm"><use href="#i-refresh"/></svg>
+                <span>正在重新采集站点 URL，完成后会自动刷新列表。</span>
             </div>
             <div class="toolbar" v-if="site.urls">
                 <div class="search-box" style="width:100%">
@@ -266,7 +273,7 @@
                 <div class="table-wrap">
                     <table class="tbl">
                         <thead>
-                        <tr><th>URL</th><th style="width:52px"></th></tr>
+                        <tr><th>URL</th><th style="width:56px"></th></tr>
                         </thead>
                         <tbody>
                         <tr v-for="u in site.filteredUrls()" :key="u">
@@ -275,6 +282,9 @@
                                 <div class="cell-actions">
                                     <button type="button" class="mini always" @click="site.copy(u)" title="复制">
                                         <svg class="icon sm"><use href="#i-copy"/></svg>
+                                    </button>
+                                    <button type="button" class="mini always" @click="site.delUrl(u)" title="删除">
+                                        <svg class="icon sm"><use href="#i-trash"/></svg>
                                     </button>
                                 </div>
                             </td>
@@ -285,8 +295,8 @@
             </div>
             <div class="empty" v-else>
                 <div class="ico"><svg class="icon"><use href="#i-globe"/></svg></div>
-                <h4>{{ site.urlLoading ? '正在加载…' : '暂无采集结果' }}</h4>
-                <p>站点扫描完成后，这里会出现抓取到的 URL</p>
+                <h4>{{ site.urlLoading ? '正在加载…' : (site.urlScanning ? '采集中…' : '暂无采集结果') }}</h4>
+                <p>{{ site.urlScanning ? '采集完成后这里会自动出现抓取到的 URL' : '站点扫描完成后，这里会出现抓取到的 URL' }}</p>
             </div>
             <div class="note" style="margin-top:12px" v-if="site.urlTotal() > 200">
                 <svg class="icon sm"><use href="#i-alert"/></svg>

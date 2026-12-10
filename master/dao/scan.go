@@ -2,6 +2,7 @@ package dao
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 	"net/url"
 	"strings"
@@ -34,6 +35,43 @@ type HostScanUrl struct {
 // scanLocks 保证同一站点不会并发扫描（定时任务与手动触发可能撞车）。
 var scanLocks sync.Map // hostID -> *sync.Mutex
 
+// ScanStatus 站点 URL 采集的进行状态，供前端轮询显示「采集中」。
+type ScanStatus struct {
+	Running    bool   `json:"running"`
+	StartedAt  int64  `json:"startedAt"`
+	FinishedAt int64  `json:"finishedAt"`
+	Error      string `json:"error"`
+}
+
+// scanStatuses 保存扫描状态（进程内存，重启后清空；重启后没有可显示的历史采集）。
+var scanStatuses sync.Map // hostID -> ScanStatus
+
+// GetScanStatus 返回站点当前的采集状态；从未采集过时返回零值。
+func GetScanStatus(hostID string) ScanStatus {
+	if v, ok := scanStatuses.Load(hostID); ok {
+		if st, ok := v.(ScanStatus); ok {
+			return st
+		}
+	}
+	return ScanStatus{}
+}
+
+func setScanStatus(hostID string, st ScanStatus) {
+	if hostID == "" {
+		return
+	}
+	scanStatuses.Store(hostID, st)
+}
+
+// finishedScanStatus 构造采集结束状态；失败时把错误信息带回前端提示。
+func finishedScanStatus(started int64, err error) ScanStatus {
+	st := ScanStatus{Running: false, StartedAt: started, FinishedAt: time.Now().Unix()}
+	if err != nil {
+		st.Error = err.Error()
+	}
+	return st
+}
+
 func lockScan(hostID string) (*sync.Mutex, bool) {
 	v, _ := scanLocks.LoadOrStore(hostID, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
@@ -43,16 +81,54 @@ func lockScan(hostID string) (*sync.Mutex, bool) {
 	return mu, true
 }
 
-// Scan 采集站点内链、静态资源、外链与死链，结果写入 WebSiteURITable，
-// 并通知在线探针刷新随机 URI 池。
+// StartScanAsync 抢占扫描锁后在后台采集 URL，供「重新采集」按钮使用。
+// 返回 false 表示该站点已在采集中。运行状态在启动协程前写入，
+// 保证前端点击后第一次轮询就能看到「采集中」，而不是误判为已完成。
+func StartScanAsync(host, id string, depth int64) bool {
+	mu, ok := lockScan(id)
+	if !ok {
+		return false
+	}
+
+	started := time.Now().Unix()
+	setScanStatus(id, ScanStatus{Running: true, StartedAt: started})
+
+	go func() {
+		defer mu.Unlock()
+
+		var scanErr error
+		defer func() {
+			if r := recover(); r != nil {
+				scanErr = fmt.Errorf("采集异常: %v", r)
+				log.Error("站点 URL 采集异常: ", host, " err=", r)
+			}
+			setScanStatus(id, finishedScanStatus(started, scanErr))
+		}()
+
+		scanErr = doScan(host, id, depth)
+	}()
+	return true
+}
+
+// Scan 同步采集（定时任务/新增站点用）。必须保持阻塞，
+// scanSlots 才能限制同时进行的扫描数量。
 func Scan(host, id string, depth int64) {
 	mu, ok := lockScan(id)
 	if !ok {
 		log.Warn("站点正在扫描中，跳过本次: ", host)
 		return
 	}
+
+	started := time.Now().Unix()
+	setScanStatus(id, ScanStatus{Running: true, StartedAt: started})
 	defer mu.Unlock()
 
+	scanErr := doScan(host, id, depth)
+	setScanStatus(id, finishedScanStatus(started, scanErr))
+}
+
+// doScan 执行一次采集并把结果写入 WebSiteURITable；成功后通知探针刷新 URL 池。
+func doScan(host, id string, depth int64) error {
 	hostScan := newHostScan(host, depth)
 	hostScan.Run()
 
@@ -69,15 +145,16 @@ func Scan(host, id string, depth int64) {
 	})
 	if errors.Is(err, errSiteGone) {
 		log.Info("站点已删除，丢弃本次扫描结果: ", host)
-		return
+		return nil
 	}
 	if err != nil {
 		log.Error("保存扫描的数据失败 err = ", err)
-		return
+		return err
 	}
 
 	// 扫描结果更新后通知在线探针重新拉取随机 URI 池
 	go NoticeUpdateWebsiteAllUrl(id)
+	return nil
 }
 
 // errSiteGone 表示扫描结束时站点已被删除。

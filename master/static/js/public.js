@@ -359,6 +359,7 @@ function newSiteDetail() {
         info: null, infoLoading: false, refreshingInfo: false,
         points: [], pointLoading: false, newPoint: '',
         urls: null, urlLoading: false, urlFilter: '',
+        urlScanning: false, urlScanTimer: null,
         logs: [], logDays: [], logDay: '', logLoading: false,
         chart: null, chartData: [], contrastData: [], chartLoading: false, chartSeq: 0,
         chartPreset: 'hour', chartStart: '', chartEnd: '', chartStartAt: '', chartEndAt: '',
@@ -373,6 +374,9 @@ function newSiteDetail() {
             this.info = null;
             this.points = [];
             this.urls = null;
+            this.urlScanning = false;
+            clearTimeout(this.urlScanTimer);
+            this.urlScanTimer = null;
             this.logs = [];
             this.logDays = [];
             this.logDay = '';
@@ -403,7 +407,11 @@ function newSiteDetail() {
             this.loadChart();
         },
 
-        close: function () { UI.closeDrawers(); },
+        close: function () {
+            clearTimeout(this.urlScanTimer);
+            this.urlScanTimer = null;
+            UI.closeDrawers();
+        },
 
         copy: function (text) { UI.copy(text); },
 
@@ -456,7 +464,7 @@ function newSiteDetail() {
             if (body) body.scrollTop = 0;
 
             if (tab === 'points') this.loadPoints();
-            if (tab === 'urls') this.loadUrls();
+            if (tab === 'urls') { this.loadUrls(); this.checkUrlScan(); }
             if (tab === 'logs') this.loadLogs();
             if (tab === 'overview' && this.chart) {
                 const self = this;
@@ -506,6 +514,75 @@ function newSiteDetail() {
                 self.urlLoading = false;
                 self.urls = data.code === 0 ? data.data : null;
             });
+        },
+
+        // checkUrlScan 检查站点是否正在采集（定时扫描或别的页面触发），
+        // 正在采集时按钮直接进入「采集中」并继续轮询，避免用户误以为已完成。
+        checkUrlScan: function () {
+            const self = this;
+            if (!this.hostId) return;
+            new Utils().AjaxGet('/api/website/url/status/' + this.hostId, function (data) {
+                if (data.code !== 0) return;
+                const st = data.data || {};
+                if (!st.running) return;
+                self.urlScanning = true;
+                self.pollUrlScan();
+            });
+        },
+
+        rescanUrls: function () {
+            const self = this;
+            if (this.urlScanning || !this.hostId) return;
+
+            // 先切到「采集中」，请求失败再还原，避免采集接口稍慢时按钮无反馈
+            this.urlScanning = true;
+            new Utils().AjaxPost('/api/website/url/rescan/' + this.hostId, {}, function (data) {
+                if (data.code !== 0) {
+                    self.urlScanning = false;
+                    UI.toast(data.msg || '开始采集失败');
+                    return;
+                }
+                UI.toast(data.msg || '已开始采集');
+                self.pollUrlScan();
+            }, function () {
+                self.urlScanning = false;
+                UI.toast('开始采集失败，请稍后重试');
+            });
+        },
+
+        pollUrlScan: function () {
+            const self = this;
+            clearTimeout(this.urlScanTimer);
+            this.urlScanTimer = setTimeout(function () {
+                new Utils().AjaxGet('/api/website/url/status/' + self.hostId, function (data) {
+                    if (data.code !== 0) {
+                        self.urlScanning = false;
+                        return;
+                    }
+                    const st = data.data || {};
+                    if (st.running) {
+                        self.urlScanning = true;
+                        self.pollUrlScan();
+                        return;
+                    }
+                    self.urlScanning = false;
+                    self.loadUrls();
+                    if (st.error) UI.toast('采集结束，但有异常：' + st.error);
+                    else UI.toast('采集完成');
+                }, function () {
+                    self.urlScanning = false;
+                });
+            }, 1200);
+        },
+
+        delUrl: function (u) {
+            const self = this;
+            UI.confirm('删除采集 URL', '删除后将从随机监测池中移除：' + u + '（重新采集可能再次收录）', function () {
+                new Utils().AjaxPost('/api/website/url/del/' + self.hostId, { url: u }, function (data) {
+                    UI.toast(data.msg || '');
+                    if (data.code === 0) self.loadUrls();
+                });
+            }, true);
         },
 
         loadLogDays: function () {

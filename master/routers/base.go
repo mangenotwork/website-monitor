@@ -85,22 +85,25 @@ func API() {
 	api.GET("/nav/counts", ginHelper.Handle(handler.NavCounts)) // 全局导航计数
 
 	// website
-	api.POST("/website/add", ginHelper.Handle(handler.WebsiteAdd))                        // 创建网站监测
-	api.GET("/website/list", ginHelper.Handle(handler.WebsiteList))                       // 监测网站列表
-	api.GET("/website/conf/:hostId", ginHelper.Handle(handler.WebsiteConf))               // 监测网站的监测配置信息
-	api.GET("/website/info/:hostId", ginHelper.Handle(handler.WebsiteInfo))               // 监测网站详情
-	api.GET("/website/info/refresh", ginHelper.Handle(handler.WebsiteInfoRefresh))        // 监测网站详情刷新
-	api.POST("/website/delete/:hostId", ginHelper.Handle(handler.WebsiteDelete))          // 删除网站监测
-	api.GET("/website/urls/:hostId", ginHelper.Handle(handler.WebsiteUrls))               // 监测网站采集到url
-	api.POST("/website/edit/:hostId", ginHelper.Handle(handler.WebsiteEdit))              // 监测设置
-	api.GET("/website/chart/:hostId", ginHelper.Handle(handler.WebsiteChart))             // 图表
-	api.GET("/website/log/:hostId", ginHelper.Handle(handler.MonitorLog))                 // 获取监测日志
-	api.GET("/website/log/list/:hostId", ginHelper.Handle(handler.MonitorLogList))        // 获取监测日志列表
-	api.GET("/website/log/upload/:hostId", ginHelper.Handle(handler.MonitorLogUpload))    // 日志文件下载
-	api.POST("/website/point/add/:hostId", ginHelper.Handle(handler.WebsitePointAdd))     // 添加监测点
-	api.GET("/website/point/list/:hostId", ginHelper.Handle(handler.WebsitePointList))    // 获取监测点
-	api.POST("/website/point/del/:hostId", ginHelper.Handle(handler.WebsitePointDel))     // 删除监测点
-	api.POST("/website/point/clear/:hostId", ginHelper.Handle(handler.WebsitePointClear)) // 清空监测点
+	api.POST("/website/add", ginHelper.Handle(handler.WebsiteAdd))                         // 创建网站监测
+	api.GET("/website/list", ginHelper.Handle(handler.WebsiteList))                        // 监测网站列表
+	api.GET("/website/conf/:hostId", ginHelper.Handle(handler.WebsiteConf))                // 监测网站的监测配置信息
+	api.GET("/website/info/:hostId", ginHelper.Handle(handler.WebsiteInfo))                // 监测网站详情
+	api.GET("/website/info/refresh", ginHelper.Handle(handler.WebsiteInfoRefresh))         // 监测网站详情刷新
+	api.POST("/website/delete/:hostId", ginHelper.Handle(handler.WebsiteDelete))           // 删除网站监测
+	api.GET("/website/urls/:hostId", ginHelper.Handle(handler.WebsiteUrls))                // 监测网站采集到url
+	api.POST("/website/url/del/:hostId", ginHelper.Handle(handler.WebsiteUrlDel))          // 删除采集到的 url
+	api.POST("/website/url/rescan/:hostId", ginHelper.Handle(handler.WebsiteUrlRescan))    // 重新采集站点 url
+	api.GET("/website/url/status/:hostId", ginHelper.Handle(handler.WebsiteUrlScanStatus)) // 采集进行状态
+	api.POST("/website/edit/:hostId", ginHelper.Handle(handler.WebsiteEdit))               // 监测设置
+	api.GET("/website/chart/:hostId", ginHelper.Handle(handler.WebsiteChart))              // 图表
+	api.GET("/website/log/:hostId", ginHelper.Handle(handler.MonitorLog))                  // 获取监测日志
+	api.GET("/website/log/list/:hostId", ginHelper.Handle(handler.MonitorLogList))         // 获取监测日志列表
+	api.GET("/website/log/upload/:hostId", ginHelper.Handle(handler.MonitorLogUpload))     // 日志文件下载
+	api.POST("/website/point/add/:hostId", ginHelper.Handle(handler.WebsitePointAdd))      // 添加监测点
+	api.GET("/website/point/list/:hostId", ginHelper.Handle(handler.WebsitePointList))     // 获取监测点
+	api.POST("/website/point/del/:hostId", ginHelper.Handle(handler.WebsitePointDel))      // 删除监测点
+	api.POST("/website/point/clear/:hostId", ginHelper.Handle(handler.WebsitePointClear))  // 清空监测点
 
 	// mail
 	api.GET("/mail/init", ginHelper.Handle(handler.MailInit))          // 是否设置邮件

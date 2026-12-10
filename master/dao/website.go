@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"website-monitor/master/entity"
 
@@ -42,6 +43,9 @@ type WebsiteEr interface {
 
 	// GetWebSiteUrl 获取采集的网站Url
 	GetWebSiteUrl(hostId string) (*entity.WebSiteUrl, error)
+
+	// DelWebSiteUrl 删除采集结果中的指定 URL
+	DelWebSiteUrl(hostID, url string) error
 
 	// Collect 采集网站信息
 	Collect(host string) *entity.WebsiteInfo
@@ -415,6 +419,46 @@ func (w *websiteDao) GetWebSiteUrl(hostId string) (*entity.WebSiteUrl, error) {
 	urlData := &entity.WebSiteUrl{}
 	err := DB.Get(WebSiteURITable, hostId, &urlData)
 	return urlData, err
+}
+
+// DelWebSiteUrl 从采集结果里删除指定 URL，并通知在线探针刷新随机 URI 池。
+// 只删除 AllUri（被随机监测的页面列表），外链/死链/静态资源属于扫描产物，
+// 不应因为删掉一个页面就整份清掉。
+func (w *websiteDao) DelWebSiteUrl(hostID, url string) error {
+	target := strings.TrimSpace(url)
+	if hostID == "" || target == "" {
+		return fmt.Errorf("站点 ID 与 URL 不能为空")
+	}
+
+	data, err := w.GetWebSiteUrl(hostID)
+	if errors.Is(err, ISNULL) {
+		return fmt.Errorf("该站点暂无采集结果")
+	}
+	if err != nil {
+		return err
+	}
+
+	next := make([]string, 0, len(data.AllUri))
+	removed := false
+	for _, u := range data.AllUri {
+		if u == target {
+			removed = true
+			continue
+		}
+		next = append(next, u)
+	}
+	if !removed {
+		return fmt.Errorf("URL 不存在或已被删除")
+	}
+
+	data.AllUri = next
+	if err := DB.Set(WebSiteURITable, hostID, data); err != nil {
+		return err
+	}
+
+	// 探针的随机 URI 池来自 AllUri，删除后要通知在线探针重新拉取
+	go NoticeUpdateWebsiteAllUrl(hostID)
+	return nil
 }
 
 // SetPoint 追加一个监测点 URL，重复添加返回错误。
