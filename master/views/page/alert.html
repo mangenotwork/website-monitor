@@ -29,6 +29,12 @@
                 <option v-for="h in hosts" :key="h.id" :value="h.id">{{ h.host }}</option>
             </select>
 
+            <!-- 从面板/站点列表点进来时，明确提示当前只看哪个站点，并可一键清除 -->
+            <span v-if="hostFilter" class="filter-chip" :title="'仅显示该站点的报警：' + (hostFilterHost || hostFilter)">
+                <span class="chip-host">站点：{{ hostFilterHost || hostFilter }}</span>
+                <button type="button" class="chip-x" @click="clearHostFilter" aria-label="清除站点筛选">✕</button>
+            </span>
+
             <div class="spacer"></div>
 
             <span class="hint" v-if="seg !== 'all' || hostFilter || kw">筛选出 {{ alerts.total }} 条</span>
@@ -86,7 +92,7 @@
                         <td>
                             <div class="host-cell">
                                 <div class="host-line"><span class="host">{{ shortHost(item.host) }}</span></div>
-                                <div class="sub">{{ item.uriType || '—' }} · {{ item.uri }}</div>
+                                <div class="sub" :title="item.uri">{{ item.uriType || '—' }} · {{ item.uri || '—' }}</div>
                             </div>
                         </td>
                         <td><span class="tag" :class="typeClass(item)">{{ typeText(item) }}</span></td>

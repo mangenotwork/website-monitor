@@ -94,6 +94,7 @@ func Extract(domain string, opt Options) *entity.ICPInfo {
 	// 2) 首页提取
 	homeFindings := extractFromPage(homeURL, homeHTML)
 	mergeFindings(info, homeFindings, "home")
+	markPageICP(info, homeURL, homeFindings)
 
 	// 3) 深度模式：并发 2 抓取常见栏目页（只要首页没拿到「带后缀的最完整备案号」，都值得抓）
 	if opt.Deep && ctx.Err() == nil {
@@ -104,12 +105,31 @@ func Extract(domain string, opt Options) *entity.ICPInfo {
 		}
 		deepPages := fetchDeep(ctx, homeURL, paths, opt.ValidateURL, info)
 		for _, dp := range deepPages {
-			mergeFindings(info, extractFromPage(dp.URL, dp.Body), "deep")
+			findings := extractFromPage(dp.URL, dp.Body)
+			mergeFindings(info, findings, "deep")
+			markPageICP(info, dp.URL, findings)
 		}
 	}
 
 	finalize(info, start)
 	return info
+}
+
+// markPageICP 把该页命中的备案号回填到抓取台账，页面列表才能显示「命中」而不是空白。
+func markPageICP(info *entity.ICPInfo, pageURL string, f *pageFindings) {
+	if info == nil || f == nil || len(f.Matches) == 0 {
+		return
+	}
+	for _, p := range info.Pages {
+		if p.URL != pageURL {
+			continue
+		}
+		best := pickBestICP(f.Matches)
+		if best != nil {
+			p.ICP = best.Number
+		}
+		return
+	}
 }
 
 // --- 抓取 ---
@@ -196,7 +216,8 @@ func fetchPage(ctx context.Context, rawURL string, validate func(string) error) 
 const browserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/122.0 Safari/537.36 WebsiteMonitor/" + constname.MasterVersion
 
-// homeURLs 生成首页候选：保留用户输入 scheme，并按 https→http 顺序补全。
+// homeURLs 生成首页候选：保留用户输入的 scheme 与路径（如 /cn），并按 https→http 顺序补全。
+// 输入不带 scheme 时，两种协议都要试；带路径的地址不能截成根路径，否则会抓错页面。
 func homeURLs(input string) []string {
 	raw := strings.TrimSpace(input)
 	if raw == "" {
@@ -205,12 +226,21 @@ func homeURLs(input string) []string {
 	if strings.Contains(raw, "://") {
 		u, err := url.Parse(raw)
 		if err == nil && u.Host != "" {
-			host := u.Host
+			path := u.Path
+			if path == "" {
+				path = "/"
+			}
 			other := "http"
 			if u.Scheme == "http" {
 				other = "https"
 			}
-			return []string{u.Scheme + "://" + host + "/", other + "://" + host + "/"}
+			base := u.Scheme + "://" + u.Host + path
+			alt := other + "://" + u.Host + path
+			if u.RawQuery != "" {
+				base += "?" + u.RawQuery
+				alt += "?" + u.RawQuery
+			}
+			return []string{base, alt}
 		}
 	}
 	host := strings.TrimRight(raw, "/")
@@ -230,19 +260,20 @@ func fetchDeep(ctx context.Context, homeURL string, paths []string, validate fun
 		return nil
 	}
 
-	if len(paths) > maxPages {
-		paths = paths[:maxPages]
+	targets := deepTargets(base, paths)
+	if len(targets) > maxPages {
+		targets = targets[:maxPages]
 	}
 
 	var (
 		wg      sync.WaitGroup
 		mu      sync.Mutex
-		results = make([]deepPage, 0, len(paths))
+		results = make([]deepPage, 0, len(targets))
 		stop    bool
 		slots   = make(chan struct{}, deepConcurrent)
 	)
 
-	for _, path := range paths {
+	for _, target := range targets {
 		if ctx.Err() != nil {
 			break
 		}
@@ -254,7 +285,7 @@ func fetchDeep(ctx context.Context, homeURL string, paths []string, validate fun
 		mu.Unlock()
 
 		wg.Add(1)
-		go func(p string) {
+		go func(t string) {
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
@@ -266,25 +297,55 @@ func fetchDeep(ctx context.Context, homeURL string, paths []string, validate fun
 			}
 			mu.Unlock()
 
-			u := *base
-			u.Path = p
-			u.RawQuery = ""
-			u.Fragment = ""
-			res := fetchPage(ctx, u.String(), validate)
+			res := fetchPage(ctx, t, validate)
 
 			mu.Lock()
 			info.Pages = append(info.Pages, &res.page)
 			if res.page.OK && len(res.body) > 0 {
-				results = append(results, deepPage{URL: u.String(), Body: res.body})
-				if hasSuffixICP(extractFromPage(u.String(), res.body)) {
+				results = append(results, deepPage{URL: t, Body: res.body})
+				if hasSuffixICP(extractFromPage(t, res.body)) {
 					stop = true
 				}
 			}
 			mu.Unlock()
-		}(path)
+		}(target)
 	}
 	wg.Wait()
 	return results
+}
+
+// deepTargets 计算深度抓取的候选地址。
+// 站点可能部署在子路径（如 /cn、/zh），这时优先抓「子路径 + 栏目」，再回退到根路径栏目，
+// 否则在 /cn 这类站点上会一直抓不到 about/contact。
+func deepTargets(base *url.URL, paths []string) []string {
+	prefix := strings.TrimSuffix(base.Path, "/")
+	if prefix == "" || prefix == "/" {
+		out := make([]string, 0, len(paths))
+		for _, p := range paths {
+			out = append(out, joinURL(base, p))
+		}
+		return out
+	}
+
+	// 子路径优先，再补根路径；两类都写进候选，命中带后缀备案号后会提前停止
+	out := make([]string, 0, len(paths)+len(paths)/2)
+	out = append(out, joinURL(base, prefix+"/about"), joinURL(base, prefix+"/contact"))
+	for _, p := range paths {
+		out = append(out, joinURL(base, prefix+p))
+	}
+	for _, p := range paths {
+		out = append(out, joinURL(base, p))
+	}
+	return out
+}
+
+// joinURL 用 base 的 scheme/host 和给定 path 拼出完整地址。
+func joinURL(base *url.URL, path string) string {
+	u := *base
+	u.Path = path
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
 }
 
 // --- 提取 ---

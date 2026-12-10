@@ -256,18 +256,43 @@ func WebhookConf(c *ginHelper.GinCtx) {
 }
 
 // WebhookTest 保存全局 Webhook 配置并同步发送一条测试消息。
-// 同步发送是为了如实返回结果，避免“没发出去却提示成功”。
+// 同步发送是为了如实返回结果，避免“没发出去却提示成功”；
+// 返回值带上接收端状态码、请求体/响应体摘要，页面可直接排错。
 func WebhookTest(c *ginHelper.GinCtx) {
 	param, err := webhookSet(c)
 	if err != nil {
 		c.APIOutPutError(err, err.Error())
 		return
 	}
-	if err := dao.NewWebhook().SendTest(param.URL); err != nil {
-		c.APIOutPutError(nil, err.Error())
+	webhookDao := dao.NewWebhook()
+	result, sendErr := webhookDao.SendTest(param.URL, param)
+	if result == nil {
+		result = &dao.WebhookSendResult{URL: param.URL, Method: param.Method}
+	}
+	_ = webhookDao.Set(param)
+	if sendErr != nil {
+		result.OK = false
+		result.Message = sendErr.Error()
+		// 业务失败时仍返回结构化结果（含接收端原始响应），页面可直接展示排错信息
+		c.IndentedJSON(http.StatusOK, ginHelper.ResponseJson{
+			Code:      ginHelper.ErrorCode,
+			Msg:       sendErr.Error(),
+			Date:      result,
+			TimeStamp: time.Now().Unix(),
+		})
 		return
 	}
-	c.APIOutPut("", "测试消息已发送，请检查 Webhook 接收端!")
+	result.OK = true
+	if result.Message == "" {
+		result.Message = "测试消息已发送，接收端返回成功"
+	}
+	c.APIOutPut(result, "测试消息已发送，接收端返回成功")
+	return
+}
+
+// WebhookPreset 返回内置的厂商模板（企业微信/钉钉/飞书/Slack 等）。
+func WebhookPreset(c *ginHelper.GinCtx) {
+	c.APIOutPut(entity.WebhookPresets(), "")
 	return
 }
 

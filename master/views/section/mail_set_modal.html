@@ -42,18 +42,84 @@
                     <div class="form-grid">
                         <div class="field full">
                             <label>全局 Webhook URL</label>
-                            <input type="text" class="input" v-model="mail.webhook.url" placeholder="https://example.com/webhook">
-                            <div class="hint">站点未单独配置 Webhook 时，报警与恢复事件会 POST 到这个地址。</div>
+                            <input type="text" class="input" v-model="mail.webhook.url" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx">
+                            <div class="hint">站点未单独配置 Webhook 时，报警与恢复事件会推送到这个地址。</div>
+                        </div>
+                        <div class="field">
+                            <label>厂商模板</label>
+                            <select class="input" v-model="mail.webhookPresetKey" @change="mail.applyWebhookPreset($event.target.value)">
+                                <option v-for="p in mail.webhookPresets" :key="p.key" :value="p.key">{{ p.name }}</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>请求方法</label>
+                            <select class="input" v-model="mail.webhook.method">
+                                <option value="POST">POST</option>
+                                <option value="GET">GET（参数写在 URL 里）</option>
+                                <option value="PUT">PUT</option>
+                                <option value="PATCH">PATCH</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>Content-Type</label>
+                            <input type="text" class="input" v-model="mail.webhook.contentType" placeholder="application/json">
                         </div>
                         <div class="field full">
-                            <label class="check-row" style="margin:0">
-                                <span><input class="cb" type="checkbox" v-model="mail.webhook.open"> 开启全局 Webhook 通知</span>
-                            </label>
+                            <label>请求体模板（留空 = 默认 Website Monitor JSON）</label>
+                            <textarea class="input code" rows="6" v-model="mail.webhook.body"
+                                      placeholder='{"msgtype":"text","text":{"content":"{msg}"}}'></textarea>
+                            <div class="hint">
+                                占位符：<span class="num">{msg}</span> 事件描述、<span class="num">{title}</span> 标题、
+                                <span class="num">{content}</span> 完整多行文本、<span class="num">{event}</span> 事件（报警/恢复/测试）、
+                                <span class="num">{host}</span> 站点、<span class="num">{alertType}</span> 报警类型、
+                                <span class="num">{uri}</span> / <span class="num">{uriCode}</span> 地址与状态码、
+                                <span class="num">{date}</span> 时间、<span class="num">{monitorName}</span> 监测点。
+                                模板里的值会自动做 JSON 转义。
+                            </div>
                         </div>
                     </div>
+
+                    <div class="api-section">
+                        <span class="title">请求头</span>
+                        <button type="button" class="btn xs ghost" @click="mail.webhookAddRow()">
+                            <svg class="icon sm"><use href="#i-plus"/></svg>添加
+                        </button>
+                    </div>
+                    <table class="api-kv"><tbody>
+                    <tr v-for="(row, i) in mail.webhook.headerRows" :key="'wh-' + i">
+                        <td><input class="input" v-model="row.k" placeholder="Key"></td>
+                        <td><input class="input" v-model="row.v" placeholder="Value"></td>
+                        <td><button type="button" class="row-del" @click="mail.webhookRemoveRow(i)">
+                            <svg class="icon sm"><use href="#i-x"/></svg></button></td>
+                    </tr>
+                    </tbody></table>
+
+                    <div class="field" style="margin-top:10px">
+                        <label class="check-row" style="margin:0">
+                            <span><input class="cb" type="checkbox" v-model="mail.webhook.open"> 开启全局 Webhook 通知</span>
+                        </label>
+                    </div>
+
+                    <div v-if="mail.webhookTestResult" class="ip-test-result">
+                        <div>
+                            <span class="tag" :class="mail.webhookTestResult.ok ? 'ok' : 'danger'">
+                                {{ mail.webhookTestResult.ok ? '成功' : '失败' }}
+                            </span>
+                            <b style="margin-left:6px">HTTP {{ mail.webhookTestResult.code || '—' }}</b>
+                            <span class="muted" style="margin-left:6px">{{ mail.webhookTestResult.method }} · {{ mail.webhookTestResult.ms }}ms</span>
+                        </div>
+                        <div class="hint" v-if="mail.webhookTestResult.message">{{ mail.webhookTestResult.message }}</div>
+                        <div class="hint" v-if="mail.webhookTestResult.requestBody">请求体：<span class="num">{{ mail.webhookTestResult.requestBody }}</span></div>
+                        <div class="hint" v-if="mail.webhookTestResult.responseBody">接收端响应：<span class="num">{{ mail.webhookTestResult.responseBody }}</span></div>
+                    </div>
+
                     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
-                        <button type="button" class="btn secondary sm" @click="mail.testWebhook()">测试 Webhook</button>
-                        <button type="button" class="btn primary sm" @click="mail.setWebhook()">保存 Webhook</button>
+                        <button type="button" class="btn secondary sm" :disabled="mail.webhookTesting" @click="mail.testWebhook()">
+                            {{ mail.webhookTesting ? '测试中…' : '测试 Webhook' }}
+                        </button>
+                        <button type="button" class="btn primary sm" :disabled="mail.webhookSaving" @click="mail.setWebhook()">
+                            {{ mail.webhookSaving ? '保存中…' : '保存 Webhook' }}
+                        </button>
                     </div>
                 </div>
             </div>

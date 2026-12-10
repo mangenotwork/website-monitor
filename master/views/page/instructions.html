@@ -93,7 +93,9 @@
                             <b>2. 创建监测</b> —— 「站点」页 →「创建监测」，填站点地址、监测频率、慢响应阈值等；创建时会先校验站点状态码，然后立即采集一次站点信息（TDK、IP、证书、备案、Whois）。<br>
                             <b>3. 选择探针</b> —— 什么都不做也可以：master 的内置探针会自动接管监测。要真实的多地域数据，就到目标机器部署 monitor 并指向 master（见下）。<br>
                             <b>4. 配置报警邮件</b> —— 左下角「邮件与通知」填 SMTP 服务器、端口、发件人、授权码、收件人，勾选「开启邮件通知」，可先点「测试发送并保存」。<br>
-                            <b>5. 日常查看</b> —— 「面板」看整体状态，「报警」处理异常，「站点」抽屉看响应曲线/采集 URL/日志，「在线工具」做临时排查。
+                            <b>5. 日常查看</b> —— 「面板」看整体状态：站点列表里点「报警 N 条」或状态列的「报警 N」会直接跳到
+                            「报警」页，并自动按该站点筛选（页面顶部有「站点：xxx」提示条，可一键清除）；
+                            「报警」页做处理，「站点」抽屉看响应曲线/采集 URL/日志，「在线工具」做临时排查。
                         </div>
 
                         <div class="section-title">接入探针</div>
@@ -187,6 +189,16 @@
                             6. 结果通过 UDP 上报给 master，master 写入当天日志文件，并据此产生报警、聚合图表。
                         </div>
 
+                        <div class="section-title">日志怎么读</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            站点抽屉的「日志」页每行依次是：<b>时间 · 类型（Info/Alert/Error）· 阶段 · 状态码 · 耗时 · 具体 URL · 说明</b>。<br>
+                            阶段与 URL 的对应关系：<span class="num">Health</span> 是站点首页（显示为「站点首页」）；
+                            <span class="num">Random</span> 是从采集 URL 池里随机抽到的页面，行内会直接列出完整地址；
+                            <span class="num">Point</span> 是「监测点」里配置的地址。因此看到
+                            「Alert Random · 404 · 146ms · https://站点/某页面 · 请求失败，状态码:404」时，
+                            URL 就是这次真正出错的页面，鼠标悬停还能看到完整地址。
+                        </div>
+
                         <div class="section-title">内置探针与外部探针</div>
                         <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
                             master 内部会以 <span class="num">clientName=builtin</span> 启动一个探针（可在 app.yaml 用
@@ -258,12 +270,18 @@
 
                         <div class="section-title">Webhook 通知</div>
                         <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
-                            仍然在左下角「邮件与通知」里配置：填全局 Webhook URL、勾选「开启全局 Webhook 通知」，可点「测试 Webhook」先验证接收端。
-                            站点级 Webhook 在「创建监测」或「监测设置」里单独填写，<b>填写后该站点报警只发站点地址</b>，留空则使用全局地址。<br>
-                            报警与恢复事件都会以 <span class="num">POST application/json</span> 推送，字段包含
-                            <span class="num">event</span>（alert / recovery）、<span class="num">host</span>、<span class="num">alertType</span>、
-                            <span class="num">msg</span>、<span class="num">uri</span>、<span class="num">uriCode</span>、<span class="num">uriMs</span>、
-                            <span class="num">monitorName</span>、<span class="num">timestamp</span> 等。
+                            在左下角「邮件与通知」里配置。除了默认的 Website Monitor JSON，还支持按接收端要求自定义
+                            <b>请求方法（GET/POST/PUT/PATCH）</b>、<b>Content-Type</b>、<b>请求头</b>与<b>请求体模板</b>，
+                            内置企业微信、钉钉、飞书、Slack 等群机器人模板（选模板后只需填地址）。<br>
+                            请求体可用占位符：<span class="num">{msg}</span>、
+                            <span class="num">{title}</span>、<span class="num">{content}</span>（完整多行文本）、
+                            <span class="num">{event}</span>、<span class="num">{host}</span>、<span class="num">{alertType}</span>、
+                            <span class="num">{uri}</span>、<span class="num">{uriCode}</span>、<span class="num">{date}</span>、
+                            <span class="num">{monitorName}</span> 等，插入 JSON 时会自动转义。<br>
+                            点「测试 Webhook」会真实发送一次，并显示 <b>HTTP 状态码、请求体、接收端原始响应</b>；
+                            企业微信/钉钉/飞书这类「HTTP 200 但 errcode/code 非 0」的失败也会如实报错（例如无效 key 返回 93000）。<br>
+                            站点级 Webhook 在「创建监测」或「监测设置」里单独填写 URL，<b>填写后该站点报警只发站点地址</b>，留空用全局；
+                            方法/请求头/模板统一取全局配置（不勾选「开启全局通知」也可以，只要保存了模板，站点级同样按模板发送）。<br>
                             出于安全考虑，Webhook 默认禁止内网/回环/云元数据地址；内网接收端需要在 <span class="num">app.yaml</span> 设置 <span class="num">allowPrivateTargets: true</span>。
                         </div>
 
@@ -285,9 +303,9 @@
                             <tbody>
                             <tr><td>TDK 与图标</td><td>页面 URL</td><td>Title、Description、Keywords 与 favicon</td></tr>
                             <tr><td>站点信息</td><td>域名</td><td>标题、DNS、IP 属地、证书、备案、Whois 一次采集</td></tr>
-                            <tr><td>IP 属地</td><td>IP</td><td>地理位置与运营商；内置离线库（数据 2026.12），可在「IP 属地设置」切换阿里云/腾讯云/百度云/自定义接口</td></tr>
+                            <tr><td>IP 属地</td><td>IP / 域名 / 完整 URL</td><td>地理位置与运营商；输入可带 http/https（自动去协议、端口、路径）；内置离线库（数据 2026.12），可在「IP 属地设置」切换阿里云/腾讯云/百度云/自定义接口</td></tr>
                             <tr><td>DNS 查询</td><td>域名</td><td>本机与多个公共 DNS 的 A/AAAA/CNAME、耗时、状态与是否 CDN；可一键检测服务器可用性</td></tr>
-                            <tr><td>在线 Ping</td><td>IP/域名</td><td>连续 4 次 ICMP 探测的耗时</td></tr>
+                            <tr><td>在线 Ping</td><td>IP / 域名 / 完整 URL</td><td>连续 4 次 ICMP 探测；输入可带 http/https（自动去协议/端口/路径并解析成 IP），结果会显示目标与实际探测 IP</td></tr>
                             <tr><td>Whois</td><td>域名</td><td>注册信息与 IANA 根服务器响应</td></tr>
                             <tr><td>ICP备案号提取</td><td>域名</td><td>抓取网页公示信息提取 ICP 备案号（非官方核验），并附带公司信息、地址与联系方式；可开深度抓取</td></tr>
                             <tr><td>SSL 证书</td><td>https:// URL</td><td>有效期、颁发者、公钥与签名算法、备用域名</td></tr>
@@ -298,8 +316,9 @@
                         <div class="section-title" style="margin-top:0">IP 属地数据</div>
                         <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
                             默认使用随 master 二进制一起分发的内置离线库（无需联网、无配额），数据更新至 <b>2026 年 12 月</b>，
-                            建议每半年到一年重新生成一次；对精度有更高要求时，在工具页「IP 属地设置」里切换为：
+                            建议每半年到一年重新生成一次；对精度有更高要求时，在「IP 属地设置」里切换为：
                             阿里云（appcode）、腾讯云（key）、百度云（ak）或自定义 HTTP 接口。<br>
+                            <b>入口</b>：① 在线工具 → 「IP 属地」→ 输入框右侧的「IP 属地设置」按钮（不查询也能看到）；② 左侧菜单「邮件与通知」下面的「IP 属地配置」（工具页直接弹窗，其它页面跳到工具页并打开弹窗）；③ 右上角头像菜单 →「IP 属地设置」。<br>
                             自定义接口支持 URL 模板（<span class="num">{ip}</span> / <span class="num">{密钥占位符}</span>）、
                             GET/POST、自定义请求头与 Query、JSON 提取路径（如 <span class="num">result.ad_info.province</span>），
                             纯文本接口会按整段返回作为地址；填好后可先「测试」查看解析结果与原始响应，再保存即时生效。<br>

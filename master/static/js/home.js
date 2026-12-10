@@ -142,7 +142,9 @@ const app = createApp({
         },
 
         alertsOfSite: function (hostId) {
-            location.href = "/alert?host=" + hostId;
+            if (!hostId) return;
+            // 直接赋值 location.href：即使外层元素拦截了 <a> 的默认跳转也能保证进入报警页
+            location.href = "/alert?host=" + encodeURIComponent(hostId);
         },
 
         openEditWebsiteConf: function (hostId) {

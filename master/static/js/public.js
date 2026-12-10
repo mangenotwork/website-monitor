@@ -160,6 +160,13 @@ const UI = {
         try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
     },
 
+    // 侧边栏「IP 属地配置」：当前页有设置弹窗就直接打开，否则回退到 href（跳转工具页并自动打开）
+    openIPLocSettings() {
+        const el = document.getElementById('ipLocModal');
+        if (!el || typeof bootstrap === 'undefined' || !bootstrap.Modal) return true;
+        bootstrap.Modal.getOrCreateInstance(el).show();
+        return false;
+    },
     closeDrawers() {
         const back = this.lastFocus;
         this.lastFocus = null;
@@ -1123,7 +1130,7 @@ function newAlertDetail() {
 
 /* -------------------------------------------------------------------------- */
 
-let Mail = {
+let Mail = Vue.reactive({
     init: { api: "/api/mail/init", data: false },
     param: {
         host: "smtp.qq.com",
@@ -1138,10 +1145,23 @@ let Mail = {
     sendApi: "/api/mail/sendTest",
 
     // 全局 Webhook：未单独配置 webhookUrl 的站点报警时调用
-    webhook: { url: "", open: false },
+    // 支持自定义方法/请求头/请求体，适配企业微信、钉钉、飞书、Slack 等群机器人
+    webhook: {
+        url: "", open: false,
+        method: "POST",
+        contentType: "application/json",
+        headerRows: [],
+        body: "",
+    },
     webhookInfoApi: "/api/webhook/info",
     webhookSetApi: "/api/webhook/conf",
     webhookTestApi: "/api/webhook/test",
+    webhookPresetApi: "/api/webhook/preset",
+    webhookPresets: [],
+    webhookPresetKey: "default",
+    webhookTestResult: null,
+    webhookTesting: false,
+    webhookSaving: false,
 
     toListJoin: function (toList) {
         return Array.isArray(toList) ? toList.join(";") : toList;
@@ -1168,33 +1188,106 @@ let Mail = {
         const self = this;
         new Utils().AjaxGet(this.webhookInfoApi, function (data) {
             if (data.code === 0 && data.data) {
-                self.webhook = {
-                    url: data.data.url || "",
-                    open: data.data.open === true,
-                };
+                self.webhook = self.webhookFrom(data.data);
             }
         });
+        if (this.webhookPresets.length === 0) {
+            new Utils().AjaxGet(this.webhookPresetApi, function (data) {
+                if (data.code === 0 && Array.isArray(data.data)) self.webhookPresets = data.data;
+            });
+        }
+    },
+
+    // webhookFrom / webhookPayload：后端配置（header map）与页面表单（headerRows）互转
+    webhookFrom: function (cfg) {
+        const c = cfg || {};
+        const rows = [];
+        if (c.header) {
+            Object.keys(c.header).forEach(function (k) { rows.push({ k: k, v: c.header[k] }); });
+        }
+        return {
+            url: c.url || "",
+            open: c.open === true,
+            method: c.method || "POST",
+            contentType: c.contentType || "application/json",
+            headerRows: rows,
+            body: c.body || "",
+        };
+    },
+
+    webhookPayload: function () {
+        const w = this.webhook;
+        const header = {};
+        (w.headerRows || []).forEach(function (row) {
+            const key = (row.k || "").trim();
+            if (key) header[key] = row.v == null ? "" : String(row.v);
+        });
+        return {
+            url: (w.url || "").trim(),
+            open: w.open === true,
+            method: w.method || "POST",
+            contentType: (w.contentType || "").trim(),
+            header: header,
+            body: w.body || "",
+        };
+    },
+
+    webhookAddRow: function () {
+        if (!this.webhook.headerRows) this.webhook.headerRows = [];
+        this.webhook.headerRows.push({ k: "", v: "" });
+    },
+
+    webhookRemoveRow: function (i) {
+        const arr = this.webhook.headerRows;
+        if (!arr) return;
+        if (arr.length === 1) arr.splice(i, 1, { k: "", v: "" });
+        else arr.splice(i, 1);
+    },
+
+    // 应用厂商模板：只替换方法/Content-Type/请求体，保留已填的 URL 与请求头
+    applyWebhookPreset: function (key) {
+        const preset = (this.webhookPresets || []).filter(function (p) { return p.key === key; })[0];
+        if (!preset) return;
+        this.webhookPresetKey = key;
+        this.webhook.method = preset.method || "POST";
+        this.webhook.contentType = preset.contentType || "";
+        this.webhook.body = preset.body || "";
+        this.webhookTestResult = null;
+        if (preset.note) UI.toast(preset.note);
     },
 
     setWebhook: function () {
         const self = this;
-        new Utils().AjaxPost(this.webhookSetApi, {
-            url: (self.webhook.url || "").trim(),
-            open: self.webhook.open === true,
-        }, function (data) {
+        if (!(self.webhook.url || "").trim()) { UI.toast("请填写 Webhook URL"); return; }
+        self.webhookSaving = true;
+        new Utils().AjaxPost(this.webhookSetApi, this.webhookPayload(), function (data) {
+            self.webhookSaving = false;
             UI.toast(data.msg || '');
             if (data.code === 0) self.getWebhook();
+        }, function () {
+            self.webhookSaving = false;
+            UI.toast("保存失败");
         });
     },
 
     testWebhook: function () {
         const self = this;
-        new Utils().AjaxPost(this.webhookTestApi, {
-            url: (self.webhook.url || "").trim(),
-            open: self.webhook.open === true,
-        }, function (data) {
-            UI.toast(data.msg || '');
-            if (data.code === 0) self.getWebhook();
+        if (!(self.webhook.url || "").trim()) { UI.toast("请填写 Webhook URL"); return; }
+        self.webhookTesting = true;
+        self.webhookTestResult = null;
+        new Utils().AjaxPost(this.webhookTestApi, this.webhookPayload(), function (data) {
+            self.webhookTesting = false;
+            // 失败时后端也会带 data（含接收端原始响应），方便直接看原因
+            self.webhookTestResult = data.data || null;
+            if (data.code === 0) {
+                UI.toast(data.msg || "测试消息已发送");
+                self.getWebhook();
+            } else {
+                UI.toast(data.msg || "测试失败");
+            }
+        }, function () {
+            self.webhookTesting = false;
+            UI.toast("测试失败：请求没有到达后端");
         });
     },
 
@@ -1221,7 +1314,7 @@ let Mail = {
             if (data.code === 0) self.getInfo();
         });
     }
-};
+});
 
 /* -------------------------------------------------------------------------- */
 

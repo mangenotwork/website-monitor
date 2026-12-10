@@ -18,16 +18,21 @@ const (
 	icpTypePolice  = "公安备案"
 )
 
-// 省份简称字符集（需求给定），用于识别备案号前缀。
-const provinceChars = "京津冀沪渝冀豫云辽黑湘皖鲁苏浙赣鄂桂甘晋陕吉闽贵粤川青藏琼宁新蒙港澳台"
+// 省份简称字符集（需求给定），并补充 ICP 备案号里常见的古称/别名。
+// 例：四川常用“川”，但不少站点写“蜀”；贵州写“黔”、云南写“滇”、陕西写“秦”、甘肃写“陇”。
+// 只补充“前缀字符”，不影响号码本身的解析。
+const provinceChars = "京津冀沪渝冀豫云辽黑湘皖鲁苏浙赣鄂桂甘晋陕吉闽贵粤川青藏琼宁新蒙港澳台" +
+	"蜀黔滇秦陇"
 
 var (
+	// 省份前缀可选：写成“蜀ICP备…”或直接“ICP备…”都能命中，
+	// 避免因为不认识的省份别名而整条漏掉。
 	// 京ICP备12345678号(-1)
-	reICPBeian = regexp.MustCompile(`[` + provinceChars + `]\s*I\s*C\s*P\s*备\s*\d{8,10}\s*号(?:\s*-\s*\d+)?`)
+	reICPBeian = regexp.MustCompile(`(?:[` + provinceChars + `]\s*)?I\s*C\s*P\s*备\s*\d{8,10}\s*号(?:\s*-\s*\d+)?`)
 	// 沪ICP证15000001号
-	reICPLicense = regexp.MustCompile(`[` + provinceChars + `]\s*I\s*C\s*P\s*证\s*\d{5,}\s*号`)
+	reICPLicense = regexp.MustCompile(`(?:[` + provinceChars + `]\s*)?I\s*C\s*P\s*证\s*\d{5,}\s*号`)
 	// 京公网安备11010802030001号
-	reICPPolice = regexp.MustCompile(`[` + provinceChars + `]?\s*公\s*网\s*安\s*备\s*\d{14}\s*号`)
+	reICPPolice = regexp.MustCompile(`(?:[` + provinceChars + `]\s*)?公\s*网\s*安\s*备\s*\d{14}\s*号`)
 	// 兜底：8-10 位数字 + 可选 -N（缺少 ICP 前缀时用上下文补全）
 	reICPFallback = regexp.MustCompile(`\b\d{8,10}(?:-\d+)?\b`)
 
@@ -36,9 +41,13 @@ var (
 	reMobile   = regexp.MustCompile(`\b(?:1[3-9]\d{9})\b`)
 	reTollFree = regexp.MustCompile(`\b(?:400|800)[- ]?\d{3,5}[- ]?\d{3,6}\b`)
 	reLandline = regexp.MustCompile(`\b0\d{2,3}[- ]\d{5,8}(?:[- ]\d{1,3})?\b`)
-	reCompany  = regexp.MustCompile(`[\p{Han}A-Za-z0-9（）()·]{2,40}(?:有限公司|股份有限公司|集团|研究院|设计院|事务所|工作室|中心|协会|学会)`)
-	reAddress  = regexp.MustCompile(`(?:中国)?[\p{Han}]{2,}(?:省|自治区|特别行政区)[\p{Han}]{0,}(?:市|州|盟)?[\p{Han}]{0,}(?:区|县|旗)?[\p{Han}]{0,}(?:路|街|大道|巷|胡同|园区|大厦|广场|中心)[\p{Han}0-9A-Za-z]{0,}(?:号|栋|楼|层|室)?`)
-	reContact  = regexp.MustCompile(`(?:联系人|负责人|Contact\s*(?:Person)?)[:：\s]*([\p{Han}]{2,4}|[A-Za-z]{2,8})`)
+	reCompany  = regexp.MustCompile(`[\p{Han}A-Za-z0-9（）()·]{2,40}(?:有限责任公司|股份有限公司|有限公司|集团|研究院|设计院|事务所|工作室|中心|协会|学会)`)
+	// 地址：省市前缀可选（“深圳市南山区…”这类不带“省”的写法很常见），但必须含街道/园区等关键词，
+	// 避免把普通句子误判为地址；末尾容错 号/栋/楼/层/室。
+	reAddress = regexp.MustCompile(`(?:[\p{Han}]{2,6}(?:省|自治区|特别行政区))?[\p{Han}]{2,8}(?:市|州|盟)[\p{Han}]{0,8}(?:区|县|旗)?[\p{Han}]{0,10}(?:路|街道|街|大道|巷|胡同|园区|科技园|工业园|生态园|大厦|广场|中心|花园|工业区|园)[\p{Han}0-9A-Za-z]{0,20}(?:号|栋|楼|层|室)?`)
+	reContact = regexp.MustCompile(`(?:联系人|负责人|Contact\s*(?:Person)?)[:：\s]*([\p{Han}]{2,4}|[A-Za-z]{2,8})`)
+	// 用于判断公司名是否紧邻备案号/版权声明（提升提取准确率）
+	reICPNear = regexp.MustCompile(`I\s*C\s*P\s*备|公\s*网\s*安\s*备|I\s*C\s*P\s*证`)
 )
 
 // parseHTML 用 x/net/html 解析页面：返回整页文本、标题、footer 区域文本、备案链接容器文本与链接。
@@ -517,35 +526,141 @@ func mergeContact(info *entity.ICPInfo, values map[string]string) {
 	}
 }
 
-// extractCompany 提取第一个像公司名的片段。
+// extractCompany 提取最适合作为“主办单位”的公司名。
+// 页面里经常同时出现客户 logo 墙（绿联、京东方…）、分支“深圳运营中心”等干扰项，
+// 因此按「后缀权重 + 是否紧邻版权声明/备案号 + 名称长度」综合打分，取最高分。
 func extractCompany(text string) string {
-	for _, raw := range reCompany.FindAllString(text, -1) {
-		c := strings.TrimSpace(raw)
-		c = strings.Trim(c, "©®™|-_·,，。:：()（）[]【】 ")
-		c = strings.TrimPrefix(c, "版权所有")
-		c = strings.TrimSpace(c)
-		if len([]rune(c)) < 4 {
-			continue
-		}
-		// 过滤“某某中心”这类过于泛化的词
-		if strings.HasPrefix(c, "网站") || strings.HasPrefix(c, "服务") {
-			continue
-		}
-		return c
+	locs := reCompany.FindAllStringIndex(text, -1)
+	if len(locs) == 0 {
+		return ""
 	}
-	return ""
+
+	best, bestScore := "", -1<<30
+	for _, loc := range locs {
+		name := cleanCompanyName(text[loc[0]:loc[1]])
+		if name == "" {
+			continue
+		}
+		score := companyScore(name, text, loc[0], loc[1])
+		if score > bestScore {
+			best, bestScore = name, score
+		}
+	}
+	return best
 }
 
-// findAddress 提取公司地址：优先“地址：xxx”，否则用结构化地址正则。
+// cleanCompanyName 去掉粘连的前后缀字符。
+func cleanCompanyName(raw string) string {
+	c := strings.TrimSpace(raw)
+	c = strings.Trim(c, "©®™|-_·,，。:：()（）[]【】/\\ ")
+	for _, prefix := range []string{"版权所有", "版权", "公司名称"} {
+		c = strings.TrimPrefix(c, prefix)
+	}
+	c = strings.Trim(c, "：: ")
+	if len([]rune(c)) < 4 {
+		return ""
+	}
+	// 过于泛化的词不作为公司名
+	for _, bad := range []string{"网站", "服务", "我们的"} {
+		if strings.HasPrefix(c, bad) {
+			return ""
+		}
+	}
+	return c
+}
+
+// companyScore 给候选公司名打分。
+func companyScore(name, text string, start, end int) int {
+	runes := []rune(name)
+	score := 0
+
+	switch {
+	case strings.Contains(name, "有限责任公司"), strings.Contains(name, "股份有限公司"), strings.Contains(name, "有限公司"):
+		score += 60
+	case strings.Contains(name, "集团"):
+		score += 35
+	case strings.Contains(name, "研究院"), strings.Contains(name, "设计院"),
+		strings.Contains(name, "事务所"), strings.Contains(name, "工作室"),
+		strings.Contains(name, "协会"), strings.Contains(name, "学会"):
+		score += 25
+	default:
+		// “XX中心”这类多半是分支/园区名，降权
+		score -= 25
+	}
+
+	// 名称长度轻微加权（真实公司名一般 8-20 字）
+	lenScore := len(runes)
+	if lenScore > 20 {
+		lenScore = 20
+	}
+	score += lenScore
+
+	// 上下文：前面紧跟“版权所有/©”，或附近有备案号，最可能是主办单位
+	before := windowBefore(text, start, 24)
+	if strings.Contains(before, "版权") {
+		score += 35
+	}
+	if strings.Contains(before, "©") {
+		score += 15
+	}
+	around := sliceWindow(text, start, end, 120)
+	if reICPNear.MatchString(around) {
+		score += 45
+	}
+	return score
+}
+
+// windowBefore 返回 start 之前最多 n 字节的文本。
+func windowBefore(text string, start, n int) string {
+	if start <= 0 {
+		return ""
+	}
+	s := start - n
+	if s < 0 {
+		s = 0
+	}
+	return text[s:start]
+}
+
+// sliceWindow 返回 [start-n, end+n] 的文本窗口。
+func sliceWindow(text string, start, end, n int) string {
+	s := start - n
+	if s < 0 {
+		s = 0
+	}
+	e := end + n
+	if e > len(text) {
+		e = len(text)
+	}
+	return text[s:e]
+}
+
+// findAddress 提取公司地址：优先“公司地址/地址：xxx”，并能带出多个分支地址（用“；”连接）。
 func findAddress(text string) string {
-	for _, label := range []string{"公司地址", "联系地址", "地址", "Address"} {
+	for _, label := range []string{"公司地址", "联系地址", "办公地址", "地址", "Address"} {
 		idx := strings.Index(text, label)
 		if idx < 0 {
 			continue
 		}
-		rest := text[idx+len(label):]
-		rest = strings.TrimLeft(rest, "：: ")
-		if v := cutAt(rest, 80); v != "" && len([]rune(v)) >= 6 {
+		rest := strings.TrimLeft(text[idx+len(label):], "：: ")
+		// 先按结构化地址抽取多个分支，最多 3 个（页脚常重复整块内容，需要去重）
+		if addrs := reAddress.FindAllString(rest, 8); len(addrs) > 0 {
+			parts := make([]string, 0, 3)
+			for _, a := range addrs {
+				v := strings.TrimSpace(a)
+				if v == "" || len([]rune(v)) < 8 || containsString(parts, v) {
+					continue
+				}
+				parts = append(parts, v)
+				if len(parts) == 3 {
+					break
+				}
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, "；")
+			}
+		}
+		if v := cutAt(rest, 60); v != "" && len([]rune(v)) >= 6 {
 			return v
 		}
 	}
@@ -569,6 +684,16 @@ func cutAt(s string, max int) string {
 		out = append(out, r)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// containsString 判断切片里是否已有该字符串。
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // findContactPerson 提取联系人。

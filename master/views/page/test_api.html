@@ -84,7 +84,8 @@
                         <p>集合内可以编排多个用例、断言与变量提取</p>
                     </div>
                 </div>
-                <button type="button" class="panel-foot" :disabled="!currentCollection" @click="newCase()">
+                <button type="button" class="panel-foot action" :disabled="!currentCollection"
+                        :title="currentCollection ? '为当前集合新建一个用例' : '请先选择一个集合'" @click="newCase()">
                     <svg class="icon sm"><use href="#i-plus"/></svg>新建用例
                 </button>
             </section>

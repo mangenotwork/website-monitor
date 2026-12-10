@@ -109,9 +109,10 @@ func API() {
 	api.POST("/mail/sendTest", ginHelper.Handle(handler.MailSendTest)) // 测试发生邮件
 
 	// webhook
-	api.GET("/webhook/info", ginHelper.Handle(handler.WebhookInfo))  // 获取全局 Webhook 配置
-	api.POST("/webhook/conf", ginHelper.Handle(handler.WebhookConf)) // 保存全局 Webhook 配置
-	api.POST("/webhook/test", ginHelper.Handle(handler.WebhookTest)) // 保存并发送测试消息
+	api.GET("/webhook/info", ginHelper.Handle(handler.WebhookInfo))     // 获取全局 Webhook 配置
+	api.POST("/webhook/conf", ginHelper.Handle(handler.WebhookConf))    // 保存全局 Webhook 配置
+	api.POST("/webhook/test", ginHelper.Handle(handler.WebhookTest))    // 保存并发送测试消息
+	api.GET("/webhook/preset", ginHelper.Handle(handler.WebhookPreset)) // 厂商模板（企业微信/钉钉/飞书/Slack）
 
 	// alert
 	api.GET("/alert/list", ginHelper.Handle(handler.AlertList))               // 报警列表

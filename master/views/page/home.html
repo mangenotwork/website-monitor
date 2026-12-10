@@ -83,7 +83,7 @@
                             </td>
                             <td>
                                 <a v-if="item.state === 2" class="status danger" :href="'/alert?host=' + item.hostID"
-                                   @click.stop title="查看该站点报警">
+                                   @click.stop="alertsOfSite(item.hostID)" title="查看该站点报警">
                                     <i class="dot"></i>报警 {{ item.alertCount }}
                                 </a>
                                 <span v-else-if="item.state === 1" class="status ok"><i class="dot ok"></i>正常</span>
@@ -92,9 +92,15 @@
                             <td class="num muted">{{ item.monitorRate }}s</td>
                             <td class="num muted" style="max-width:190px;overflow:hidden;text-overflow:ellipsis">{{ item.contrastUrl }}</td>
                             <td class="num muted">{{ item.ping }}</td>
-                            <td>
-                                <a v-if="item.alertCount > 0" class="tag danger" :href="'/alert?host=' + item.hostID"
-                                   @click.stop title="查看该站点报警">{{ item.alertCount }} 条</a>
+                            <td @click.stop>
+                                <!-- 整个单元格可点：告警数 → 报警页并按该站点筛选 -->
+                                <a v-if="item.alertCount > 0" class="alert-cell-link"
+                                   :href="'/alert?host=' + item.hostID"
+                                   @click.stop="alertsOfSite(item.hostID)"
+                                   :title="'查看 ' + shortHost(item.host) + ' 的全部报警'">
+                                    <span class="tag danger">{{ item.alertCount }} 条</span>
+                                    <svg class="icon sm"><use href="#i-chevron-r"/></svg>
+                                </a>
                                 <span v-else class="muted">—</span>
                             </td>
                             <td @click.stop>

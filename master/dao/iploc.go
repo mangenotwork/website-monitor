@@ -159,7 +159,14 @@ func ResolveIP(rawIP string) *iploc.Result {
 		return &iploc.Result{Level: "unknown", Message: "IP 为空"}
 	}
 
-	if cached := readIPLocCache(ip); cached != nil {
+	// 输入可能带协议/端口/路径（https://a.com/x），先归一化再做缓存键，
+	// 这样同一个域名/URL 重复查询不会每次都重新解析 DNS。
+	key := iploc.NormalizeTarget(ip)
+	if key == "" {
+		key = ip
+	}
+
+	if cached := readIPLocCache(key); cached != nil {
 		cached.CacheHit = true
 		return cached
 	}
@@ -167,6 +174,10 @@ func ResolveIP(rawIP string) *iploc.Result {
 	res := iploc.Default().Resolve(ip)
 	if res != nil && res.Address != "" && res.IP != "" {
 		writeIPLocCache(res)
+		if key != res.IP {
+			// 额外按用户输入（域名/URL）存一份，便于下次直接命中
+			writeIPLocCacheAs(key, res)
+		}
 	}
 	return res
 }
@@ -200,14 +211,19 @@ func readIPLocCache(ip string) *iploc.Result {
 
 // writeIPLocCache 写入持久化缓存；只缓存成功结果。
 func writeIPLocCache(res *iploc.Result) {
-	if res == nil || res.Address == "" {
+	writeIPLocCacheAs(res.IP, res)
+}
+
+// writeIPLocCacheAs 以指定 key 写入缓存（key 可以是解析后的 IP，也可以是用户输入的域名/URL）。
+func writeIPLocCacheAs(key string, res *iploc.Result) {
+	if res == nil || res.Address == "" || key == "" {
 		return
 	}
 	raw, err := json.Marshal(res)
 	if err != nil {
 		return
 	}
-	if err := DB.Set(IPLocTable, res.IP, string(raw)); err != nil {
+	if err := DB.Set(IPLocTable, key, string(raw)); err != nil {
 		log.Debug("写入 IP 属地缓存失败: ", err)
 	}
 }

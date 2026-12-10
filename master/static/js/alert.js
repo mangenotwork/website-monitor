@@ -38,6 +38,13 @@ const app = createApp({
         unread() { return this.alerts.unread; },
         hostCount() { return this.alerts.hosts.length; },
         hosts() { return this.alerts.hosts; },
+        // 当前筛选站点的可读域名（下拉为 hostId，提示条要显示域名）
+        hostFilterHost() {
+            const id = this.hostFilter;
+            if (!id) return "";
+            const hit = this.alerts.hosts.filter(function (h) { return h.id === id; })[0];
+            return hit ? hit.host : "";
+        },
         counts() { return this.alerts.counts; },
         // 服务端已经完成筛选与排序，这里只做别名，模板无需改动
         filtered() { return this.alerts.list; },
@@ -216,6 +223,12 @@ const app = createApp({
         onHostChange: function () {
             this.syncUrl();
             this.getList(true);
+        },
+
+        // clearHostFilter 清除站点筛选，回到全部站点
+        clearHostFilter: function () {
+            this.hostFilter = "";
+            this.onHostChange();
         },
 
         syncUrl: function () {

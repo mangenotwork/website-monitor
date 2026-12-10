@@ -39,6 +39,11 @@
                     <label class="stress-check" v-if="active === 5" style="white-space:nowrap" title="额外抓取 about/contact/help 等页面，耗时更长但更容易找到备案号与联系方式">
                         <input class="cb" type="checkbox" v-model="icpDeep">深度抓取
                     </label>
+                    <!-- IP 属地设置入口：不查询也要能看见（内置库/阿里云/腾讯云/百度云/自建接口） -->
+                    <button type="button" class="btn secondary" v-if="active === 2" @click="openIPLocModal()"
+                            title="切换 IP 属地数据源：内置离线库 / 阿里云 / 腾讯云 / 百度云 / 自建 HTTP 接口">
+                        <svg class="icon sm"><use href="#i-settings"/></svg>IP 属地设置
+                    </button>
                     <button type="button" class="btn primary" @click="submit" :disabled="loading">
                         {{ loading ? '查询中…' : '查询' }}
                     </button>
@@ -66,6 +71,11 @@
                     <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>
                     <h4>输入内容后开始查询</h4>
                     <p>{{ current.desc }}</p>
+                    <p v-if="active === 2" style="margin-top:10px;font-size:12px;color:var(--text-2)">
+                        需要更高精度？点上方「IP 属地设置」可改用
+                        <b>阿里云</b> / <b>腾讯云</b> / <b>百度云</b> 或 <b>自建 HTTP 接口</b>；
+                        默认内置离线库数据更新至 {{ ipLocMeta.offline.version || '2026.12' }}。
+                    </p>
                 </div>
 
                 <template v-else>
@@ -100,6 +110,7 @@
                         </div>
                         <div style="font-size:18px;font-weight:500">{{ result[2].address || result[2].message || '未获取到属地' }}</div>
                         <div class="kv-grid" style="margin-top:10px">
+                            <div class="kv"><span class="k">查询 IP</span><span class="v">{{ result[2].ip || '—' }}</span></div>
                             <div class="kv"><span class="k">国家/地区</span><span class="v">{{ result[2].country || '—' }}</span></div>
                             <div class="kv"><span class="k">省</span><span class="v">{{ result[2].province || '—' }}</span></div>
                             <div class="kv"><span class="k">市</span><span class="v">{{ result[2].city || '—' }}</span></div>
@@ -264,21 +275,39 @@
                     </div>
 
                     <!-- Ping -->
-                    <div v-if="active === 6" class="table-wrap">
-                        <table class="tbl">
-                            <thead><tr><th style="width:60px">#</th><th>时间</th><th style="width:110px">结果</th><th style="width:120px">耗时</th></tr></thead>
-                            <tbody>
-                            <tr v-for="p in (result[6] || [])" :key="p.item">
-                                <td class="num muted">{{ p.item }}</td>
-                                <td class="num muted">{{ p.date }}</td>
-                                <td>
-                                    <span v-if="p.err" class="tag danger">失败</span>
-                                    <span v-else class="tag ok">可达</span>
-                                </td>
-                                <td class="num">{{ p.ms }}</td>
-                            </tr>
-                            </tbody>
-                        </table>
+                    <div v-if="active === 6">
+                        <div class="result-meta" style="margin:0 0 10px">
+                            <span><i class="dot" :class="result[6].error ? 'danger' : 'ok'"></i>
+                                {{ result[6].error ? '探测未执行' : '已执行 4 次 ICMP 探测' }}
+                            </span>
+                            <span>目标 <b>{{ result[6].target || '—' }}</b></span>
+                            <span v-if="result[6].ip">IP <b>{{ result[6].ip }}</b></span>
+                            <span>可达 <b>{{ pingOkCount(result[6]) }}</b> / 4</span>
+                        </div>
+                        <div class="note" v-if="result[6].error" style="margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[6].error }}</span>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="tbl">
+                                <thead><tr><th style="width:60px">#</th><th>时间</th><th style="width:110px">结果</th><th style="width:120px">耗时</th><th>说明</th></tr></thead>
+                                <tbody>
+                                <tr v-for="p in (result[6].list || [])" :key="p.item">
+                                    <td class="num muted">{{ p.item }}</td>
+                                    <td class="num muted">{{ p.date }}</td>
+                                    <td>
+                                        <span v-if="p.err" class="tag danger">失败</span>
+                                        <span v-else class="tag ok">可达</span>
+                                    </td>
+                                    <td class="num">{{ p.ms }}</td>
+                                    <td class="muted">{{ p.err || '—' }}</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="hint" style="padding:8px 14px;margin:0">
+                            支持 IP、域名和带 http/https 的完整地址（自动去协议、端口、路径并解析成 IP 后再探测）。
+                        </div>
                     </div>
 
                     <!-- SSL -->

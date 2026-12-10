@@ -167,6 +167,10 @@ func TestMonitorRseSecondaryAlertCooldown(t *testing.T) {
 	if alerts[0].UriType != "Random" {
 		t.Fatalf("报警类型异常: %+v", alerts[0])
 	}
+	// Random 报警必须保留具体被监测的 URL，否则页面上只知道“Random”却不知道该修哪个页面
+	if alerts[0].Uri != "https://a.com/x" {
+		t.Fatalf("Random 报警 Uri 丢失: %+v", alerts[0])
+	}
 
 	// Random 不参与站点当前状态
 	statuses, _ := dao.GetMonitorStatuses()

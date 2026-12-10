@@ -118,3 +118,32 @@ func TestIPLocMeta(t *testing.T) {
 		t.Fatalf("meta 字段异常: %+v", meta)
 	}
 }
+
+// 带协议/端口/路径的输入也要能解析，并按归一化后的键命中缓存。
+func TestResolveIPURLInput(t *testing.T) {
+	cleanup := initAPITestDB(t, "_iploc_url_input")
+	defer cleanup()
+
+	if _, err := SaveIPLocConfig(iploc.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+
+	res := ResolveIP("http://127.0.0.1:8080/x?y=1")
+	if res == nil || res.IP != "127.0.0.1" {
+		t.Fatalf("URL 输入未归一化: %+v", res)
+	}
+	if res.Address == "" {
+		t.Fatalf("URL 输入没有属地结果: %+v", res)
+	}
+
+	second := ResolveIP("http://127.0.0.1:8080/x?y=1")
+	if second == nil || !second.CacheHit {
+		t.Fatalf("同一 URL 第二次查询应命中缓存: %+v", second)
+	}
+
+	// 另一种写法（带 https、不同路径）归一化后也是同一个键
+	third := ResolveIP("https://127.0.0.1/other")
+	if third == nil || !third.CacheHit {
+		t.Fatalf("归一化后的同一目标应命中缓存: %+v", third)
+	}
+}

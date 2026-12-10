@@ -282,24 +282,87 @@ func (r *Result) Text() string {
 	return r.Message
 }
 
-// normalizeIP 把输入整理成可查询的 IP（去掉端口、IPv6 方括号）。
-// 非 IP 输入（域名）也允许，交由上层解析。
-func normalizeIP(raw string) string {
+// NormalizeTarget 把用户输入整理成可查询的目标（IP 或域名）。
+//
+// 工具页可能被直接粘进整条 URL，例如 https://www.ecosmos.vip、http://a.com:8080/x?y=1，
+// 这些都必须先去掉协议、端口、路径与查询串，否则交给 DNS 解析会直接失败。
+// 返回：合法 IP 用标准写法（IPv6 去掉方括号），域名转小写，无法识别时返回清理后的字符串。
+func NormalizeTarget(raw string) string {
 	s := strings.TrimSpace(raw)
+	s = strings.Trim(s, "\"'")
 	if s == "" {
 		return ""
 	}
-	if strings.HasPrefix(s, "[") && strings.Contains(s, "]") {
-		if host, _, err := net.SplitHostPort(s); err == nil {
-			return strings.Trim(host, "[]")
+
+	// 1) 去掉协议（http:// https:// 以及其它 xxx://）
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	} else if strings.HasPrefix(s, "//") {
+		s = s[2:]
+	}
+
+	// 2) 去掉 path / query / fragment
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+
+	// 3) IPv6 [::1] / [::1]:8080
+	if strings.HasPrefix(s, "[") {
+		if end := strings.Index(s, "]"); end > 0 {
+			host := s[1:end]
+			if ip := net.ParseIP(host); ip != nil {
+				return ip.String()
+			}
+			return strings.ToLower(host)
 		}
-		return strings.Trim(s, "[]")
+	}
+
+	// 4) 纯 IP（含 IPv4 与不带方括号的 IPv6）
+	if ip := net.ParseIP(s); ip != nil {
+		return ip.String()
+	}
+
+	// 5) host:port（端口必须是数字，否则当成未知输入原样返回）
+	if host, port, err := net.SplitHostPort(s); err == nil && isNumericPort(port) {
+		if ip := net.ParseIP(host); ip != nil {
+			return ip.String()
+		}
+		return strings.ToLower(host)
+	}
+	// 不带方括号但含多个冒号：按 IPv6 原样保留
+	if strings.Count(s, ":") > 1 {
+		return s
+	}
+	// 单冒号且右侧是数字：去掉端口（兼容 www.example.com:8080 这种没有方括号的写法）
+	if i := strings.LastIndex(s, ":"); i > 0 && isNumericPort(s[i+1:]) {
+		s = s[:i]
 	}
 	if ip := net.ParseIP(s); ip != nil {
 		return ip.String()
 	}
-	if host, _, err := net.SplitHostPort(s); err == nil {
-		return strings.Trim(host, "[]")
+
+	s = strings.TrimSuffix(s, ".")
+	return strings.ToLower(s)
+}
+
+// isNumericPort 判断端口字符串是否全部为数字。
+func isNumericPort(p string) bool {
+	if p == "" || len(p) > 5 {
+		return false
 	}
-	return s
+	for _, r := range p {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeIP 兼容旧调用：等同 NormalizeTarget。
+func normalizeIP(raw string) string {
+	return NormalizeTarget(raw)
 }

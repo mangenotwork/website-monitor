@@ -149,3 +149,53 @@
 - 同时提取 公司/联系人/电话/邮箱/地址（footer 优先、整页兜底），页面主展示备案号、其余为辅。
 - 接口 `GET /api/tool/icp?host=&deep=1`；工具名已改为「ICP备案号提取」；`dao.GetICP`（浅层）供站点信息采集复用。
 - 边界：图片/纯 JS 渲染的备案号抓不到；联系方式是启发式提取，需人工复核。
+## Webhook（v0.0.5，2026-12-10）
+- 群机器人（企业微信/钉钉/飞书）对格式错误仍返回 **HTTP 200**，只在 body 里给 `errcode`/`code`；只看状态码会“假成功”。`dao/webhook.go` 现在会识别 `errcode/code/StatusCode!=0`、`success/ok=false` 并回传原始响应。
+- 配置支持 `method`(GET/POST/PUT/PATCH)、`contentType`、`header`(map)、`body`(模板)；占位符 `{msg}/{title}/{content}/{event}/{host}/{alertType}/{uri}/{uriCode}/{date}/{monitorName}`，插入 JSON 自动转义；`body` 为空走旧默认 JSON。
+- 厂商模板在 `entity.WebhookPresets()`，页面下拉一键填充；`GET /api/webhook/preset` 暴露给前端。
+- 站点级 Webhook 只覆盖 URL，方法/头/模板取全局（不勾选“开启全局”也生效）。
+- **坑**：`public.js` 的 `Mail` 必须是 `Vue.reactive({...})`，否则方法内 `self.xxx=` 不触发刷新（模板不更新）。其它模块同理。
+- 真实企业微信 webhook 已实测通过（errcode 0）。
+- **坑（2026-12-10 修复）**：省份字符集最初只有需求给的 33 个简称，站点写“蜀ICP备…”（四川）就整条漏掉；现改为**省份前缀可选**并补充 蜀/黔/滇/秦/陇 等别名，遇到不认识的省份写法也不会整条丢。
+- 输入带路径（如 `https://www.ecosmos.vip/cn`）必须原样保留，不能截成根路径；深度抓取在子路径站点上会先试 `/cn/about` 再回退 `/about`。
+- 公司名不能用“第一个命中”：页面常见客户 logo 墙与“XX运营中心”干扰，按 后缀权重（有限公司最高、中心最低）+ 是否紧邻版权/备案号 + 名称长度 打分；地址正则的省市前缀要可选（`深圳市南山区…` 不带“省”），多分支地址去重后用“；”连接。
+- 抓取台账要回填每页命中的备案号（`markPageICP`），否则页面列表只显示“已抓取”。
+
+## 日志展示（2026-12-10）
+- 站点抽屉日志行必须渲染 mLog.Uri：Random/Point 显示完整 URL，Health 显示「站点首页」；只显示 UriType 会让人不知道是哪条页面出错（sites.js 的 logUri）。
+- 后端一直保留 Uri（日志 strList[5]、AlertData.Uri、Webhook payload uri），排障时先确认前端是否渲染，不要以为数据丢了。
+
+## 面板→报警页跳转（2026-12-10）
+- 首页站点列表的「报警 N 条」是 `a.alert-cell-link`（整格可点），href 与 `alertsOfSite()` 都指向 `/alert?host=<hostID>`；报警页读 `host` 参数并按 HostId 过滤（`dao.AlertFilter.Host`）。
+- 报警页顶部有 `.filter-chip`（`hostFilterHost` + `clearHostFilter`）提示当前筛选站点，别删掉，否则用户会以为“没筛选”。
+- 排障顺序：先看 `/api/alert/list?host=<id>` 是否只返回该站点 → 再看 href/点击是否被外层 `@click` 吞掉。
+
+## 按钮样式（2026-12-10）
+- `.panel-foot` 同时用于 `<a>`（查看全部）与 `<button>`（新建请求/新建用例）；button 必须显式 `border:0; background:transparent; appearance:none`，否则浏览器给 2px 3D 黑边 + `buttonface` 灰底。
+- 新增动作用 `.panel-foot.action`（`--accent` 文字/图标，hover `--accent-soft`），请求器与接口测试保持一致。
+- 不要用全局 `button:not(...)` 兜底清边框，容易误伤 Bootstrap；在组件级声明。
+- 沙箱内 Chrome/Edge headless 起不来（mojo 命名管道被拒），视觉验证只能用 jsdom 读 computed style。
+
+## IP 属地工具输入归一（2026-12-10）
+- `https://www.ecosmos.vip` 之前查不出来：`iploc.normalizeIP` 不认 URL，直接丢给 DNS 解析必然失败。现由 `iploc.NormalizeTarget` 统一去协议/端口/路径/查询串，`normalizeIP` 是其别名，`resolveHost` 入口再兜底一次。
+- 支持：`https://host/path`、`host:port`、`[IPv6]:port`、纯域名、纯 IP；域名转小写、去尾点。
+
+### 追加：域名解析不能只靠系统 DNS
+- `resolveHost` = 系统解析器（2s）→ 公共 DNS 回退（`dnsx.LoadServers()`，前 6 台/单台 1.5s/总 4s，拿到第一个 A 就取消其余）。
+  否则在 DNS 被劫持/系统解析器异常的机器上会误报“无法解析该域名”。
+- `dnsServersFn` 可注入，便于用假 UDP DNS 单测回退；`iploc` 依赖 `master/dnsx` 不构成环。
+- 缓存键用 `iploc.NormalizeTarget` 的结果（域名/URL 再额外存一份）；`Service.Test` 同样支持域名/URL。
+- 工具页结果面板新增「查询 IP」行，展示归一化后真正查询的 IP（输入域名/URL 时很有用）。
+- **改 Markdown 必须用 ReadAllText + 精确替换**：`ReadAllLines`+按行号改写+`WriteAllLines` 曾把 TODOLIST 截断丢 76 行（用 `git checkout` 恢复后重做）。改完务必 `git diff --stat` 核对。
+
+## Ping 工具输入归一（2026-12-10）
+- 工具页 Ping 只能吃 IP（`gt.Ping` 是 `net.Dial("ip4:icmp", ip)`）：`dao.Ping` 现在先用 `iploc.ResolveTarget` 归一化+解析，返回 `PingOut{target,ip,list,error}`；IPv6 明确提示不支持。
+- 前端 Ping 面板显示「目标 / 实际探测 IP / 可达 N/4」，失败给原因条；不要直接把 `result[6]` 当数组用（已改成 `.list`）。
+
+## 「IP 属地设置」入口（2026-12-10）
+- 入口不能只放在结果面板（依赖 hasResult 会看不到）：工具页 IP 工具输入框右侧常驻按钮 + 右上角菜单「IP 属地设置」→ `/tool?ipset=1` 自动打开弹窗。
+- `tool.js` `mounted` 读 `ipset=1` 自动选中 IP 工具并 `openIPLocModal()`；弹窗模板只挂在 tool 页，别在其它页面直接复用。
+
+## 侧边栏 IP 属地配置入口（2026-12-10）
+- 侧边栏「IP 属地配置」= `side-foot .nav-item`（在「邮件与通知」下面）：`href=/tool?ipset=1` + `onclick="return UI.openIPLocSettings()"`。
+- `UI.openIPLocSettings()`：有 `#ipLocModal` 就直接弹窗并返回 false，否则回退 href 跳工具页；工具页 `tool.js` 的 `ipset=1` 逻辑负责选中 IP 工具并打开弹窗。

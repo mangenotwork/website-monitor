@@ -270,6 +270,137 @@ func TestContactWithoutICP(t *testing.T) {
 	}
 }
 
+// 真实站点完整回归（https://www.ecosmos.vip/cn 的页脚结构）：
+// 客户 logo 墙 + 多个“XX运营中心”地址 + 版权所有 + 蜀ICP备…号-1 + 客服邮箱。
+// 关键点：公司名不能取到 logo 墙里的公司或“深圳运营中心”，地址要抽到不带“省”的写法。
+func TestExtractEcosmosLikeFooter(t *testing.T) {
+	page := `<html><head><title>Ecosmos丨电子产业营销数字化平台</title></head><body>
+<section><footer class="footer" data-v-9cc586ca>
+  <div class="logos" data-v-9cc586ca>
+    <span>深圳市绿联科技股份有限公司</span><span>鹏鼎控股（深圳）股份有限公司</span>
+    <span>京东方华灿光电股份有限公司</span><span>台湾积体电路制造股份有限公司</span>
+  </div>
+  <div class="contact" data-v-9cc586ca>业务咨询 客服支持： kefu@nestclouds.cn 扫码添加客服</div>
+  <div class="addr" data-v-9cc586ca>公司地址
+    深圳运营中心： 深圳市南山区科技生态园1区2栋A座805
+    成都运营中心： 成都市高新区新程大道999号AI创新中心D区1栋15楼
+    西安运营中心： 西安市雁塔区高新二路荣民玖号1603
+  </div>
+  <div class="r" data-v-9cc586ca>
+    <span class="cr-link" data-v-9cc586ca>版权所有：成都巢云互动科技有限公司</span>
+    <span class="cr-link" data-v-9cc586ca><a href="https://beian.miit.gov.cn/" target="_blank" data-v-9cc586ca>蜀ICP备2023038354号-1</a></span>
+    <span class="cr-link" data-v-9cc586ca>© 2024 ECOSMOS, Inc</span>
+  </div>
+</footer></section></body></html>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(page))
+	}))
+	defer srv.Close()
+
+	info := Extract(srv.URL+"/cn", Options{ValidateURL: allowAll})
+	if info.ICP != "蜀ICP备2023038354号-1" {
+		t.Fatalf("备案号提取异常: %q", info.ICP)
+	}
+	if info.Company != "成都巢云互动科技有限公司" {
+		t.Fatalf("公司名应取版权声明处的主体，实际: %q", info.Company)
+	}
+	if info.Email != "kefu@nestclouds.cn" {
+		t.Fatalf("邮箱提取异常: %q", info.Email)
+	}
+	for _, want := range []string{"深圳市南山区", "成都市高新区", "西安市雁塔区"} {
+		if !strings.Contains(info.Address, want) {
+			t.Fatalf("地址缺少 %q: %q", want, info.Address)
+		}
+	}
+	if strings.Count(info.Address, "；") < 1 {
+		t.Fatalf("多个分支地址应以“；”分隔: %q", info.Address)
+	}
+	if info.WebsiteName == "" {
+		t.Fatalf("网站名称为空")
+	}
+}
+
+// 真实站点回归：页脚结构为 footer > div.r > span.cr-link > a，且省份简称为“蜀”（不在最初的 33 个字符集里）。
+// 这是 https://www.ecosmos.vip/cn 的实际布局，之前因省份字符集不含“蜀”整条漏掉。
+func TestExtractSichuanAliasFooter(t *testing.T) {
+	page := `<html><body><main><section><footer class="footer" data-v-9cc586ca>
+<div class="l" data-v-9cc586ca><a href="/cn/about">关于我们</a></div>
+<div class="r" data-v-9cc586ca>
+  <span class="cr-link" data-v-9cc586ca>版权所有：成都巢云互动科技有限公司</span>
+  <span class="cr-link" data-v-9cc586ca><a href="https://beian.miit.gov.cn/" target="_blank" data-v-9cc586ca>蜀ICP备2023038354号-1</a></span>
+  <span class="cr-link" data-v-9cc586ca>© 2024 ECOSMOS, Inc</span>
+</div></footer></section></main></body></html>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(page))
+	}))
+	defer srv.Close()
+
+	info := Extract(srv.URL+"/cn", Options{ValidateURL: allowAll})
+	if info.ICP != "蜀ICP备2023038354号-1" {
+		t.Fatalf("“蜀”前缀备案号未提取: %q matches=%+v pages=%+v", info.ICP, info.Matches, info.Pages)
+	}
+	if !strings.Contains(info.Company, "成都巢云互动科技有限公司") {
+		t.Fatalf("公司提取异常: %q", info.Company)
+	}
+	// 抓取台账应回填命中号码，页面列表才能显示「命中」
+	if len(info.Pages) == 0 || info.Pages[0].ICP != "蜀ICP备2023038354号-1" {
+		t.Fatalf("抓取台账未回填备案号: %+v", info.Pages)
+	}
+	// 带路径的输入不应被截成根路径
+	if info.Pages[0].URL != srv.URL+"/cn" {
+		t.Fatalf("带路径的地址被截断: %s", info.Pages[0].URL)
+	}
+}
+
+// 未收录的省份写法不应导致整条漏掉（前缀可选）。
+func TestUnknownProvincePrefixStillMatches(t *testing.T) {
+	for _, raw := range []string{"蜀ICP备2023038354号-1", "黔ICP备12345678号", "滇ICP备12345678号-2", "ICP备12345678号"} {
+		got := findICP(raw)
+		if len(got) == 0 {
+			t.Fatalf("%q 未命中", raw)
+		}
+		if got[0].Number != raw && !strings.Contains(got[0].Number, "ICP备") {
+			t.Fatalf("%q 规范化异常: %q", raw, got[0].Number)
+		}
+	}
+}
+
+// homeURLs 保留路径与协议。
+func TestHomeURLs(t *testing.T) {
+	cases := []struct {
+		in    string
+		wants []string
+	}{
+		{"https://www.example.com/cn", []string{"https://www.example.com/cn", "http://www.example.com/cn"}},
+		{"http://example.com/a/b", []string{"http://example.com/a/b", "https://example.com/a/b"}},
+		{"example.com", []string{"https://example.com/", "http://example.com/"}},
+		{"https://example.com", []string{"https://example.com/", "http://example.com/"}},
+	}
+	for _, c := range cases {
+		got := homeURLs(c.in)
+		if len(got) != len(c.wants) {
+			t.Fatalf("homeURLs(%q)=%v want %v", c.in, got, c.wants)
+		}
+		for i := range got {
+			if got[i] != c.wants[i] {
+				t.Fatalf("homeURLs(%q)=%v want %v", c.in, got, c.wants)
+			}
+		}
+	}
+}
+
+// 全角+零宽字符混排的备案号。
+func TestNormalizeWithZeroWidth(t *testing.T) {
+	text := "蜀\u200bICP备2023038354号-1"
+	if got := normalizeText(text); got != "蜀ICP备2023038354号-1" {
+		t.Fatalf("零宽字符未清理: %q", got)
+	}
+}
+
 // 规范化单元测试。
 func TestNormalizeICPNumber(t *testing.T) {
 	cases := []struct{ in, want string }{

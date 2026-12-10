@@ -309,11 +309,13 @@
                 </span>
             </div>
             <div class="log" v-if="site.logs.length">
-                <div v-for="(l, i) in site.logs" :key="i">
+                <div v-for="(l, i) in site.logs" :key="i" class="log-line">
                     <span class="t">{{ l.Time }}</span>
                     <span :class="l.LogType === 'Alert' ? 'a' : (l.LogType === 'Error' ? 'w' : 'i')">{{ l.LogType }}</span>
-                    {{ l.UriType }} · {{ l.UriCode || '—' }} · {{ l.UriMs }}ms
-                    <span v-if="l.Msg">· {{ l.Msg }}</span>
+                    <span class="log-type">{{ l.UriType || '—' }}</span>
+                    <span class="muted">· {{ l.UriCode || '—' }} · {{ l.UriMs }}ms</span>
+                    <span v-if="l.Uri" class="log-uri" :title="l.Uri">{{ logUri(l) }}</span>
+                    <span v-if="l.Msg" class="log-msg">· {{ l.Msg }}</span>
                 </div>
             </div>
             <div class="empty" v-else>
