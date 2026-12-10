@@ -136,6 +136,14 @@ func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, shouldA
 		status.FirstAlert = 0
 		status.LastError = ""
 	} else {
+		// 非失败、非通过的中性样本（如「疑似网络波动」标注日志）：
+		// 不把延迟算到站点头上，也不改变已有状态；但已存在状态记录时刷新 LastCheck，
+		// 否则站点会因长时间没有“passed/Alert”而被误判为数据过期。
+		if status.State != 0 {
+			if err := DB.Set(WebsiteStatusTable, key, status); err != nil {
+				log.Error("保存站点状态失败: ", err)
+			}
+		}
 		return status, false, false
 	}
 

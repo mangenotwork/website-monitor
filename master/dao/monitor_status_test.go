@@ -185,6 +185,72 @@ func TestUpdateHealthStatusRecordsReportTime(t *testing.T) {
 	}
 }
 
+// 「疑似网络波动」中性样本不报警、不改变站点状态，但要刷新检查时间
+func TestHealthNeutralSampleKeepsStatus(t *testing.T) {
+	const dbPath = "./_neutral_test.db"
+	_ = os.Remove(dbPath)
+
+	DB.Path = dbPath
+	DB.Init()
+	defer func() {
+		DB.Close()
+		_ = os.Remove(dbPath)
+	}()
+
+	pass := &entity.MonitorLog{
+		HostId: "h1", Host: "https://a.com", UriType: "Health",
+		Uri: "https://a.com", LogType: "Info", Msg: "passed", MonitorName: "p1",
+	}
+	_, _, _ = UpdateHealthStatus(pass)
+
+	st := &MonitorStatus{}
+	if err := DB.Get(WebsiteStatusTable, statusKey("h1", "p1"), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.State != 1 {
+		t.Fatalf("正常样本应先建立正常状态: %+v", st)
+	}
+	last := st.LastCheck
+
+	neutral := &entity.MonitorLog{
+		HostId: "h1", Host: "https://a.com", UriType: "Health",
+		Uri: "https://a.com", UriMs: 5000, LogType: "Info", MonitorName: "p1",
+		Msg: "疑似网络波动：目标网站与对照组同时出现延迟现象（站点 5000ms，阈值 3000ms；对照组 2500ms，阈值 2000ms）",
+	}
+	_, should, recovered := UpdateHealthStatus(neutral)
+	if should || recovered {
+		t.Fatalf("中性样本不应报警/恢复: should=%v recovered=%v", should, recovered)
+	}
+
+	st = &MonitorStatus{}
+	if err := DB.Get(WebsiteStatusTable, statusKey("h1", "p1"), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.State != 1 || st.Consecutive != 0 || st.AlertOpen {
+		t.Fatalf("中性样本不应改变站点状态: %+v", st)
+	}
+	if st.LastCheck < last {
+		t.Fatalf("中性样本应刷新检查时间: last=%d now=%d", last, st.LastCheck)
+	}
+
+	alerts, err := NewAlert().GetList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(alerts) != 0 {
+		t.Fatalf("中性样本不应写入报警: %+v", alerts)
+	}
+
+	// 没有历史状态的站点，不能被中性样本“造”成异常状态
+	neutral2 := *neutral
+	neutral2.HostId = "h2"
+	_, _, _ = UpdateHealthStatus(&neutral2)
+	all, err := GetMonitorStatuses()
+	if err != nil || len(all) != 1 {
+		t.Fatalf("中性样本不应为无状态站点创建记录: len=%d err=%v", len(all), err)
+	}
+}
+
 func TestSiteStateAggregation(t *testing.T) {
 	now := int64(1000)
 	fresh := func(state int) *MonitorStatus {

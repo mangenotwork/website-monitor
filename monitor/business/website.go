@@ -254,10 +254,7 @@ func (item *WebsiteItem) ContrastActive(mLog *MonitorLog) bool {
 	mLog.ContrastUriCode = contrastCode
 	mLog.ContrastUriMs = contrastMs
 
-	limit := item.ContrastTime
-	if limit <= 0 {
-		limit = 2000
-	}
+	limit := item.contrastLimit()
 
 	problems := make([]string, 0, 3)
 	if err != nil {
@@ -275,6 +272,28 @@ func (item *WebsiteItem) ContrastActive(mLog *MonitorLog) bool {
 		return true
 	}
 	return false
+}
+
+// contrastLimit 返回对照组耗时阈值；与 ContrastActive 的判定口径保持一致。
+func (item *WebsiteItem) contrastLimit() int64 {
+	if item.ContrastTime > 0 {
+		return item.ContrastTime
+	}
+	return 2000
+}
+
+// contrastSlow 判断本轮对照组响应时间是否也超过了阈值（且确实测到了耗时）。
+// 站点与对照组同时变慢时，延迟更可能来自探针所在网络（同机压测、出口拥塞、
+// 运营商抖动等），不能归因于站点，调用方应只记日志标注、不产生报警。
+func (item *WebsiteItem) contrastSlow(mLog *MonitorLog) bool {
+	if mLog == nil || strings.TrimSpace(item.ContrastUrl) == "" || sameTarget(item.ContrastUrl, item.Host) {
+		return false
+	}
+	// 请求失败时耗时记为 0，无法证明对照组也变慢，仍按站点问题处理
+	if mLog.ContrastUriMs <= 0 {
+		return false
+	}
+	return mLog.ContrastUriMs >= item.contrastLimit()
 }
 
 // resetStage 在进入每个监测阶段前复位响应字段，避免上一阶段的值串台。
@@ -369,6 +388,19 @@ func (item *WebsiteItem) checkUri(mLog *MonitorLog, uri, logPrefix string) {
 	}
 
 	if item.AlertRuleMs(ms) {
+		// 站点与对照组同时变慢：更可能是探针网络波动（同机压测、出口拥塞等），
+		// 归因于站点会产生大量误报。这里只写一条带标注的 Info 日志，
+		// LogType 保持 Info，master 就不会据此生成报警/邮件/Webhook。
+		if item.contrastSlow(mLog) {
+			mLog.LogType = LogTypeInfo
+			mLog.AlertType = AlertTypeNone
+			mLog.Msg = fmt.Sprintf(
+				"疑似网络波动：目标网站与对照组同时出现延迟现象（站点 %dms，阈值 %dms；对照组 %dms，阈值 %dms）",
+				ms, item.WebsiteSlowResponseTime, mLog.ContrastUriMs, item.contrastLimit())
+			item.Put(item.mLogSerialize(mLog))
+			return
+		}
+
 		mLog.LogType = LogTypeAlert
 		mLog.AlertType = AlertTypeTimeout
 		mLog.Msg = fmt.Sprintf("响应时间超过设置的报警时间(%dms)，响应时间:%dms",

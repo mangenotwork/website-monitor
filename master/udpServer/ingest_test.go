@@ -179,6 +179,52 @@ func TestMonitorRseSecondaryAlertCooldown(t *testing.T) {
 	}
 }
 
+// 「疑似网络波动」标注日志：正常落盘、不报警、站点状态保持正常
+func TestMonitorRseNetworkFluctuationAnnotated(t *testing.T) {
+	enterMasterDir(t)
+
+	const hostID = "ingest-neutral"
+	t.Cleanup(func() {
+		_ = dao.NewMonitorLogDao().DeleteLog(hostID)
+	})
+
+	pass := buildLine("Info", hostID, "Health", "https://a.com", 200, 80, "passed", "", "p1", "{}")
+	MonitorRse(nil, client(), pass)
+
+	neutralMsg := "疑似网络波动：目标网站与对照组同时出现延迟现象（站点 5000ms，阈值 3000ms；对照组 2500ms，阈值 2000ms）"
+	neutral := buildLine("Info", hostID, "Health", "https://a.com", 200, 5000, neutralMsg, "", "p1", "{}")
+	MonitorRse(nil, client(), neutral)
+
+	// 1. 标注日志要能落盘并在日志里看到说明（ReadLog 返回最新在前）
+	list := dao.NewMonitorLogDao().ReadLog(hostID, time.Now().Format("20060102"))
+	if len(list) != 2 {
+		t.Fatalf("日志行数=%d want 2", len(list))
+	}
+	var annotated *entity.MonitorLog
+	for _, l := range list {
+		if strings.Contains(l.Msg, "疑似网络波动") {
+			annotated = l
+		}
+	}
+	if annotated == nil || annotated.LogType != "Info" {
+		t.Fatalf("标注日志未落盘或类型不为 Info: %+v", list)
+	}
+
+	// 2. 不能产生报警（含邮件/Webhook 的报警记录）
+	if alerts, _ := dao.NewAlert().GetList(); len(alerts) != 0 {
+		t.Fatalf("标注日志不应报警: %+v", alerts)
+	}
+
+	// 3. 站点状态保持正常，不被慢响应拉成异常
+	statuses, err := dao.GetMonitorStatuses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 1 || statuses[0].State != 1 {
+		t.Fatalf("标注日志不应改变站点状态: %+v", statuses)
+	}
+}
+
 // 证书告警：HTTP 站点跳过，剩余天数低于阈值才写 ssl 报警。
 func TestMonitorRseCertificateAlert(t *testing.T) {
 	enterMasterDir(t)

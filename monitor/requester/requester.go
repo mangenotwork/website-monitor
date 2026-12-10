@@ -21,7 +21,7 @@ const (
 	MinTimeout     = time.Second
 	MaxBodyBytes   = 2 << 20 // 响应最多读取 2MB
 	MaxRequestBody = 1 << 20 // 请求体最多 1MB
-	DefaultUA      = "WebsiteMonitor-Requester/0.0.5"
+	DefaultUA      = "WebsiteMonitor-Requester/0.0.6"
 )
 
 // Request 一次请求器任务的请求配置。

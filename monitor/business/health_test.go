@@ -224,6 +224,79 @@ func TestContrastActiveFailureIsProbeAlert(t *testing.T) {
 	}
 }
 
+// 站点慢响应 + 对照组也慢：判定为探针网络波动，只写标注日志，不产生报警
+func TestMonitorHealthSlowWithSlowContrastAnnotated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		_, _ = w.Write([]byte("slow"))
+	}))
+	defer srv.Close()
+
+	item := newTestItem(srv.URL, 50)
+	item.ContrastUrl = "https://contrast.example.com"
+	item.ContrastTime = 100
+
+	// 本轮对照组已测得 120ms，超过其 100ms 阈值
+	mLog := &MonitorLog{HostId: "h-test", Host: srv.URL, ContrastUriMs: 120}
+	item.MonitorHealthUri(mLog)
+
+	if mLog.LogType != LogTypeInfo || mLog.AlertType != AlertTypeNone {
+		t.Fatalf("两边同时变慢不应报警: logType=%q alertType=%q msg=%q", mLog.LogType, mLog.AlertType, mLog.Msg)
+	}
+	if !strings.Contains(mLog.Msg, "疑似网络波动") || !strings.Contains(mLog.Msg, "目标网站与对照组同时出现延迟现象") {
+		t.Fatalf("标注日志缺少疑似网络波动说明: %q", mLog.Msg)
+	}
+	if mLog.UriMs <= 50 || mLog.UriCode != 200 {
+		t.Fatalf("慢响应样本应完整记录: code=%d ms=%d", mLog.UriCode, mLog.UriMs)
+	}
+}
+
+// 站点慢、对照组正常：仍是站点自身问题，照常报警
+func TestMonitorHealthSlowWithFastContrastAlerts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		_, _ = w.Write([]byte("slow"))
+	}))
+	defer srv.Close()
+
+	item := newTestItem(srv.URL, 50)
+	item.ContrastUrl = "https://contrast.example.com"
+	item.ContrastTime = 100
+
+	mLog := &MonitorLog{HostId: "h-test", Host: srv.URL, ContrastUriMs: 50}
+	item.MonitorHealthUri(mLog)
+
+	if mLog.LogType != LogTypeAlert || mLog.AlertType != AlertTypeTimeout {
+		t.Fatalf("对照组正常时慢响应仍应报警: logType=%q alertType=%q", mLog.LogType, mLog.AlertType)
+	}
+}
+
+func TestContrastSlow(t *testing.T) {
+	item := newTestItem("https://target.com", 3000)
+	item.ContrastTime = 100
+
+	cases := []struct {
+		name string
+		url  string
+		ms   int64
+		want bool
+	}{
+		{"未配置对照组", "", 500, false},
+		{"与站点同目标", "https://target.com/", 500, false},
+		{"对照组未测到耗时", "https://contrast.example.com", 0, false},
+		{"低于阈值", "https://contrast.example.com", 99, false},
+		{"等于阈值", "https://contrast.example.com", 100, true},
+		{"超过阈值", "https://contrast.example.com", 150, true},
+	}
+	for _, c := range cases {
+		mLog := &MonitorLog{HostId: "h-test", Host: "https://target.com", ContrastUriMs: c.ms}
+		item.ContrastUrl = c.url
+		if got := item.contrastSlow(mLog); got != c.want {
+			t.Errorf("%s: contrastSlow=%v want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestPingActiveSkipsWhenEmpty(t *testing.T) {
 	item := newTestItem("https://a.com", 3000)
 	if _, ok := item.PingActive(&MonitorLog{HostId: "h-test"}); !ok {
