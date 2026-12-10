@@ -112,83 +112,7 @@
 * \[ok] 新增webhook通知（全局 + 站点级，报警/恢复事件 POST JSON）
 * \[ok] 迭代请求器:  指定 monitor 请求, 请求记录, 保存请求 增删改查
 * \[ok] 手动测试与AI测试
-* \[] 修改bug
-
-
-
-bug:
-
-```
-
-
-
-* &#x20;  备案号提取不到：https://www.ecosmos.vip/cn
-
-源站备案信息位置:  <a href="https://beian.miit.gov.cn/" target="\_blank" data-v-9cc586ca="">蜀ICP备2023038354号-2</a>
-
-
-
-* &#x20;测试webhook没反应，因为是有能设定 get,post,  能设定 body
-
-比如  输入 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=5f68881b-8c36-4a17-8eca-35be3d36d738 点击测试webhook没反应
-
-但是实测: curl -X POST "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=5f68881b-8c36-4a17-8eca-35be3d36d738" \\
-
-&#x20; -H "Content-Type: application/json" \\
-
-&#x20; -d '{
-
-&#x20;   "msgtype": "text",
-
-&#x20;   "text": {
-
-&#x20;     "content": "Hello 企业微信群机器人"
-
-&#x20;   }
-
-&#x20; }'
-
-是有反应的
-
-
-
-* \[ok] 监控日志告警的日志需要显示具体 URL（Random/Point 阶段）
-
-
-
-* \[ok] 首页站点列表点击告警数量 → 跳转报警页并按该站点筛选
-
-
-
-* \[ok] 请求器页面「+新建请求」按钮 UI 统一（去掉浏览器默认黑边）
-
-
-
-* \[ok] 接口测试页面「新建用例」按钮 UI 统一（去掉浏览器默认黑边）
-
-
-
-* \[ok] 在线工具 IP 属地查询支持带 http/https 的完整地址（自动去协议/端口/路径）
-
-&#x20;
-
-* &#x20;在线工具  DNS 查询 支持自行管理 DNS节点可以自行添加删除
-
-
-
-* \[ok] 在线工具 ping 支持带 http/https 的完整地址（自动去协议/端口/路径并解析成 IP）
-
-
-
-* \[ok] IP 属地三方 SDK 设置入口可见（IP 工具输入框旁 + 右上角菜单 + /tool?ipset=1）
-
-* \[ok] 「IP 属地配置」加到左侧菜单「邮件与通知」下面（工具页直接弹窗，其它页跳转并弹窗）
-
-
-
-```
-
-
+* \[ok] 修改bug
 
 
 
@@ -252,8 +176,8 @@ Database Scanner（如图1-54所示）、NGSSQuirreL，以及SQL空口令扫描�
 
 
 4. 上传漏洞扫描
-例如：正常的上传路径是“http://www.xxx.com/net op/upload/01.jpg”，但黑客可使用“\\\\\\\\\\\\\\\\0”来构造filepath为“http://www.xxx.com.cn/netop.asp \\\\\\\\\\\\\\\\0/01.jpg”，
-这样当服务器接收filepath数据时，就会简单地看到“netop.asp”后面的“\\\\\\\\\\\\\\\\0”后，认为filepath数据到此就结束了，此时上传文件就被保存为www.xxx.com.cn/netop.asp。
+例如：正常的上传路径是“http://www.xxx.com/net op/upload/01.jpg”，但黑客可使用“\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\0”来构造filepath为“http://www.xxx.com.cn/netop.asp \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\0/01.jpg”，
+这样当服务器接收filepath数据时，就会简单地看到“netop.asp”后面的“\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\0”后，认为filepath数据到此就结束了，此时上传文件就被保存为www.xxx.com.cn/netop.asp。
 利用这个上传漏洞就可以上传ASP木马，再连接上传的网页，进而控制整个网站系统了。
 
 
@@ -266,7 +190,7 @@ Database Scanner（如图1-54所示）、NGSSQuirreL，以及SQL空口令扫描�
 
 7. http 报文攻击方式
 这里有个有意思的事情，我在查询http报文资料的时候，发现有一种攻击方法，称之为slow header和 slow post，这里来解释下是什么意思。
-slow header：表示客户端连接到服务器后，通过慢速度发送数据，但是一直不发送\\\\\\\\\\\\\\\\r\\\\\\\\\\\\\\\\n\\\\\\\\\\\\\\\\r\\\\\\\\\\\\\\\\n，服务器一直在接收，所以始终占着服务器连接，当该种连接过多时，会导致服务器连接数满，从而不能接收新的请求。
+slow header：表示客户端连接到服务器后，通过慢速度发送数据，但是一直不发送\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\r\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\n\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\r\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\n，服务器一直在接收，所以始终占着服务器连接，当该种连接过多时，会导致服务器连接数满，从而不能接收新的请求。
 slow post: 这里指的是，通过post发送数据，但是将Content-Length设置的很大，还是每次只发送很小的数据，和上述一样，当该种连接过多时候，会导致服务器连接数满，从而不能接收新的请求。
 
 参考: https://www.cnblogs.com/NoneID/p/17513530.html
