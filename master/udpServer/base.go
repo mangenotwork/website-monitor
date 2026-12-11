@@ -137,6 +137,12 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 		return
 	}
 
+	// 压测窗口内把误报风险高的报警降级；降级后按修改内容重新序列化再落盘，
+	// 否则日志里仍是原始的 Alert 行，与报警表对不上。
+	if applyStressGuard(mLog) {
+		mLogStr = mLogDao.DataFormat(mLog) + mLog.ClientIP + "|"
+	}
+
 	// 写日志
 	mLogDao.Write(mLog.HostId, mLogStr)
 

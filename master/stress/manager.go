@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"website-monitor/master/entity"
+	"website-monitor/master/stressguard"
 )
 
 const maxKeptFinishedJobs = 20
@@ -56,12 +57,16 @@ func (m *Manager) Start(cfg *entity.StressTestConfig) (*Job, error) {
 	cb := m.onFinish
 	m.mu.Unlock()
 
-	go m.execute(job, cb)
+	// 压测开始即登记影响窗口（在返回前完成，保证后续上报能识别）；
+	// 任务结束时由 execute 释放，结束后的 grace 由 stressguard 内部处理。
+	release := stressguard.Begin(job.id, cfg.URL)
+	go m.execute(job, cb, release)
 	return job, nil
 }
 
 // execute 运行任务并在结束后回调保存报告。
-func (m *Manager) execute(job *Job, cb func(*entity.StressTestRun)) {
+func (m *Manager) execute(job *Job, cb func(*entity.StressTestRun), release func()) {
+	defer release()
 	defer func() {
 		// job.run 内部已有 recover，这里再兜一层，确保任务状态不会永远停在 running
 		if r := recover(); r != nil {
