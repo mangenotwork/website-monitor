@@ -84,13 +84,31 @@ func TestManagerLifecycle(t *testing.T) {
 
 func TestTaskTTL(t *testing.T) {
 	m := NewManager()
-	cfg := &portscan.Config{Ports: make([]int, portscan.MaxPorts), TimeoutMs: portscan.MaxTimeoutMs, Concurrency: 1}
+	// 5000 个端口、单端口 5s、并发 1：估算约 6.9 小时，TTL 应覆盖整个扫描
+	cfg := &portscan.Config{Ports: make([]int, 5000), TimeoutMs: portscan.MaxTimeoutMs, Concurrency: 1}
 	for i := range cfg.Ports {
 		cfg.Ports[i] = i + 1
 	}
 	task := m.Create("probe1", cfg)
 	ttl := time.Until(time.UnixMilli(task.ExpireAt))
-	if ttl < 2*time.Minute || ttl > 10*time.Minute {
-		t.Fatalf("TTL 超出范围: %v", ttl)
+	if ttl < 6*time.Hour || ttl > maxTaskTTL+time.Second {
+		t.Fatalf("长扫描 TTL 超出范围: %v", ttl)
+	}
+}
+
+// 长时间 pending 的任务不能被 cleanup 提前删除，否则扫描结束后结果无处可写。
+func TestCleanupKeepsRunningTask(t *testing.T) {
+	m := NewManager()
+	pending := m.Create("probe1", &portscan.Config{Ports: []int{80}, TimeoutMs: 1000, Concurrency: 1})
+
+	m.mu.Lock()
+	pending.Updated = time.Now().Add(-time.Hour).UnixMilli()
+	pending.ExpireAt = time.Now().Add(time.Hour).UnixMilli()
+	pending.Status = StatusPending
+	m.mu.Unlock()
+
+	_ = m.Create("probe1", &portscan.Config{Ports: []int{443}, TimeoutMs: 1000, Concurrency: 1}) // 触发 cleanup
+	if _, ok := m.Get(pending.ID); !ok {
+		t.Fatal("运行中的长任务被 cleanup 误删")
 	}
 }

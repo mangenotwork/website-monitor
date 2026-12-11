@@ -561,7 +561,7 @@ a.status:hover, a.tag:hover { opacity: .82; }
 .mask { position: fixed; inset: 0; background: rgba(24, 24, 27, .28); opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 1060; }
 .mask.open { opacity: 1; pointer-events: auto; }
 .drawer {
-  position: fixed; top: 0; right: 0; height: 100vh; width: 720px; max-width: 94vw;
+  position: fixed; top: 0; right: 0; height: 100vh; width: 840px; max-width: 94vw;
   background: var(--bg-surface); border-left: 1px solid var(--border);
   box-shadow: var(--shadow-pop); transform: translateX(100%);
   transition: transform .22s cubic-bezier(.2, .8, .2, 1);
@@ -569,7 +569,7 @@ a.status:hover, a.tag:hover { opacity: .82; }
 }
 .drawer.open { transform: none; }
 .drawer:focus { outline: none; }
-.drawer.sm { width: 560px; }
+.drawer.sm { width: 680px; }
 .drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: var(--d-drawer-head) var(--d-drawer-x); border-bottom: 1px solid var(--border); flex: 0 0 auto; }
 .drawer-head > div:first-child { min-width: 0; flex: 1; }
 .drawer-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -630,6 +630,12 @@ a.status:hover, a.tag:hover { opacity: .82; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: var(--d-kv-y) 0; border-bottom: 1px solid var(--border); font-size: 12px; min-width: 0; }
 .kv .k { color: var(--text-3); flex: 0 0 auto; }
 .kv .v { font-family: var(--mono); font-size: 11.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* 长 URI 等值允许换行完整展示：一行放不下时自然折到第二行，不再截断 */
+.kv .v.kv-wrap {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  overflow-wrap: anywhere; word-break: break-all;
+  line-height: 1.55; text-align: right;
+}
 /* 长文本行：标签在上、内容占满宽度并允许换行，避免报警信息被省略号截断 */
 .kv.kv-block { display: block; }
 .kv.kv-block .k { display: block; margin-bottom: 4px; }
@@ -986,17 +992,31 @@ a.status:hover, a.tag:hover { opacity: .82; }
 .stress-progress.stop span { background: var(--warn); }
 .stress-progress.done span { background: var(--ok); }
 
-.stress-chart { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); padding: 10px 10px 6px; }
+.stress-chart { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); padding: 10px 10px 6px; }
 .stress-chart-head { display: flex; align-items: center; gap: 14px; font-size: 11.5px; color: var(--text-3); margin-bottom: 2px; }
 .stress-chart-head .legend { display: inline-flex; align-items: center; gap: 5px; }
 .stress-chart-head .swatch { width: 12px; height: 2px; display: inline-block; }
 .stress-chart-head .swatch.rps { background: var(--accent); }
 .stress-chart-head .swatch.latency { background: var(--warn); }
-.stress-chart svg { display: block; width: 100%; height: 176px; }
+.stress-chart svg { display: block; width: 100%; height: 176px; cursor: crosshair; }
 .stress-chart svg line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .stress-chart svg polyline { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; }
 .stress-chart svg polyline.rps { stroke: var(--accent); }
 .stress-chart svg polyline.latency { stroke: var(--warn); }
+.stress-chart svg line.hover-line { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.stress-chart svg .hover-dot { stroke: none; }
+.stress-chart svg .hover-dot.rps { fill: var(--accent); }
+.stress-chart svg .hover-dot.latency { fill: var(--warn); }
+.stress-hover-tip {
+  position: absolute; top: 38px; z-index: 3; pointer-events: none;
+  transform: translateX(-50%); padding: 6px 8px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--bg-surface); box-shadow: var(--shadow-pop);
+  font-family: var(--mono); font-size: 11px; line-height: 1.6; color: var(--text-2);
+  white-space: nowrap;
+}
+.stress-hover-tip .t { color: var(--text-3); margin-bottom: 1px; }
+.stress-hover-tip .rps { color: var(--accent); }
+.stress-hover-tip .lat { color: var(--warn); }
 
 .stress-dist { display: flex; flex-wrap: wrap; gap: 6px; }
 .stress-dist .tag { font-family: var(--mono); font-size: 11px; }

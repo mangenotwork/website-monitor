@@ -43,6 +43,12 @@ func TestParsePorts(t *testing.T) {
 		t.Fatalf("重复端口未去重: %v err=%v", got, err)
 	}
 
+	// 不再限制 200 个端口：300 个端口应正常解析
+	got, err = ParsePorts("1-300")
+	if err != nil || len(got) != 300 || got[0] != 1 || got[299] != 300 {
+		t.Fatalf("大端口列表应被接受: n=%d err=%v", len(got), err)
+	}
+
 	bad := []string{"", "0", "65536", "80-", "-443", "9000-8000", "abc", "1-99999"}
 	for _, spec := range bad {
 		if _, err := ParsePorts(spec); err == nil {

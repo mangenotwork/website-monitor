@@ -80,7 +80,6 @@ func TestParsePortScanParam(t *testing.T) {
 		`{"host":"127.0.0.1","ports":"80","timeoutMs":100}`,
 		`{"host":"127.0.0.1","ports":"80","concurrency":-1}`,
 		`{"host":"127.0.0.1","ports":"80","concurrency":101}`,
-		`{"host":"127.0.0.1","ports":"1-200","timeoutMs":1000,"concurrency":1}`,
 	}
 	for _, body := range bad {
 		if _, _, err := parsePortScanParam(newGinCtx(t, body)); err == nil {
@@ -124,6 +123,26 @@ func TestParsePortScanParamAllowsPrivateTarget(t *testing.T) {
 	}
 	if param.Host != "10.0.40.9" || param.Protocol != portscan.ProtocolSYN || len(ports) != 2 {
 		t.Fatalf("解析结果异常: %+v ports=%v", param, ports)
+	}
+}
+
+// 大端口列表不应被拒绝，耗时超过阈值只返回 warning。
+func TestParsePortScanParamLargePortRange(t *testing.T) {
+	param, ports, err := parsePortScanParam(newGinCtx(t,
+		`{"host":"10.0.40.9","ports":"1-20000","timeoutMs":1000,"concurrency":20}`))
+	if err != nil {
+		t.Fatalf("1-20000 不应被拒绝: %v", err)
+	}
+	if len(ports) != 20000 || param.Host != "10.0.40.9" {
+		t.Fatalf("端口解析异常: n=%d param=%+v", len(ports), param)
+	}
+
+	cfg := &portscan.Config{Ports: ports, TimeoutMs: param.TimeoutMs, Concurrency: param.Concurrency}
+	if warning := portScanEstimateWarning(cfg); warning == "" {
+		t.Fatal("大端口列表应给出耗时提示")
+	}
+	if warning := portScanEstimateWarning(&portscan.Config{Ports: []int{80}, TimeoutMs: 1000, Concurrency: 20}); warning != "" {
+		t.Fatalf("小端口列表不应提示耗时: %q", warning)
 	}
 }
 

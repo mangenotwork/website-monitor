@@ -20,7 +20,7 @@ const (
 	ProtocolUDP = "udp"
 	ProtocolSYN = "syn" // TCP SYN 半开扫描（仅 Linux + root/CAP_NET_RAW）
 
-	MaxPorts           = 200
+	SuggestedPorts     = 200 // 仅建议值，不限制
 	MinTimeoutMs       = 200
 	MaxTimeoutMs       = 5000
 	DefaultTimeoutMs   = 1000
@@ -46,13 +46,14 @@ type Config struct {
 	Concurrency int    `json:"concurrency"`
 }
 
-// PortResult 单个端口的结果。
+// PortResult 单个端口的结果。Node 只在 master 多探针汇总时填充。
 type PortResult struct {
 	Port    int    `json:"port"`
 	Service string `json:"service"`
 	State   string `json:"state"`
 	Ms      int64  `json:"ms"`
 	Error   string `json:"error,omitempty"`
+	Node    string `json:"node,omitempty"`
 }
 
 // Result 一次扫描的完整结果。
@@ -98,9 +99,6 @@ func ParsePorts(spec string) ([]int, error) {
 			if err1 != nil || err2 != nil || start < 1 || end > 65535 || start > end {
 				return nil, fmt.Errorf("端口范围非法: %s", raw)
 			}
-			if end-start+1 > MaxPorts {
-				return nil, fmt.Errorf("端口范围过大: %s（单次最多 %d 个端口）", raw, MaxPorts)
-			}
 			for p := start; p <= end; p++ {
 				set[p] = struct{}{}
 			}
@@ -115,9 +113,6 @@ func ParsePorts(spec string) ([]int, error) {
 
 	if len(set) == 0 {
 		return nil, errors.New("端口不能为空")
-	}
-	if len(set) > MaxPorts {
-		return nil, fmt.Errorf("端口过多：%d 个（单次最多 %d 个）", len(set), MaxPorts)
 	}
 
 	out := make([]int, 0, len(set))

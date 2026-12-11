@@ -57,14 +57,18 @@ func NewID() string {
 	return fmt.Sprintf("scan-%d-%d", time.Now().UnixMilli(), atomic.AddInt64(&taskSeq, 1))
 }
 
+// maxTaskTTL 长扫描任务的 TTL 上限。端口数量不再限制，2 万端口在低并发下
+// 可能跑几十分钟，TTL 必须按最坏耗时放宽，避免扫描还没结束任务就被判过期。
+const maxTaskTTL = 7 * 24 * time.Hour
+
 // Create 创建任务，过期时间按最坏扫描耗时自动放宽。
 func (m *Manager) Create(monitor string, cfg *portscan.Config) *Task {
 	ttl := time.Duration(portscan.EstimateWorstMs(cfg))*time.Millisecond + time.Minute
 	if ttl < 2*time.Minute {
 		ttl = 2 * time.Minute
 	}
-	if ttl > 10*time.Minute {
-		ttl = 10 * time.Minute
+	if ttl > maxTaskTTL {
+		ttl = maxTaskTTL
 	}
 	now := time.Now()
 
@@ -166,10 +170,19 @@ func sameMonitor(taskMonitor, reportMonitor string) bool {
 	return builtin(a) && builtin(b)
 }
 
-// cleanupLocked 清理超过 15 分钟的任务。
+// cleanupLocked 清理已结束超过 15 分钟的任务；仍在扫描中的长任务不能被清理。
 func (m *Manager) cleanupLocked(now time.Time) {
 	cutoff := now.Add(-15 * time.Minute).UnixMilli()
 	for id, task := range m.tasks {
+		if task.Status == StatusPending {
+			// 未过期就继续保留；过期后先转 error，再等 15 分钟清理
+			if now.UnixMilli() <= task.ExpireAt {
+				continue
+			}
+			task.Status = StatusError
+			task.Error = "扫描未在超时时间内完成"
+			task.Updated = now.UnixMilli()
+		}
 		if task.Updated < cutoff {
 			delete(m.tasks, id)
 		}

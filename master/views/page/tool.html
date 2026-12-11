@@ -62,13 +62,26 @@
                         </div>
                         <div class="field">
                             <label>执行节点</label>
-                            <select class="input" v-model="scan.monitor">
+                            <select class="input" v-model="scan.nodeMode">
+                                <option value="single">单节点</option>
+                                <option value="multi">多探针并发</option>
+                            </select>
+                            <select class="input" v-model="scan.monitor" v-if="scan.nodeMode === 'single'" style="margin-top:6px">
                                 <option value="">master 本机</option>
                                 <option v-for="m in onlineMonitors" :key="m.name" :value="m.name">探针 · {{ m.name }}</option>
                             </select>
                         </div>
+                        <div class="field full" v-if="scan.nodeMode === 'multi'">
+                            <label>参与并发扫描的探针 <span class="muted">端口会按节点轮转切片分发，结果汇总后标注来源</span></label>
+                            <div v-if="onlineMonitors.length" style="display:flex;flex-wrap:wrap;gap:10px">
+                                <label class="stress-check" v-for="m in onlineMonitors" :key="m.name">
+                                    <input class="cb" type="checkbox" :value="m.name" v-model="scan.monitors">{{ m.name }}
+                                </label>
+                            </div>
+                            <div v-else class="hint" style="margin:0">当前没有在线探针；单节点扫描可直接用 master 本机。</div>
+                        </div>
                         <div class="field full">
-                            <label>端口 <span class="muted">逗号分隔，支持 8000-8100</span></label>
+                            <label>端口 <span class="muted">逗号分隔，支持 8000-8100；数量不限，建议 200 个以内</span></label>
                             <input class="input" v-model="scan.ports" placeholder="80,443,8000-8100">
                         </div>
                         <div class="field">
@@ -132,6 +145,7 @@
                     <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
                     <h4>{{ active === 9 || active === 10 || active === 11 ? '正在扫描…' : '正在查询…' }}</h4>
                     <p>{{ active === 9 ? '端口较多时可能需要几十秒，结果会自动刷新' : (active === 11 ? '正在发送 SYN 并等待 SYN-ACK/RST，结果会自动刷新' : (active === 10 ? '正在逐个地址触发 ARP 解析，通常几秒钟' : '网络请求可能需要几秒钟')) }}</p>
+                    <p v-if="(active === 9 || active === 11) && scan.warning" style="margin-top:8px;font-size:12px;color:var(--warn)">{{ scan.warning }}</p>
                 </div>
 
                 <div class="empty" v-else-if="error">
@@ -448,12 +462,52 @@
                             <span class="muted" v-if="scanExecutorText">执行节点：{{ scanExecutorText }}</span>
                             <span class="muted">耗时 {{ portResult.durationMs }}ms · 探测 {{ portResult.probes }} 次</span>
                         </div>
+                        <div class="hint" v-if="scan.warning" style="margin-bottom:10px">{{ scan.warning }}</div>
 
                         <div class="note" v-if="portResult.error" style="color:var(--danger);margin-bottom:10px">
                             <svg class="icon sm"><use href="#i-alert"/></svg>
                             <span>{{ portResult.error }}</span>
                         </div>
+                        <div class="note" v-if="scanNodeErrors.length" style="color:var(--warn);margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ scanNodeErrors.length }} 个节点扫描失败：{{ scanNodeErrorText }}</span>
+                        </div>
                         <div class="hint" v-if="portResult.note" style="margin-bottom:10px">{{ portResult.note }}</div>
+
+                        <!-- 多探针并发的节点状态 -->
+                        <div v-if="scan.nodes && scan.nodes.length" style="margin-bottom:10px">
+                            <div class="section-title" style="margin:0 0 8px">节点状态</div>
+                            <div class="table-wrap">
+                                <table class="tbl">
+                                    <thead>
+                                    <tr>
+                                        <th style="width:150px">探针</th>
+                                        <th style="width:110px">状态</th>
+                                        <th style="width:80px">开放</th>
+                                        <th style="width:80px">关闭</th>
+                                        <th style="width:90px">过滤/超时</th>
+                                        <th style="width:80px">探测</th>
+                                        <th>说明</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    <tr v-for="n in scan.nodes" :key="'node-' + n.monitor">
+                                        <td class="num">{{ n.monitor }}</td>
+                                        <td>
+                                            <span class="tag" :class="n.status === 'done' ? (n.error ? 'danger' : 'ok') : (n.status === 'pending' ? 'info' : 'danger')">
+                                                {{ n.status === 'done' ? (n.error ? '失败' : '完成') : (n.status === 'pending' ? '扫描中' : '异常') }}
+                                            </span>
+                                        </td>
+                                        <td class="num">{{ n.open }}</td>
+                                        <td class="num">{{ n.closed }}</td>
+                                        <td class="num">{{ n.filtered }}</td>
+                                        <td class="num">{{ n.probes }}</td>
+                                        <td class="muted" style="word-break:break-all">{{ n.error || (n.resolvedIp ? ('解析 ' + n.resolvedIp) : '—') }}</td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
 
                         <div class="stress-kpis pen-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
                             <div class="stat">
@@ -492,15 +546,17 @@
                                         <th style="width:140px">服务</th>
                                         <th style="width:110px">状态</th>
                                         <th style="width:80px">耗时</th>
+                                        <th style="width:120px" v-if="scan.mode === 'multi'">来源探针</th>
                                         <th>说明</th>
                                     </tr>
                                     </thead>
                                     <tbody>
-                                    <tr v-for="p in scanPorts" :key="p.port">
+                                    <tr v-for="p in scanPorts" :key="p.port + '-' + (p.node || '')">
                                         <td class="num">{{ p.port }}</td>
                                         <td>{{ p.service || '—' }}</td>
                                         <td><span class="tag" :class="scanStateClass(p.state)">{{ scanStateLabel(p.state) }}</span></td>
                                         <td class="num">{{ p.ms }}ms</td>
+                                        <td class="muted num" v-if="scan.mode === 'multi'">{{ p.node || '—' }}</td>
                                         <td class="muted" style="word-break:break-all">{{ p.error || '—' }}</td>
                                     </tr>
                                     </tbody>

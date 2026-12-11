@@ -75,6 +75,7 @@ const app = createApp({
             pollTimer: null,
             starting: false,
             stopping: false,
+            chartHover: null,
 
             history: [],
             selectedRun: null,
@@ -190,6 +191,7 @@ const app = createApp({
                 t.jobId = t.live.jobId;
                 t.selectedRun = null;
                 t.viewingHistory = false;
+                t.chartHover = null;
                 t.saveConfig();
                 try { localStorage.setItem(STRESS_JOB_KEY, t.jobId); } catch (e) { }
                 t.startPolling();
@@ -298,12 +300,14 @@ const app = createApp({
                 if (data.code !== 0) { UI.toast(data.msg || "加载报告失败"); return; }
                 t.selectedRun = data.data;
                 t.viewingHistory = true;
+                t.chartHover = null;
             }, function () { UI.toast("加载报告失败"); });
         },
 
         backToLive: function () {
             this.viewingHistory = false;
             this.selectedRun = null;
+            this.chartHover = null;
         },
 
         deleteRun: function (h) {
@@ -404,6 +408,19 @@ const app = createApp({
             if (this.displayStatus === "stopped") return "stop";
             return "";
         },
+
+        // 图表 hover：把鼠标横坐标换算成最近的秒级窗口
+        onChartHover: function (evt) {
+            const buckets = this.chartBuckets;
+            if (!buckets.length) { this.chartHover = null; return; }
+            const rect = evt.currentTarget.getBoundingClientRect();
+            if (!rect.width) return;
+            const ratio = Math.max(0, Math.min(1, (evt.clientX - rect.left) / rect.width));
+            const index = buckets.length === 1 ? 0 : Math.round(ratio * (buckets.length - 1));
+            this.chartHover = { index: index };
+        },
+
+        clearChartHover: function () { this.chartHover = null; },
 
         pointsFor: function (key) {
             const buckets = this.chartBuckets;
@@ -513,6 +530,7 @@ const app = createApp({
                 return tl.map(function (w) {
                     return {
                         sec: w.second,
+                        endSec: w.second,
                         rps: w.rps || w.total || 0,
                         avg: w.avgMs || 0,
                     };
@@ -532,6 +550,7 @@ const app = createApp({
                 }
                 out.push({
                     sec: sec,
+                    endSec: tl[end - 1].second,
                     rps: rps / (end - i),
                     avg: total > 0 ? avgWeighted / total : 0,
                 });
@@ -562,6 +581,46 @@ const app = createApp({
         chartLastLabel: function () {
             if (!this.chartBuckets.length) return "";
             return "+" + this.chartBuckets[this.chartBuckets.length - 1].sec + "s";
+        },
+
+        // 当前 hover 的秒级窗口（索引越界时返回 null，避免报告刷新后残留旧值）
+        hoverBucket: function () {
+            if (!this.chartHover || !this.chartBuckets.length) return null;
+            return this.chartBuckets[this.chartHover.index] || null;
+        },
+
+        hoverTimeText: function () {
+            const b = this.hoverBucket;
+            if (!b) return "";
+            if (b.endSec && b.endSec !== b.sec) return "+" + b.sec + "s ~ +" + b.endSec + "s";
+            return "+" + b.sec + "s";
+        },
+
+        hoverX: function () {
+            if (!this.hoverBucket) return 0;
+            const n = this.chartBuckets.length;
+            if (n <= 1) return 500;
+            return (this.chartHover.index / (n - 1)) * 1000;
+        },
+
+        hoverYRps: function () {
+            const b = this.hoverBucket;
+            if (!b) return 130;
+            const max = this.chartMaxRps;
+            return max > 0 ? 130 - (b.rps / max) * 120 : 130;
+        },
+
+        hoverYLatency: function () {
+            const b = this.hoverBucket;
+            if (!b) return 130;
+            const max = this.chartMaxLatency;
+            return max > 0 ? 130 - (b.avg / max) * 120 : 130;
+        },
+
+        hoverTipStyle: function () {
+            // 横向跟随并在两端留出浮层宽度，避免贴边被裁掉
+            const pct = Math.max(12, Math.min(88, this.hoverX / 10));
+            return { left: pct + "%" };
         },
     },
 });

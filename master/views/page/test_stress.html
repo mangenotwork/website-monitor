@@ -221,16 +221,27 @@
                         <span class="legend"><span class="swatch rps"></span>每秒请求数</span>
                         <span class="legend"><span class="swatch latency"></span>平均耗时 (ms)</span>
                         <div class="spacer"></div>
-                        <span>峰值 RPS {{ fmtNum(chartMaxRps) }} · 峰值平均耗时 {{ chartMaxLatency }}ms</span>
+                        <span>峰值 RPS {{ fmtNum(chartMaxRps) }} · 峰值平均耗时 {{ chartMaxLatency }}ms · 悬停查看逐秒数值</span>
                     </div>
-                    <svg viewBox="0 0 1000 140" preserveAspectRatio="none" aria-label="RPS 与延迟曲线">
+                    <svg viewBox="0 0 1000 140" preserveAspectRatio="none" aria-label="RPS 与延迟曲线"
+                         @mousemove="onChartHover($event)" @mouseleave="clearChartHover">
                         <line x1="0" y1="10" x2="1000" y2="10"></line>
                         <line x1="0" y1="50" x2="1000" y2="50"></line>
                         <line x1="0" y1="90" x2="1000" y2="90"></line>
                         <line x1="0" y1="130" x2="1000" y2="130"></line>
                         <polyline class="latency" :points="latencyPoints"></polyline>
                         <polyline class="rps" :points="rpsPoints"></polyline>
+                        <g v-if="chartHover && hoverBucket" class="chart-hover">
+                            <line class="hover-line" :x1="hoverX" y1="8" :x2="hoverX" y2="132"></line>
+                            <circle class="hover-dot rps" :cx="hoverX" :cy="hoverYRps" r="3"></circle>
+                            <circle class="hover-dot latency" :cx="hoverX" :cy="hoverYLatency" r="3"></circle>
+                        </g>
                     </svg>
+                    <div class="stress-hover-tip" v-if="chartHover && hoverBucket" :style="hoverTipStyle">
+                        <div class="t">{{ hoverTimeText }}</div>
+                        <div><span class="rps">RPS</span> {{ fmtNum(hoverBucket.rps) }}</div>
+                        <div><span class="lat">平均耗时</span> {{ fmtMs(hoverBucket.avg) }}ms</div>
+                    </div>
                     <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--text-3)">
                         <span>{{ chartFirstLabel }}</span>
                         <span v-if="chartBuckets.length === 0">暂无请求数据</span>

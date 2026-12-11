@@ -93,11 +93,18 @@ const app = createApp({
                 timeoutMs: 1000,
                 concurrency: 20,
                 monitor: "",
+                nodeMode: "single",
+                monitors: [],
+                monitorNames: [],
+                nodes: [],
+                doneNodes: 0,
+                totalNodes: 0,
                 openOnly: false,
                 taskId: "",
                 mode: "",
                 monitorName: "",
                 status: "",
+                warning: "",
             },
 
             // MAC 地址扫描
@@ -166,9 +173,23 @@ const app = createApp({
         },
 
         scanExecutorText() {
+            if (this.scan.mode === "multi") {
+                const total = this.scan.totalNodes || this.scan.monitorNames.length;
+                const done = this.scan.doneNodes || 0;
+                return total ? ("多探针并发（" + done + "/" + total + " 完成）") : "多探针并发";
+            }
             if (this.scan.mode === "remote") return this.scan.monitorName || "指定探针";
             if (this.scan.mode === "master") return "master 本机";
             return "";
+        },
+
+        // 多探针扫描中失败的节点，结果面板里单独提示
+        scanNodeErrors() {
+            return (this.scan.nodes || []).filter(function (n) { return n && n.error; });
+        },
+
+        scanNodeErrorText() {
+            return this.scanNodeErrors.map(function (n) { return n.monitor; }).join("、");
         },
 
         macExecutorText() {
@@ -370,6 +391,18 @@ const app = createApp({
             s.status = "pending";
             s.mode = "";
             s.monitorName = "";
+            s.warning = "";
+            s.nodes = [];
+            s.doneNodes = 0;
+            s.totalNodes = 0;
+
+            const multi = s.nodeMode === "multi";
+            if (multi && (s.monitors || []).length < 2) {
+                this.loading = false;
+                UI.toast("多探针并发请至少选择 2 个探针");
+                return;
+            }
+            s.monitorNames = multi ? (s.monitors || []).slice() : [];
 
             const payload = {
                 host: host,
@@ -377,7 +410,8 @@ const app = createApp({
                 ports: (s.ports || "").trim(),
                 timeoutMs: timeout,
                 concurrency: conc,
-                monitor: s.monitor || "",
+                monitor: multi ? "" : (s.monitor || ""),
+                monitors: multi ? (s.monitors || []) : [],
             };
 
             common.AjaxPost("/api/tool/portscan/start", payload, function (data) {
@@ -391,6 +425,12 @@ const app = createApp({
                 s.mode = out.mode || "";
                 s.monitorName = out.monitor || "";
                 s.status = out.status || "pending";
+                s.warning = out.warning || "";
+                if (out.monitors && out.monitors.length) {
+                    s.monitorNames = out.monitors.slice();
+                    s.totalNodes = out.monitors.length;
+                }
+                if (s.warning) UI.toast(s.warning);
                 self.setHistory(key, host);
                 self.pollPortScan(s.taskId, key);
             }, function () {
@@ -414,6 +454,12 @@ const app = createApp({
                     self.scan.status = st.status || "";
                     self.scan.mode = st.mode || self.scan.mode;
                     self.scan.monitorName = st.monitor || self.scan.monitorName;
+                    if (st.nodes) {
+                        self.scan.nodes = st.nodes;
+                        self.scan.doneNodes = st.doneNodes || 0;
+                        self.scan.totalNodes = st.totalNodes || self.scan.monitorNames.length;
+                        self.scan.mode = "multi";
+                    }
                     if (st.status === "done") {
                         self.loading = false;
                         self.result[key] = st.result || null;
