@@ -324,7 +324,7 @@
                     <span :class="l.LogType === 'Alert' ? 'a' : (l.LogType === 'Error' ? 'w' : 'i')">{{ l.LogType }}</span>
                     <span class="log-type">{{ l.UriType || '—' }}</span>
                     <span class="muted">· {{ l.UriCode || '—' }} · {{ l.UriMs }}ms</span>
-                    <span v-if="l.Uri" class="log-uri" :title="l.Uri">{{ logUri(l) }}</span>
+                    <span v-if="l.Uri" class="log-uri" :title="l.Uri">{{ site.logUri(l) }}</span>
                     <span v-if="l.Msg" class="log-msg">· {{ l.Msg }}</span>
                 </div>
             </div>

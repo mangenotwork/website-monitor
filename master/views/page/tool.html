@@ -7,7 +7,7 @@
         <div class="page-head">
             <div>
                 <h1>在线工具</h1>
-                <p>{{ tools.length }} 个诊断工具 · 结果内联展示，可回看最近查询</p>
+                <p>{{ tools.length }} 个工具 · 结果内联展示，可回看最近记录</p>
             </div>
         </div>
 
@@ -28,7 +28,7 @@
                         <div class="tool-title">{{ current.name }}</div>
                         <div class="tool-desc">{{ current.desc }}</div>
                     </div>
-                    <button type="button" class="btn icon ghost" @click="clearHistory" title="清空该工具的历史">
+                    <button type="button" class="btn icon ghost" @click="clearHistory" :disabled="historyList.length === 0" title="清空该工具的历史">
                         <svg class="icon"><use href="#i-trash"/></svg>
                     </button>
                 </div>
@@ -45,32 +45,115 @@
                         <svg class="icon sm"><use href="#i-settings"/></svg>IP 属地设置
                     </button>
                     <button type="button" class="btn primary" @click="submit" :disabled="loading">
-                        {{ loading ? '查询中…' : '查询' }}
+                        <svg class="icon sm"><use :href="isScanTool ? '#i-activity' : '#i-search'"/></svg>{{ actionText }}
                     </button>
                 </div>
 
+                <!-- 端口扫描参数（端口扫描 9 / SYN 半开 11 共用） -->
+                <div v-if="active === 9 || active === 11" class="panel-body" style="padding-top:0;border-bottom:1px solid var(--border)">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>协议</label>
+                            <select class="input" v-model="scan.protocol" v-if="active === 9">
+                                <option value="tcp">TCP</option>
+                                <option value="udp">UDP</option>
+                            </select>
+                            <div v-else class="input" style="display:flex;align-items:center">TCP SYN（半开）</div>
+                        </div>
+                        <div class="field">
+                            <label>执行节点</label>
+                            <select class="input" v-model="scan.monitor">
+                                <option value="">master 本机</option>
+                                <option v-for="m in onlineMonitors" :key="m.name" :value="m.name">探针 · {{ m.name }}</option>
+                            </select>
+                        </div>
+                        <div class="field full">
+                            <label>端口 <span class="muted">逗号分隔，支持 8000-8100</span></label>
+                            <input class="input" v-model="scan.ports" placeholder="80,443,8000-8100">
+                        </div>
+                        <div class="field">
+                            <label>单端口超时（ms）</label>
+                            <input class="input" type="number" v-model.number="scan.timeoutMs" min="200" max="5000" step="100">
+                        </div>
+                        <div class="field">
+                            <label>并发</label>
+                            <input class="input" type="number" v-model.number="scan.concurrency" min="1" max="100">
+                        </div>
+                        <div class="field full">
+                            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                                <span class="muted" style="font-size:12px">常用：</span>
+                                <button type="button" class="btn xs ghost" @click="usePortPreset('common')">常用端口</button>
+                                <button type="button" class="btn xs ghost" @click="usePortPreset('web')">Web</button>
+                                <button type="button" class="btn xs ghost" @click="usePortPreset('db')">数据库/缓存</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="hint" style="margin-top:4px" v-if="active === 9">
+                        仅对已获授权的目标扫描；TCP 使用 connect 探测，UDP 无响应会标记为 open|filtered（可能开放，也可能被防火墙过滤）。
+                    </div>
+                    <div class="hint" style="margin-top:4px" v-else>
+                        SYN 半开扫描不完成 TCP 握手，按 SYN-ACK / RST 判断端口状态；需要 <b>Linux 执行节点</b>并具备
+                        root 或 CAP_NET_RAW。Windows/macOS 本机不支持，请把执行节点指定为 Linux 探针；请只扫描已获授权的目标。
+                    </div>
+                </div>
+
+                <!-- MAC 地址扫描参数 -->
+                <div v-if="active === 10" class="panel-body" style="padding-top:0;border-bottom:1px solid var(--border)">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>执行节点</label>
+                            <select class="input" v-model="mac.monitor">
+                                <option value="">master 本机</option>
+                                <option v-for="m in onlineMonitors" :key="m.name" :value="m.name">探针 · {{ m.name }}</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>单地址超时（ms）</label>
+                            <input class="input" type="number" v-model.number="mac.timeoutMs" min="100" max="3000" step="100">
+                        </div>
+                        <div class="field">
+                            <label>并发</label>
+                            <input class="input" type="number" v-model.number="mac.concurrency" min="1" max="128">
+                        </div>
+                        <div class="field full">
+                            <div class="hint" style="margin:0">
+                                目标填执行节点所在网段（如 192.168.1.0/24，最大 /22）或单个 IPv4；扫描会先触发 ARP 解析，再读取该节点的 ARP/邻居表。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="result-meta" v-if="hasResult() && !loading && !error">
-                    <span><i class="dot ok"></i> 查询完成</span>
+                    <span><i class="dot ok"></i> {{ resultMetaText }}</span>
                     <span class="muted" style="font-family:var(--mono);font-size:11px">{{ current.name }}</span>
                 </div>
 
                 <div class="empty" v-if="loading">
                     <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
-                    <h4>正在查询…</h4>
-                    <p>网络请求可能需要几秒钟</p>
+                    <h4>{{ active === 9 || active === 10 || active === 11 ? '正在扫描…' : '正在查询…' }}</h4>
+                    <p>{{ active === 9 ? '端口较多时可能需要几十秒，结果会自动刷新' : (active === 11 ? '正在发送 SYN 并等待 SYN-ACK/RST，结果会自动刷新' : (active === 10 ? '正在逐个地址触发 ARP 解析，通常几秒钟' : '网络请求可能需要几秒钟')) }}</p>
                 </div>
 
                 <div class="empty" v-else-if="error">
                     <div class="ico"><svg class="icon"><use href="#i-alert"/></svg></div>
-                    <h4>查询失败</h4>
+                    <h4>{{ resultErrorTitle }}</h4>
                     <p>{{ error }}</p>
                     <button type="button" class="btn secondary sm" @click="submit">重试</button>
                 </div>
 
                 <div class="empty" v-else-if="!hasResult()">
                     <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>
-                    <h4>输入内容后开始查询</h4>
+                    <h4>{{ active === 9 || active === 10 || active === 11 ? '填写目标后开始扫描' : '输入内容后开始查询' }}</h4>
                     <p>{{ current.desc }}</p>
+                    <p v-if="active === 9" style="margin-top:10px;font-size:12px;color:var(--text-2)">
+                        UDP 扫描没有握手，无响应只能标记为 open|filtered；需要准确判断时请结合服务特性或改用 TCP。
+                    </p>
+                    <p v-if="active === 11" style="margin-top:10px;font-size:12px;color:var(--text-2)">
+                        SYN 半开扫描不会完成 TCP 握手；无响应标记为过滤/超时。需要 Linux 执行节点且具备 root/CAP_NET_RAW。
+                    </p>
+                    <p v-if="active === 10" style="margin-top:10px;font-size:12px;color:var(--text-2)">
+                        只能扫描执行节点所在局域网；目标不在该节点网段时会提示可用网段。扫描结果来自 ARP/邻居缓存，需要先有网络交互才会出现。
+                    </p>
                     <p v-if="active === 2" style="margin-top:10px;font-size:12px;color:var(--text-2)">
                         需要更高精度？点上方「IP 属地设置」可改用
                         <b>阿里云</b> / <b>腾讯云</b> / <b>百度云</b> 或 <b>自建 HTTP 接口</b>；
@@ -356,10 +439,149 @@
                             <div class="kv"><span class="k">主办单位</span><span class="v">{{ result[8].IPC ? result[8].IPC.company : '—' }}</span></div>
                         </div>
                     </div>
+                    <!-- 端口扫描 / SYN 半开扫描 -->
+                    <div v-if="active === 9 || active === 11" class="panel-body">
+                        <div class="result-meta" style="border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin-bottom:10px;flex-wrap:wrap">
+                            <span>目标 <b>{{ portResult.host }}</b></span>
+                            <span v-if="portResult.resolvedIp">解析 IP <b class="num">{{ portResult.resolvedIp }}</b></span>
+                            <span class="tag neutral">{{ scanProtocolLabel(portResult.protocol) }}</span>
+                            <span class="muted" v-if="scanExecutorText">执行节点：{{ scanExecutorText }}</span>
+                            <span class="muted">耗时 {{ portResult.durationMs }}ms · 探测 {{ portResult.probes }} 次</span>
+                        </div>
+
+                        <div class="note" v-if="portResult.error" style="color:var(--danger);margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ portResult.error }}</span>
+                        </div>
+                        <div class="hint" v-if="portResult.note" style="margin-bottom:10px">{{ portResult.note }}</div>
+
+                        <div class="stress-kpis pen-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+                            <div class="stat">
+                                <div class="stat-label">开放</div>
+                                <div class="stat-value ok-text">{{ portResult.open }}</div>
+                                <div class="stat-sub">有明确响应</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-label">关闭</div>
+                                <div class="stat-value">{{ portResult.closed }}</div>
+                                <div class="stat-sub">明确拒绝</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-label">过滤/超时</div>
+                                <div class="stat-value warn-text">{{ portResult.filtered }}</div>
+                                <div class="stat-sub">含 open|filtered</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-label">错误</div>
+                                <div class="stat-value" :class="portResult.errorCount ? 'danger-text' : ''">{{ portResult.errorCount }}</div>
+                                <div class="stat-sub">其他探测错误</div>
+                            </div>
+                        </div>
+
+                        <div v-if="portResult.ports && portResult.ports.length">
+                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+                                <span class="section-title" style="margin:0">端口结果</span>
+                                <label class="stress-check"><input class="cb" type="checkbox" v-model="scan.openOnly">仅看开放/过滤</label>
+                                <span class="muted" style="font-size:12px">{{ scanPorts.length }} / {{ portResult.ports.length }} 条</span>
+                            </div>
+                            <div class="table-wrap">
+                                <table class="tbl">
+                                    <thead>
+                                    <tr>
+                                        <th style="width:80px">端口</th>
+                                        <th style="width:140px">服务</th>
+                                        <th style="width:110px">状态</th>
+                                        <th style="width:80px">耗时</th>
+                                        <th>说明</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    <tr v-for="p in scanPorts" :key="p.port">
+                                        <td class="num">{{ p.port }}</td>
+                                        <td>{{ p.service || '—' }}</td>
+                                        <td><span class="tag" :class="scanStateClass(p.state)">{{ scanStateLabel(p.state) }}</span></td>
+                                        <td class="num">{{ p.ms }}ms</td>
+                                        <td class="muted" style="word-break:break-all">{{ p.error || '—' }}</td>
+                                    </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="empty" v-else-if="!portResult.error">
+                            <div class="ico"><svg class="icon"><use href="#i-server"/></svg></div>
+                            <h4>没有端口结果</h4>
+                            <p>请检查端口列表与目标地址是否正确。</p>
+                        </div>
+                    </div>
+                    <!-- MAC 地址扫描 -->
+                    <div v-if="active === 10" class="panel-body">
+                        <div class="result-meta" style="border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin-bottom:10px;flex-wrap:wrap">
+                            <span>目标 <b class="num">{{ result[10].target }}</b></span>
+                            <span class="muted" v-if="macExecutorText">执行节点：{{ macExecutorText }}</span>
+                            <span class="muted">扫描 {{ result[10].scanned }} 个地址 · 发现 {{ result[10].found }} 台设备 · 耗时 {{ result[10].durationMs }}ms</span>
+                        </div>
+
+                        <div class="note" v-if="result[10].error" style="color:var(--danger);margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[10].error }}</span>
+                        </div>
+
+                        <div class="section-title">执行节点网卡</div>
+                        <div class="table-wrap" v-if="result[10].interfaces && result[10].interfaces.length">
+                            <table class="tbl">
+                                <thead>
+                                <tr><th style="width:140px">网卡</th><th style="width:190px">地址</th><th>MAC</th></tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="it in result[10].interfaces" :key="it.name + '-' + it.ip">
+                                    <td>{{ it.name }}</td>
+                                    <td class="num">{{ it.cidr }}</td>
+                                    <td class="num">{{ it.mac || '—' }}</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="section-title">发现设备（{{ result[10].found }}）</div>
+                        <div class="table-wrap" v-if="result[10].hosts && result[10].hosts.length">
+                            <table class="tbl">
+                                <thead>
+                                <tr>
+                                    <th style="width:170px">IP</th>
+                                    <th style="width:190px">MAC</th>
+                                    <th>网卡</th>
+                                    <th style="width:52px"></th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="h in result[10].hosts" :key="h.ip">
+                                    <td class="num">{{ h.ip }}</td>
+                                    <td class="num">{{ h.mac }}</td>
+                                    <td class="muted">{{ h.interface || '—' }}</td>
+                                    <td>
+                                        <button type="button" class="mini always" @click="copyText(h.mac)" title="复制 MAC">
+                                            <svg class="icon sm"><use href="#i-copy"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="empty" v-else-if="!result[10].error">
+                            <div class="ico"><svg class="icon"><use href="#i-server"/></svg></div>
+                            <h4>未发现设备</h4>
+                            <p>目标网段内没有可读取的 ARP 记录，或设备不在线、被防火墙完全隔离。</p>
+                        </div>
+
+                        <div class="note" v-if="result[10].note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[10].note }}</span>
+                        </div>
+                    </div>
                 </template>
 
                 <div class="hist">
-                    <span class="hist-label">最近查询</span>
+                    <span class="hist-label">{{ historyTitle }}</span>
                     <span class="hist-chip" v-for="h in historyList.slice(0, 8)" :key="h" @click="pick(h)">{{ h }}</span>
                     <span v-if="historyList.length === 0" class="hist-label">暂无记录</span>
                 </div>

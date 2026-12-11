@@ -295,10 +295,10 @@
                                 <svg class="icon sm"><use href="#i-refresh"/></svg>刷新
                             </button>
                             <div class="spacer"></div>
-                            <button type="button" class="btn xs ghost" :disabled="!report" @click="deleteReport()">
-                                <svg class="icon sm"><use href="#i-trash"/></svg>删除此报告
+                            <button type="button" class="btn xs ghost danger" :disabled="!report" @click="deleteReport()">
+                                <svg class="icon sm"><use href="#i-trash"/></svg>删除报告
                             </button>
-                            <button type="button" class="btn xs ghost" :disabled="runHistory.length === 0" @click="clearReportHistory()">清空记录</button>
+                            <button type="button" class="btn xs ghost danger" :disabled="runHistory.length === 0" @click="clearReportHistory()">清空</button>
                         </div>
 
                         <div v-if="report" class="api-report">
@@ -391,16 +391,16 @@
                         <div v-else class="empty" style="padding:44px 16px">
                             <div class="ico"><svg class="icon"><use href="#i-flask"/></svg></div>
                             <h4>还没有执行报告</h4>
-                            <p>点「运行本用例」或右上角「执行集合」，结果会显示在这里</p>
+                            <p>点「执行本用例」或右上角「执行集合」，结果会显示在这里</p>
                         </div>
                     </div>
                 </div>
 
                 <div class="api-edit-foot">
-                    <span class="dirty" v-if="dirty">有未保存的修改，运行时会先保存</span>
+                    <span class="dirty" v-if="dirty">有未保存的修改，执行前会先保存</span>
                     <div class="spacer"></div>
                     <button type="button" class="btn secondary" :disabled="runningCase || runningCollection || saving" @click="runCase()">
-                        <svg class="icon sm"><use href="#i-send"/></svg>{{ runningCase ? '执行中…' : '运行本用例' }}
+                        <svg class="icon sm"><use href="#i-send"/></svg>{{ runningCase ? '执行中…' : '执行本用例' }}
                     </button>
                     <button type="button" class="btn primary" :disabled="saving || runningCase || runningCollection" @click="saveCase()">
                         {{ saving ? '保存中…' : '保存用例' }}

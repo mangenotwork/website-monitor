@@ -143,6 +143,10 @@ func registerHandlers(client *udp.Client) {
 	client.NoticeHandleFunc("point", monitorHandler.NoticeUpdateWebsitePoint)
 	// 内置探针同样可以执行请求器任务
 	client.NoticeHandleFunc("requester", monitorHandler.NoticeRequester)
+	// 内置探针同样可以执行端口扫描任务
+	client.NoticeHandleFunc("portscan", monitorHandler.NoticePortScan)
+	// 内置探针同样可以执行 MAC 地址扫描任务
+	client.NoticeHandleFunc("macscan", monitorHandler.NoticeMacScan)
 }
 
 // startupSync 客户端上线前的配置变更通知可能收不到，上线后补拉一次站点配置。

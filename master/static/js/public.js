@@ -195,7 +195,14 @@ const UI = {
         const ok = document.getElementById('uiConfirmOk');
         ok.className = 'btn primary';
         ok.style.background = danger ? 'var(--danger)' : '';
-        ok.textContent = danger ? '确认删除' : '确认';
+        if (danger) {
+            // 按操作类型给出更准确的确认文案：清空/删除/其它危险操作
+            if (String(title).indexOf('清空') !== -1) ok.textContent = '确认清空';
+            else if (String(title).indexOf('删除') !== -1) ok.textContent = '确认删除';
+            else ok.textContent = '确认继续';
+        } else {
+            ok.textContent = '确认';
+        }
         this.confirmLastFocus = document.activeElement;
         ok.onclick = function () {
             UI.closeConfirm();
@@ -657,6 +664,26 @@ function newSiteDetail() {
             const kw = (this.urlFilter || '').toLowerCase();
             const list = kw ? this.urls.allUri.filter(function (u) { return u.toLowerCase().indexOf(kw) !== -1; }) : this.urls.allUri;
             return list.slice(0, 200);
+        },
+
+        // logUri 日志里的监测地址：Health 阶段显示“站点首页/路径”，
+        // Random / Point 阶段显示具体 URL，才能定位是哪条链接出了问题。
+        logUri: function (l) {
+            const uri = (l && l.Uri) || "";
+            if (!uri) return "—";
+            const type = (l && l.UriType) || "";
+            if (type === "Health") {
+                try {
+                    const u = new URL(uri);
+                    let host = "";
+                    try { host = new URL(this.host || "").host; } catch (e) { }
+                    const path = (u.pathname || "/") + (u.search || "");
+                    if (!host || u.host === host) {
+                        return path === "/" ? "站点首页" : path;
+                    }
+                } catch (e) { }
+            }
+            return uri;
         },
 
         urlTotal: function () {

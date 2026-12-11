@@ -21,6 +21,28 @@ func NoticeRequester(c *udp.Client, data []byte) {
 	go business.RunRequesterTask(taskID)
 }
 
+// NoticePortScan 处理 master 下发的“端口扫描在探针执行”任务。
+// 通知只携带任务 ID；端口扫描配置通过 /data HTTP 接口拉取。
+func NoticePortScan(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("端口扫描任务 id 为空")
+		return
+	}
+	// 立刻返回让 UDP 通知先 ACK；实际拉取/执行在后台完成
+	go business.RunPortScanTask(taskID)
+}
+
+// NoticeMacScan 处理 master 下发的“MAC 地址扫描在探针执行”任务。
+func NoticeMacScan(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("MAC 扫描任务 id 为空")
+		return
+	}
+	go business.RunMacScanTask(taskID)
+}
+
 // NoticeUpdateWebsiteAll 处理全量站点更新通知。
 func NoticeUpdateWebsiteAll(c *udp.Client, data []byte) {
 	log.Info("更新监测网站")

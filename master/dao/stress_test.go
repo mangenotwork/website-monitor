@@ -22,11 +22,16 @@ func newTestStressRun(id string, startAt int64, status string) *entity.StressTes
 			ExpectStatus: "2xx",
 		},
 		Metrics: &entity.StressTestMetrics{
-			Total:   100,
-			Success: 90,
-			Failed:  10,
-			RPS:     3.33,
-			Latency: entity.StressTestLatency{P95Ms: 120},
+			Total:      100,
+			Success:    90,
+			Failed:     10,
+			Errors:     10,
+			RPS:        3.33,
+			Latency:    entity.StressTestLatency{P95Ms: 120},
+			ErrorTypes: map[string]int64{"timeout": 10},
+			ErrorLogs: []*entity.StressTestError{
+				{At: startAt + 3000, Second: 3, Type: "timeout", Msg: "context deadline exceeded", Count: 10},
+			},
 		},
 	}
 }
@@ -47,6 +52,11 @@ func TestStressTestRunLifecycle(t *testing.T) {
 	}
 	if got.Config.URL != run.Config.URL || got.Metrics.Total != 100 || got.Metrics.Latency.P95Ms != 120 {
 		t.Fatalf("报告读取异常: %+v", got)
+	}
+	// 错误明细要随报告持久化，历史报告里也能看到原始错误信息
+	if len(got.Metrics.ErrorLogs) != 1 || got.Metrics.ErrorLogs[0].Msg != "context deadline exceeded" ||
+		got.Metrics.ErrorLogs[0].Count != 10 {
+		t.Fatalf("错误明细未持久化: %+v", got.Metrics.ErrorLogs)
 	}
 
 	list, err := dao.RunList(0)

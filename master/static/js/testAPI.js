@@ -663,7 +663,7 @@ const app = createApp({
         deleteReport: function () {
             const t = this;
             if (!t.report) return;
-            UI.confirm("删除执行报告", "确定删除这份执行报告？", function () {
+            UI.confirm("删除执行报告", "删除后不可恢复，确定删除这份执行报告？", function () {
                 common.AjaxPost("/api/apitest/run/del/" + t.currentCollectionId + "/" + t.report.id, {}, function (data) {
                     if (data.code !== 0) { UI.toast(data.msg || "删除失败"); return; }
                     UI.toast("报告已删除");
@@ -679,7 +679,7 @@ const app = createApp({
         clearReportHistory: function () {
             const t = this;
             if (!t.currentCollectionId) return;
-            UI.confirm("清空执行记录", "确定清空该集合的全部执行报告？", function () {
+            UI.confirm("清空执行记录", "将删除该集合的全部执行报告，且不可恢复。确定继续？", function () {
                 common.AjaxPost("/api/apitest/run/clear/" + t.currentCollectionId, {}, function (data) {
                     if (data.code !== 0) { UI.toast(data.msg || "清空失败"); return; }
                     UI.toast("执行记录已清空");

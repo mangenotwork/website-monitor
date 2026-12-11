@@ -467,6 +467,7 @@ a.stat:hover .stat-go { opacity: 1; transform: none; }
 }
 tr:hover .mini { opacity: 1; }
 .mini:hover { background: var(--bg-hover); color: var(--text); }
+.mini.del:hover { background: var(--danger-soft); color: var(--danger); }
 .mini.always { opacity: 1; }
 
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }

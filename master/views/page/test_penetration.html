@@ -112,8 +112,16 @@
                     <span class="tag" :class="statusClass(displayStatus)" v-if="report">{{ statusLabel(displayStatus) }}</span>
                     <span class="tag info" v-if="viewingHistory">历史报告</span>
                 </div>
-                <div v-if="viewingHistory" class="panel-link" @click="backToLive()">
-                    <svg class="icon sm"><use href="#i-chevron-r"/></svg>返回实时
+                <div class="panel-actions" style="display:flex;align-items:center;gap:6px">
+                    <button type="button" class="btn xs ghost" v-if="canExportReport" @click="exportReport('md')" title="导出 Markdown 报告">
+                        <svg class="icon sm"><use href="#i-download"/></svg>导出报告
+                    </button>
+                    <button type="button" class="btn xs ghost" v-if="canExportReport" @click="exportReport('json')" title="导出 JSON（供程序处理）">
+                        <svg class="icon sm"><use href="#i-download"/></svg>JSON
+                    </button>
+                    <div v-if="viewingHistory" class="panel-link" @click="backToLive()">
+                        <svg class="icon sm"><use href="#i-chevron-r"/></svg>返回实时
+                    </div>
                 </div>
             </div>
 
@@ -228,7 +236,7 @@
                         <th style="width:54px">信息</th>
                         <th style="width:60px">请求</th>
                         <th style="width:74px">状态</th>
-                        <th style="width:44px"></th>
+                        <th style="width:62px"></th>
                     </tr>
                     </thead>
                     <tbody>
@@ -243,9 +251,14 @@
                         <td class="num">{{ h.requests }}</td>
                         <td><span class="tag" :class="statusClass(h.status)">{{ statusLabel(h.status) }}</span></td>
                         <td>
-                            <button type="button" class="mini always del" title="删除报告" @click.stop="deleteReport(h)">
-                                <svg class="icon sm"><use href="#i-trash"/></svg>
-                            </button>
+                            <div class="cell-actions">
+                                <button type="button" class="mini always" title="导出 Markdown 报告" @click.stop="exportHistoryRun(h)">
+                                    <svg class="icon sm"><use href="#i-download"/></svg>
+                                </button>
+                                <button type="button" class="mini always del" title="删除报告" @click.stop="deleteReport(h)">
+                                    <svg class="icon sm"><use href="#i-trash"/></svg>
+                                </button>
+                            </div>
                         </td>
                     </tr>
                     </tbody>

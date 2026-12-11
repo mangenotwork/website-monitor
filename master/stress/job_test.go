@@ -89,6 +89,45 @@ func TestStressJobMaxRequestsAndConcurrency(t *testing.T) {
 	}
 }
 
+// 连接被拒绝时，报告里要能看到原始错误信息，而不是只有一个分类计数。
+func TestStressJobRecordsErrorLogs(t *testing.T) {
+	allowPrivateStress(t)
+
+	// 先监听再关闭，得到一个确定会被拒绝的地址
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	cfg := baseStressCfg("http://" + addr + "/health")
+	cfg.Concurrency = 3
+	cfg.DurationSec = 1
+	cfg.TimeoutMs = 1000
+	cfg.MaxRequests = 3
+
+	job, err := newJob(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go job.run()
+	waitJob(t, job, 5*time.Second)
+
+	run := job.Result()
+	if run.Metrics.Errors == 0 {
+		t.Fatalf("连接拒绝应计入错误: %+v", run.Metrics)
+	}
+	if len(run.Metrics.ErrorLogs) == 0 {
+		t.Fatal("应记录错误明细")
+	}
+	for _, e := range run.Metrics.ErrorLogs {
+		if e == nil || e.Msg == "" || e.Type == "" || e.Count < 1 {
+			t.Fatalf("错误明细字段不完整: %+v", e)
+		}
+	}
+}
+
 func TestStressJobStop(t *testing.T) {
 	allowPrivateStress(t)
 

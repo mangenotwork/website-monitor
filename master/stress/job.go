@@ -260,7 +260,7 @@ func (j *Job) request(ctx context.Context, start time.Time) {
 
 	req, err := j.prep.newRequest(ctx)
 	if err != nil {
-		j.collector.record(second, time.Since(begin), 0, outcomeError, "build", 0)
+		j.collector.record(second, time.Since(begin), 0, outcomeError, "build", err.Error(), 0)
 		return
 	}
 
@@ -270,7 +270,7 @@ func (j *Job) request(ctx context.Context, start time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		j.collector.record(second, time.Since(begin), 0, outcomeError, classifyError(err), 0)
+		j.collector.record(second, time.Since(begin), 0, outcomeError, classifyError(err), err.Error(), 0)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -282,7 +282,7 @@ func (j *Job) request(ctx context.Context, start time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		j.collector.record(second, latency, resp.StatusCode, outcomeError, "read", n)
+		j.collector.record(second, latency, resp.StatusCode, outcomeError, "read", readErr.Error(), n)
 		return
 	}
 
@@ -290,7 +290,7 @@ func (j *Job) request(ctx context.Context, start time.Time) {
 	if statusMatches(j.cfg.ExpectStatus, resp.StatusCode) {
 		outcome = outcomeOK
 	}
-	j.collector.record(second, latency, resp.StatusCode, outcome, "", n)
+	j.collector.record(second, latency, resp.StatusCode, outcome, "", "", n)
 }
 
 // Snapshot 返回实时进度。

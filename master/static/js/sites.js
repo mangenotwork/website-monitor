@@ -231,32 +231,6 @@ const app = createApp({
         shortHost: function (text) {
             return UI.shortHost(text);
         },
-
-        // logUri 日志里的监测地址：
-        // Health 阶段 uri 就是站点首页，显示“站点首页”避免每行重复一长串 host；
-        // Random / Point 阶段必须显示具体 URL，才能定位是哪条链接出了问题。
-        logUri: function (l) {
-            const uri = (l && l.Uri) || "";
-            if (!uri) return "—";
-            const type = (l && l.UriType) || "";
-            if (type === "Health") {
-                try {
-                    const u = new URL(uri);
-                    let host = "";
-                    try { host = new URL(this.site.host || "").host; } catch (e) { }
-                    const path = (u.pathname || "/") + (u.search || "");
-                    if (!host || u.host === host) {
-                        return path === "/" ? "站点首页" : path;
-                    }
-                } catch (e) { }
-            }
-            return uri;
-        },
-
-        // logUriTitle 悬浮提示里始终给完整地址，方便复制排查。
-        logUriTitle: function (l) {
-            return (l && l.Uri) || "";
-        },
     },
 });
 app.mount('#app');

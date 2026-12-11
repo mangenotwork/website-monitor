@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -124,7 +125,13 @@ func (m *Manager) Complete(id, monitor string, result *requester.Result) (*Task,
 	if !ok {
 		return nil, fmt.Errorf("任务不存在或已过期")
 	}
-	if task.Monitor != "" && monitor != "" && task.Monitor != monitor {
+	monitor = strings.TrimSpace(monitor)
+	if task.Monitor == "" {
+		// master 本机任务只允许本机执行端完成
+		if !strings.EqualFold(monitor, "master") {
+			return nil, fmt.Errorf("任务执行节点不匹配")
+		}
+	} else if monitor == "" || !sameMonitor(task.Monitor, monitor) {
 		return nil, fmt.Errorf("任务执行节点不匹配")
 	}
 	if task.Status == StatusDone {
@@ -154,6 +161,17 @@ func (m *Manager) Fail(id, msg string) {
 		task.Error = msg
 		task.Updated = time.Now().UnixMilli()
 	}
+}
+
+// sameMonitor 兼容内置探针的两种名字（builtin / 内置探针）。
+func sameMonitor(a, b string) bool {
+	x := strings.ToLower(strings.TrimSpace(a))
+	y := strings.ToLower(strings.TrimSpace(b))
+	if x == y {
+		return true
+	}
+	builtin := func(v string) bool { return v == "builtin" || v == "内置探针" }
+	return builtin(x) && builtin(y)
 }
 
 // cleanupLocked 清理超过 10 分钟的任务。

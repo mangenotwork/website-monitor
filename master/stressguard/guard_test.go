@@ -10,6 +10,13 @@ func TestNormalizeHost(t *testing.T) {
 		"":                             "",
 		"https://Example.com/path?q=1": "example.com",
 		"http://a.com:8080/x":          "a.com:8080",
+		"https://a.com:443/x":          "a.com",
+		"http://a.com:80/x":            "a.com",
+		"http://a.com:443/x":           "a.com:443",
+		"https://a.com:80/x":           "a.com:80",
+		"https://a.com:8443/x":         "a.com:8443",
+		"https://[::1]:443/x":          "::1",
+		"https://[::1]/x":              "::1",
 		"a.com":                        "a.com",
 		"  a.com/path  ":               "a.com",
 		"https://user:pass@a.com/x":    "a.com",
@@ -18,6 +25,29 @@ func TestNormalizeHost(t *testing.T) {
 		if got := NormalizeHost(raw); got != want {
 			t.Errorf("NormalizeHost(%q)=%q want %q", raw, got, want)
 		}
+	}
+}
+
+// 压测目标带显式默认端口时，应与不带端口的站点视为同一目标；非默认端口仍要区分。
+func TestAnalyzeMatchesDefaultPort(t *testing.T) {
+	release := Begin("t-default-port", "https://a.com:443/x")
+	defer release()
+
+	if imp := Analyze("node1", "1.2.3.4", "https://a.com"); imp.Reason == "" || !imp.All {
+		t.Fatalf("https 显式 443 未与站点匹配: %+v", imp)
+	}
+	if imp := Analyze("node1", "1.2.3.4", "https://a.com:443"); imp.Reason == "" || !imp.All {
+		t.Fatalf("两端都写 443 未匹配: %+v", imp)
+	}
+	if imp := Analyze("node1", "1.2.3.4", "https://a.com:8443"); imp.Reason != "" {
+		t.Fatalf("非默认端口不应匹配: %+v", imp)
+	}
+
+	// 站点侧写了默认端口，压测目标未写，也应匹配
+	release2 := Begin("t-default-port-site", "https://b.com/x")
+	defer release2()
+	if imp := Analyze("node1", "1.2.3.4", "https://b.com:443"); imp.Reason == "" || !imp.All {
+		t.Fatalf("站点侧显式 443 未匹配: %+v", imp)
 	}
 }
 

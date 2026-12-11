@@ -22,9 +22,6 @@
         <div class="panel">
             <div class="panel-head">
                 <div class="panel-title">节点<span class="count">{{ total }}</span></div>
-                <span class="panel-link" @click="refresh" :class="{muted: loading}">
-                    <svg class="icon sm"><use href="#i-refresh"/></svg>{{ loading ? '刷新中…' : '刷新状态' }}
-                </span>
             </div>
             <div class="table-wrap">
                 <table class="tbl">

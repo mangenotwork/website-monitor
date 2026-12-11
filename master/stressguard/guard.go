@@ -9,6 +9,7 @@
 package stressguard
 
 import (
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -116,8 +117,8 @@ func snapshot() (bool, []string) {
 	return active, hosts
 }
 
-// NormalizeHost 提取 URL 的 host（小写、保留端口），用于比较压测目标与站点是否同一地址。
-// 支持完整 URL、带路径的地址，以及 "a.com" 这类不带协议的写法。
+// NormalizeHost 提取 URL 的 host（小写，省略 http/https 默认端口，非默认端口保留），
+// 用于比较压测目标与站点是否同一地址。支持完整 URL、带路径的地址，以及 "a.com" 这类不带协议的写法。
 func NormalizeHost(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -125,10 +126,26 @@ func NormalizeHost(raw string) string {
 	}
 
 	if u, err := url.Parse(raw); err == nil && u.Host != "" {
-		return strings.ToLower(u.Host)
+		return normalizeURLHost(u)
 	}
 	if u, err := url.Parse("http://" + raw); err == nil && u.Host != "" {
-		return strings.ToLower(u.Host)
+		return normalizeURLHost(u)
 	}
 	return strings.ToLower(raw)
+}
+
+// normalizeURLHost 统一 host 形态：IPv6 去方括号、默认端口省略、非默认端口保留。
+// 这样 https://a.com:443 与 https://a.com 会被视为同一目标，
+// 而 https://a.com:8443 仍与 https://a.com 区分开。
+func normalizeURLHost(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port == "" {
+		return host
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		return host
+	}
+	return net.JoinHostPort(host, port)
 }

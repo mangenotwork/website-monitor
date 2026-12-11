@@ -15,7 +15,7 @@
                     <svg class="icon sm"><use href="#i-refresh"/></svg>重置参数
                 </button>
                 <button type="button" class="btn danger" v-if="liveJobRunning" :disabled="stopping" @click="stopRun()">
-                    <svg class="icon sm"><use href="#i-pause"/></svg>{{ stopping ? '停止中…' : '停止' }}
+                    <svg class="icon sm"><use href="#i-pause"/></svg>{{ stopping ? '停止中…' : '停止压测' }}
                 </button>
                 <button type="button" class="btn primary" :disabled="starting || liveJobRunning" @click="startRun()">
                     <svg class="icon sm"><use href="#i-activity"/></svg>{{ starting ? '启动中…' : '开始压测' }}
@@ -265,8 +265,26 @@
                     </div>
                 </div>
 
+                <div class="field" style="margin-top:14px">
+                    <label>错误日志
+                        <span class="muted" v-if="reportMetrics.errors > 0">共 {{ reportMetrics.errors }} 次 · {{ errorLogs.length }} 类样本</span>
+                    </label>
+                    <div class="log" style="max-height:220px" v-if="errorLogs.length">
+                        <div class="log-line" v-for="(e, i) in errorLogs" :key="'el-' + i">
+                            <span class="t">+{{ e.second }}s</span>
+                            <span class="tag danger">{{ e.type }}</span>
+                            <span class="muted" v-if="e.count > 1">× {{ e.count }}</span>
+                            <span class="log-msg">{{ e.msg }}</span>
+                        </div>
+                    </div>
+                    <div class="hint" style="margin:0" v-else-if="reportMetrics.errors > 0">
+                        这份报告生成于旧版本，未记录错误明细；重新压测后即可看到具体错误信息。
+                    </div>
+                    <div class="hint" style="margin:0" v-else>本次压测没有出现连接/超时/TLS 等请求错误。</div>
+                </div>
+
                 <div class="hint" style="margin-top:4px">
-                    已读取响应流量 {{ fmtSize(reportMetrics.bytes) }}；压测不保存响应体，只保留指标与分布。
+                    已读取响应流量 {{ fmtSize(reportMetrics.bytes) }}；压测不保存响应体，只保留指标、错误分类与错误明细样本。
                 </div>
             </div>
 

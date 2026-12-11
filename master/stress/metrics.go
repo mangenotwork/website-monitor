@@ -16,6 +16,13 @@ const (
 	outcomeError
 )
 
+const (
+	// maxErrorSamples 报告里最多保留多少类不同错误，避免长时间压测时报告过大。
+	maxErrorSamples = 50
+	// maxErrorMsgRunes 单条错误信息最大字符数，超出截断，控制报告体积。
+	maxErrorMsgRunes = 240
+)
+
 // windowInternal 内部秒级窗口，避免每次读取都做浮点换算。
 type windowInternal struct {
 	total  int64
@@ -47,6 +54,8 @@ type collector struct {
 	maxSecond   int
 	statusCodes map[int]int64
 	errorTypes  map[string]int64
+	errorLogs   []*entity.StressTestError
+	errorIndex  map[string]*entity.StressTestError
 }
 
 func newCollector(maxSecond int) *collector {
@@ -59,11 +68,12 @@ func newCollector(maxSecond int) *collector {
 		maxSecond:   maxSecond,
 		statusCodes: make(map[int]int64),
 		errorTypes:  make(map[string]int64),
+		errorIndex:  make(map[string]*entity.StressTestError),
 	}
 }
 
-// record 记录一次请求结果。second 为开始后的第几秒。
-func (c *collector) record(second int, latency time.Duration, code int, outcome int, errType string, bytes int64) {
+// record 记录一次请求结果。second 为开始后的第几秒；errMsg 只在错误时记录。
+func (c *collector) record(second int, latency time.Duration, code int, outcome int, errType, errMsg string, bytes int64) {
 	if second < 0 {
 		second = 0
 	}
@@ -117,7 +127,46 @@ func (c *collector) record(second int, latency time.Duration, code int, outcome 
 			errType = "other"
 		}
 		c.errorTypes[errType]++
+		c.addErrorSample(second, errType, errMsg)
 	}
+}
+
+// addErrorSample 记录错误明细：相同错误合并计数，最多保留 maxErrorSamples 类。
+// 调用方需持有 c.mu。
+func (c *collector) addErrorSample(second int, errType, errMsg string) {
+	msg := strings.TrimSpace(errMsg)
+	if msg == "" {
+		msg = errType
+	}
+	msg = truncateRunes(msg, maxErrorMsgRunes)
+
+	key := errType + "|" + msg
+	now := time.Now().UnixMilli()
+	if e, ok := c.errorIndex[key]; ok {
+		e.Count++
+		e.At = now
+		e.Second = second
+		return
+	}
+	if len(c.errorLogs) >= maxErrorSamples {
+		return
+	}
+
+	e := &entity.StressTestError{At: now, Second: second, Type: errType, Msg: msg, Count: 1}
+	c.errorIndex[key] = e
+	c.errorLogs = append(c.errorLogs, e)
+}
+
+// truncateRunes 按字符数截断，避免从中文字符/UTF-8 中间切开。
+func truncateRunes(s string, max int) string {
+	if max <= 0 {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
 }
 
 // snapshot 生成当前指标快照。
@@ -141,6 +190,14 @@ func (c *collector) snapshot(elapsedMs int64) *entity.StressTestMetrics {
 	}
 	for k, v := range c.errorTypes {
 		m.ErrorTypes[k] = v
+	}
+	if len(c.errorLogs) > 0 {
+		// 深拷贝：快照会被持久化/下发，不能把收集器内部指针暴露出去
+		m.ErrorLogs = make([]*entity.StressTestError, 0, len(c.errorLogs))
+		for _, e := range c.errorLogs {
+			cp := *e
+			m.ErrorLogs = append(m.ErrorLogs, &cp)
+		}
 	}
 
 	elapsedSec := float64(elapsedMs) / 1000

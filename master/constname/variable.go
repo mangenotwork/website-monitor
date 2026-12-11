@@ -36,6 +36,8 @@ const (
 	NoticeUpdateWebsiteAllUrlLabel = "allUrl"     // 通知更新网站url
 	NoticeUpdateWebsitePointLabel  = "point"      // 通知更新网站监测点
 	NoticeRequesterLabel           = "requester"  // 通知探针执行请求器任务
+	NoticePortScanLabel            = "portscan"   // 通知探针执行端口扫描任务
+	NoticeMacScanLabel             = "macscan"    // 通知探针执行 MAC 地址扫描任务
 )
 
 // log & alert

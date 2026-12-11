@@ -54,6 +54,15 @@ type StressTestWindow struct {
 	RPS    float64 `json:"rps"` // 该窗口的每秒请求数（窗口恒为 1 秒）
 }
 
+// StressTestError 一条压测错误样本；相同错误合并计数，避免报告被大量重复信息撑大。
+type StressTestError struct {
+	At     int64  `json:"at"`     // 最近一次发生时间（unix 毫秒）
+	Second int    `json:"second"` // 最近一次发生在压测的第几秒
+	Type   string `json:"type"`   // 错误分类：timeout/dns/refused/tls/read/...
+	Msg    string `json:"msg"`    // 原始错误信息（超长会截断）
+	Count  int64  `json:"count"`  // 累计出现次数
+}
+
 // StressTestMetrics 压测指标快照。
 type StressTestMetrics struct {
 	Total       int64               `json:"total"`
@@ -65,6 +74,7 @@ type StressTestMetrics struct {
 	Latency     StressTestLatency   `json:"latency"`
 	StatusCodes map[int]int64       `json:"statusCodes"`
 	ErrorTypes  map[string]int64    `json:"errorTypes"`
+	ErrorLogs   []*StressTestError  `json:"errorLogs,omitempty"` // 错误明细样本（最多保留若干类）
 	Timeline    []*StressTestWindow `json:"timeline"`
 }
 

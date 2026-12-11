@@ -1,6 +1,8 @@
 package stress
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,7 +53,7 @@ func TestBuildBody(t *testing.T) {
 func TestCollectorSnapshot(t *testing.T) {
 	c := newCollector(10)
 	for i := 1; i <= 10; i++ {
-		c.record(0, time.Duration(i)*time.Millisecond, 200, outcomeOK, "", 100)
+		c.record(0, time.Duration(i)*time.Millisecond, 200, outcomeOK, "", "", 100)
 	}
 	m := c.snapshot(1000)
 	if m.Total != 10 || m.Success != 10 || m.RPS != 10 || m.Bytes != 1000 {
@@ -71,8 +73,8 @@ func TestCollectorSnapshot(t *testing.T) {
 
 func TestCollectorFailureAndErrors(t *testing.T) {
 	c := newCollector(5)
-	c.record(0, 10*time.Millisecond, 500, outcomeFailed, "", 10)
-	c.record(1, 200*time.Millisecond, 0, outcomeError, "timeout", 0)
+	c.record(0, 10*time.Millisecond, 500, outcomeFailed, "", "", 10)
+	c.record(1, 200*time.Millisecond, 0, outcomeError, "timeout", "context deadline exceeded", 0)
 	m := c.snapshot(2000)
 	if m.Total != 2 || m.Failed != 1 || m.Errors != 1 || m.Success != 0 {
 		t.Fatalf("计数异常: %+v", m)
@@ -82,6 +84,71 @@ func TestCollectorFailureAndErrors(t *testing.T) {
 	}
 	if len(m.Timeline) != 3 || m.Timeline[1].Errors != 1 {
 		t.Fatalf("timeout 未落到对应秒: %+v", m.Timeline)
+	}
+	if len(m.ErrorLogs) != 1 || m.ErrorLogs[0].Type != "timeout" ||
+		!strings.Contains(m.ErrorLogs[0].Msg, "context deadline exceeded") {
+		t.Fatalf("错误明细异常: %+v", m.ErrorLogs)
+	}
+}
+
+// 相同错误合并计数；不同错误分别保留；快照是深拷贝；样本与信息长度都有上限。
+func TestCollectorErrorLogs(t *testing.T) {
+	c := newCollector(5)
+	const refusedMsg = "dial tcp 127.0.0.1:80: connect: connection refused"
+
+	c.record(1, 10*time.Millisecond, 0, outcomeError, "refused", refusedMsg, 0)
+	c.record(2, 12*time.Millisecond, 0, outcomeError, "refused", refusedMsg, 0)
+	c.record(3, 20*time.Millisecond, 0, outcomeError, "timeout", "context deadline exceeded", 0)
+
+	m := c.snapshot(3000)
+	if len(m.ErrorLogs) != 2 {
+		t.Fatalf("应有 2 类错误样本: %+v", m.ErrorLogs)
+	}
+
+	var refused *entity.StressTestError
+	for _, e := range m.ErrorLogs {
+		if e.Type == "refused" {
+			refused = e
+		}
+	}
+	if refused == nil || refused.Count != 2 || refused.Msg != refusedMsg || refused.Second != 2 {
+		t.Fatalf("相同错误应合并计数: %+v", refused)
+	}
+
+	// 快照必须是深拷贝，修改快照不能影响收集器
+	refused.Count = 99
+	m2 := c.snapshot(3000)
+	for _, e := range m2.ErrorLogs {
+		if e.Type == "refused" && e.Count == 99 {
+			t.Fatal("snapshot 暴露了收集器内部指针")
+		}
+	}
+
+	// 样本数量上限：超过后不再新增，但已有错误计数继续累加
+	for i := 0; i < maxErrorSamples+10; i++ {
+		c.record(4, time.Millisecond, 0, outcomeError, "other", "unique error "+strconv.Itoa(i), 0)
+	}
+	m3 := c.snapshot(5000)
+	if len(m3.ErrorLogs) != maxErrorSamples {
+		t.Fatalf("错误样本数量=%d want %d", len(m3.ErrorLogs), maxErrorSamples)
+	}
+
+	// 超长错误信息按字符截断，避免报告体积失控
+	c2 := newCollector(5)
+	longMsg := strings.Repeat("错", maxErrorMsgRunes+10)
+	c2.record(4, time.Millisecond, 0, outcomeError, "tls", longMsg, 0)
+	m4 := c2.snapshot(5000)
+	var tlsErr *entity.StressTestError
+	for _, e := range m4.ErrorLogs {
+		if e.Type == "tls" {
+			tlsErr = e
+		}
+	}
+	if tlsErr == nil {
+		t.Fatal("未记录 tls 错误样本")
+	}
+	if got := len([]rune(tlsErr.Msg)); got > maxErrorMsgRunes+1 {
+		t.Fatalf("错误信息未截断: %d 字符", got)
 	}
 }
 

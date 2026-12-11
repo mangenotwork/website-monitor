@@ -108,7 +108,11 @@ const app = createApp({
 
     computed: {
         onlineMonitors: function () {
-            return (this.monitors || []).filter(function (m) { return m.online; });
+            // 与在线工具保持一致：内置探针与“本机 master”等价，排除在“执行节点”下拉里
+            return (this.monitors || []).filter(function (m) {
+                const name = (m.name || "").trim().toLowerCase();
+                return m.online && name !== "builtin" && name !== "内置探针";
+            });
         },
         historyFiltered: function () {
             const kw = (this.historyKw || "").toLowerCase().trim();
@@ -403,7 +407,7 @@ const app = createApp({
         deleteSaved: function (item) {
             const t = this;
             if (!item) return;
-            UI.confirm("删除保存的请求", "确定删除「" + (item.name || "") + "」？", function () {
+            UI.confirm("删除保存的请求", "删除后不可恢复，确定删除「" + (item.name || "") + "」？", function () {
                 common.AjaxPost("/api/requester/saved/delete/" + item.id, {}, function (data) {
                     if (data.code !== 0) { UI.toast(data.msg || "删除失败"); return; }
                     if (t.param.savedId === item.id) t.param.savedId = "";

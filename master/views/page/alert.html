@@ -11,7 +11,7 @@
             </div>
             <div class="page-actions">
                 <button type="button" class="btn secondary" @click="markAllRead" :disabled="marking">
-                    <svg class="icon sm"><use href="#i-check"/></svg>{{ marking ? '处理中…' : '全部已读' }}
+                    <svg class="icon sm"><use href="#i-check"/></svg>{{ marking ? '处理中…' : '全部标记已读' }}
                 </button>
             </div>
         </div>
@@ -45,18 +45,17 @@
             </div>
         </div>
 
-        <div class="bulkbar show">
-            <span v-if="selectedCount > 0">已选择 <b>{{ selectedCount }}</b> 条报警</span>
-            <span v-else class="muted">勾选报警后可批量操作</span>
+        <div class="bulkbar" :class="{show: selectedCount > 0}">
+            <span>已选择 <b>{{ selectedCount }}</b> 条报警</span>
             <div class="spacer"></div>
             <button type="button" class="btn xs secondary" @click="batchRead"
-                    :disabled="batchBusy || selectedCount === 0">
-                {{ batchBusy ? '处理中…' : '已读' }}
+                    :disabled="batchBusy">
+                {{ batchBusy ? '处理中…' : '标记已读' }}
             </button>
             <button type="button" class="btn xs danger" @click="batchDelete"
-                    :disabled="batchBusy || selectedCount === 0">删除</button>
+                    :disabled="batchBusy">删除</button>
             <button type="button" class="btn xs ghost" @click="clearSel"
-                    :disabled="batchBusy" v-if="selectedCount > 0">取消</button>
+                    :disabled="batchBusy">取消</button>
         </div>
 
         <div class="panel">

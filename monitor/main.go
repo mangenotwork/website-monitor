@@ -81,6 +81,8 @@ func main() {
 	client.NoticeHandleFunc("allUrl", handler.NoticeUpdateWebsiteAllUrl)  // 通知更新网站url
 	client.NoticeHandleFunc("point", handler.NoticeUpdateWebsitePoint)    // 通知更新网站监测点
 	client.NoticeHandleFunc("requester", handler.NoticeRequester)         // 通知在探针执行请求器任务
+	client.NoticeHandleFunc("portscan", handler.NoticePortScan)           // 通知在探针执行端口扫描任务
+	client.NoticeHandleFunc("macscan", handler.NoticeMacScan)             // 通知在探针执行 MAC 地址扫描任务
 
 	// 运行客户端
 	client.Run()

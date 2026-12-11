@@ -44,6 +44,27 @@ func TestTaskLifecycle(t *testing.T) {
 		t.Fatal("节点不匹配应报错")
 	}
 
+	// 本机任务只允许 master 完成；远端任务必须带非空节点
+	local := m.Create("", "tab-local", "", "x", "", req)
+	for _, monitor := range []string{"node1", ""} {
+		if _, err := m.Complete(local.ID, monitor, result); err == nil {
+			t.Fatalf("本机任务不应接受节点 %q", monitor)
+		}
+	}
+	if _, err := m.Complete(local.ID, "master", result); err != nil {
+		t.Fatalf("本机任务应接受 master: %v", err)
+	}
+	remote := m.Create("node1", "tab-remote", "", "x", "", req)
+	if _, err := m.Complete(remote.ID, "", result); err == nil {
+		t.Fatal("远端任务不应接受空节点")
+	}
+
+	// 内置探针的两种名字视为同一节点
+	builtin := m.Create("builtin", "tab3", "", "x", "", req)
+	if _, err := m.Complete(builtin.ID, "内置探针", result); err != nil {
+		t.Fatalf("内置探针别名应允许: %v", err)
+	}
+
 	// 失败标记
 	m.Fail(other.ID, "通知失败")
 	got, _ = m.Get(other.ID)

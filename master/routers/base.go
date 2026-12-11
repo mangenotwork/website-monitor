@@ -130,27 +130,30 @@ func API() {
 	api.POST("/alert/all/clear", ginHelper.Handle(handler.AlertAllClear))     // 指定网站的报警信息清空
 
 	// tool
-	api.POST("/tool/history", ginHelper.Handle(handler.ToolHistorySet))            // 记录历史记录
-	api.GET("/tool/history", ginHelper.Handle(handler.ToolHistoryGet))             // 获取历史记录
-	api.POST("/tool/history/clear", ginHelper.Handle(handler.ToolHistoryClear))    // 清空历史记录
-	api.GET("/tool/certificate", ginHelper.Handle(handler.GetSSLCertificate))      // 获取证书
-	api.GET("/tool/nsLookUp", ginHelper.Handle(handler.DNSLookUp))                 // 查询本机 dns
-	api.GET("/tool/nsLookUp/all", ginHelper.Handle(handler.DNSLookUpAll))          // 查询多个公共 dns
-	api.GET("/tool/dns/check", ginHelper.Handle(handler.DNSServerCheck))           // 检测 DNS 服务器可用性
-	api.GET("/tool/whois", ginHelper.Handle(handler.Whois))                        // Whois查询
-	api.GET("/tool/ip", ginHelper.Handle(handler.IPInfo))                          // ip信息查询
-	api.GET("/tool/myIP", ginHelper.Handle(handler.MyIPInfo))                      // 本机ip信息
-	api.GET("/iploc/conf", ginHelper.Handle(handler.IPLocConfGet))                 // IP 属地来源配置
-	api.POST("/iploc/conf", ginHelper.Handle(handler.IPLocConfSave))               // 保存 IP 属地来源
-	api.GET("/iploc/preset", ginHelper.Handle(handler.IPLocPreset))                // 厂商预设
-	api.POST("/iploc/test", ginHelper.Handle(handler.IPLocTest))                   // 联调测试
-	api.GET("/iploc/meta", ginHelper.Handle(handler.IPLocMeta))                    // 来源与内置库信息
-	api.POST("/iploc/cache/clear", ginHelper.Handle(handler.IPLocCacheClear))      // 清空缓存
-	api.GET("/tool/website/tdki", ginHelper.Handle(handler.GetWebSiteTDKI))        // 获取网站的T, D, K, 图标
-	api.GET("/tool/website/collectInfo", ginHelper.Handle(handler.CollectWebSite)) // 采集网站信息
-	api.GET("/tool/icp", ginHelper.Handle(handler.GetICP))                         // 查询备案
-	api.GET("/tool/ping", ginHelper.Handle(handler.Ping))                          // ping
-	// TODO 网站宿主ip端口扫描
+	api.POST("/tool/history", ginHelper.Handle(handler.ToolHistorySet))                // 记录历史记录
+	api.GET("/tool/history", ginHelper.Handle(handler.ToolHistoryGet))                 // 获取历史记录
+	api.POST("/tool/history/clear", ginHelper.Handle(handler.ToolHistoryClear))        // 清空历史记录
+	api.GET("/tool/certificate", ginHelper.Handle(handler.GetSSLCertificate))          // 获取证书
+	api.GET("/tool/nsLookUp", ginHelper.Handle(handler.DNSLookUp))                     // 查询本机 dns
+	api.GET("/tool/nsLookUp/all", ginHelper.Handle(handler.DNSLookUpAll))              // 查询多个公共 dns
+	api.GET("/tool/dns/check", ginHelper.Handle(handler.DNSServerCheck))               // 检测 DNS 服务器可用性
+	api.GET("/tool/whois", ginHelper.Handle(handler.Whois))                            // Whois查询
+	api.GET("/tool/ip", ginHelper.Handle(handler.IPInfo))                              // ip信息查询
+	api.GET("/tool/myIP", ginHelper.Handle(handler.MyIPInfo))                          // 本机ip信息
+	api.GET("/iploc/conf", ginHelper.Handle(handler.IPLocConfGet))                     // IP 属地来源配置
+	api.POST("/iploc/conf", ginHelper.Handle(handler.IPLocConfSave))                   // 保存 IP 属地来源
+	api.GET("/iploc/preset", ginHelper.Handle(handler.IPLocPreset))                    // 厂商预设
+	api.POST("/iploc/test", ginHelper.Handle(handler.IPLocTest))                       // 联调测试
+	api.GET("/iploc/meta", ginHelper.Handle(handler.IPLocMeta))                        // 来源与内置库信息
+	api.POST("/iploc/cache/clear", ginHelper.Handle(handler.IPLocCacheClear))          // 清空缓存
+	api.GET("/tool/website/tdki", ginHelper.Handle(handler.GetWebSiteTDKI))            // 获取网站的T, D, K, 图标
+	api.GET("/tool/website/collectInfo", ginHelper.Handle(handler.CollectWebSite))     // 采集网站信息
+	api.GET("/tool/icp", ginHelper.Handle(handler.GetICP))                             // 查询备案
+	api.GET("/tool/ping", ginHelper.Handle(handler.Ping))                              // ping
+	api.POST("/tool/portscan/start", ginHelper.Handle(handler.PortScanStart))          // 启动 TCP/UDP 端口扫描（本机或指定探针）
+	api.GET("/tool/portscan/status/:taskId", ginHelper.Handle(handler.PortScanStatus)) // 端口扫描进度/结果
+	api.POST("/tool/macscan/start", ginHelper.Handle(handler.MacScanStart))            // 启动 MAC 地址扫描（本机或指定探针）
+	api.GET("/tool/macscan/status/:taskId", ginHelper.Handle(handler.MacScanStatus))   // MAC 扫描进度/结果
 
 	// monitor
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
@@ -215,6 +218,7 @@ func API() {
 	api.POST("/pentest/stop/:jobId", ginHelper.Handle(handler.PenTestStop))         // 停止扫描
 	api.GET("/pentest/runs", ginHelper.Handle(handler.PenTestRunList))              // 历史摘要
 	api.GET("/pentest/run/:runId", ginHelper.Handle(handler.PenTestRunGet))         // 报告详情
+	api.GET("/pentest/export/:runId", ginHelper.Handle(handler.PenTestRunExport))   // 导出报告（md/json）
 	api.POST("/pentest/run/del/:runId", ginHelper.Handle(handler.PenTestRunDelete)) // 删除报告
 	api.POST("/pentest/runs/clear", ginHelper.Handle(handler.PenTestRunClear))      // 清空报告
 
@@ -231,6 +235,10 @@ func Data() {
 	data.GET("/website/:hostId", ginHelper.Handle(handler.GetWebsiteData))           // 获取指定网站信息
 	data.GET("/requester/task/:taskId", ginHelper.Handle(handler.RequesterTaskData)) // 探针拉取请求器任务
 	data.POST("/requester/result", ginHelper.Handle(handler.RequesterTaskResult))    // 探针回传请求器结果
+	data.GET("/portscan/task/:taskId", ginHelper.Handle(handler.PortScanTaskData))   // 探针拉取端口扫描任务
+	data.POST("/portscan/result", ginHelper.Handle(handler.PortScanTaskResult))      // 探针回传端口扫描结果
+	data.GET("/macscan/task/:taskId", ginHelper.Handle(handler.MacScanTaskData))     // 探针拉取 MAC 扫描任务
+	data.POST("/macscan/result", ginHelper.Handle(handler.MacScanTaskResult))        // 探针回传 MAC 扫描结果
 }
 
 // DataAuth 校验探针访问 /data 的共享口令。

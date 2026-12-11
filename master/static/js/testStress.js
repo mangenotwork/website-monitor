@@ -485,6 +485,15 @@ const app = createApp({
             }).sort(function (a, b) { return b.count - a.count; });
         },
 
+        // errorLogs 错误明细样本：相同错误已在后端合并，这里按最近出现时间倒序展示
+        errorLogs: function () {
+            const m = this.reportMetrics;
+            if (!m || !Array.isArray(m.errorLogs) || m.errorLogs.length === 0) return [];
+            return m.errorLogs.slice().sort(function (a, b) {
+                return (Number(b.at) || 0) - (Number(a.at) || 0);
+            });
+        },
+
         bodyTypeOptions: function () {
             const labels = {
                 none: "无", json: "JSON", "x-www-form-urlencoded": "表单",

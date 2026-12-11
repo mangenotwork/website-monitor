@@ -328,6 +328,26 @@ const app = createApp({
             this.selectedReport = null;
         },
 
+        // exportRun 直接触发浏览器下载：md 便于阅读归档，json 便于程序处理
+        exportRun: function (id, format) {
+            if (!id) return;
+            window.location.href = "/api/pentest/export/" + encodeURIComponent(id) + "?format=" + (format || "md");
+        },
+
+        exportReport: function (format) {
+            const r = this.report;
+            if (!r) return;
+            if (!this.canExportReport) { UI.toast("扫描结束后才能导出报告"); return; }
+            const id = r.id || r.jobId;
+            if (!id) { UI.toast("报告 ID 缺失，暂时无法导出"); return; }
+            this.exportRun(id, format);
+        },
+
+        exportHistoryRun: function (h) {
+            if (!h || !h.id) return;
+            this.exportRun(h.id, "md");
+        },
+
         deleteReport: function (h) {
             const t = this;
             if (!h) return;
@@ -418,6 +438,13 @@ const app = createApp({
         report: function () {
             if (this.viewingHistory) return this.selectedReport;
             return this.live;
+        },
+
+        // 历史报告、或已结束的实时任务才能导出（运行中导出只会得到半份结果）
+        canExportReport: function () {
+            const r = this.report;
+            if (!r) return false;
+            return this.viewingHistory || r.status !== "running";
         },
 
         displayStatus: function () {
