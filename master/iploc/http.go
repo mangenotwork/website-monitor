@@ -119,7 +119,7 @@ func fetchHTTP(cfg *Config, ip string) ([]byte, string, error) {
 	if bodyReader != nil && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", cfg.ContentType)
 	}
-	req.Header.Set("User-Agent", "WebsiteMonitor-IPLoc/0.0.6")
+	req.Header.Set("User-Agent", "WebsiteMonitor-IPLoc/0.0.7")
 
 	client := *httpClient
 	client.Timeout = time.Duration(cfg.TimeoutMs) * time.Millisecond

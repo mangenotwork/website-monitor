@@ -12,7 +12,7 @@ var (
 
 const (
 	DayLayout     = "20060102"
-	MasterVersion = "v0.0.6"
+	MasterVersion = "v0.0.7"
 )
 
 // default param

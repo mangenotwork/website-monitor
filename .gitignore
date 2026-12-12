@@ -35,3 +35,6 @@ log
 .gocache/
 .gomtmp/
 .e2e/
+
+# local assistant workspace (do not commit)
+.workbuddy/

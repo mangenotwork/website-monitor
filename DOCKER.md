@@ -39,8 +39,8 @@ UDP 在线却不上报（例如没拉到配置）时，内置探针会兜底，�
 ## 只构建镜像
 
 ```bash
-docker build --target master  -t website-monitor/master:v0.0.6  .
-docker build --target monitor -t website-monitor/monitor:v0.0.6 .
+docker build --target master  -t website-monitor/master:v0.0.7  .
+docker build --target monitor -t website-monitor/monitor:v0.0.7 .
 ```
 
 - 不带 `--target` 时构建的是 `master`。
@@ -50,7 +50,7 @@ docker build --target monitor -t website-monitor/monitor:v0.0.6 .
 
   ```bash
   docker buildx build --platform linux/amd64,linux/arm64 \
-    --target master -t website-monitor/master:v0.0.6 --push .
+    --target master -t website-monitor/master:v0.0.7 --push .
   ```
 
 - `master` 通过 `replace website-monitor/monitor => ../monitor` 复用 monitor 的代码（内置探针），
