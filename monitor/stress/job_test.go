@@ -9,14 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"website-monitor/master/dao"
-	"website-monitor/master/entity"
+	"website-monitor/monitor/stressmodel"
 )
 
+// allowPrivateStress 让测试可以压本机 httptest 服务（跳过 SSRF 校验）。
 func allowPrivateStress(t *testing.T) {
 	t.Helper()
-	dao.SetAllowPrivateTargets(true)
-	t.Cleanup(func() { dao.SetAllowPrivateTargets(false) })
+	withValidator(t, allowAll)
 }
 
 func waitJob(t *testing.T, job *Job, timeout time.Duration) {
@@ -28,8 +27,8 @@ func waitJob(t *testing.T, job *Job, timeout time.Duration) {
 	}
 }
 
-func baseStressCfg(url string) *entity.StressTestConfig {
-	return &entity.StressTestConfig{
+func baseStressCfg(url string) *stressmodel.Config {
+	return &stressmodel.Config{
 		URL:          url,
 		Method:       "GET",
 		Concurrency:  2,
@@ -72,7 +71,7 @@ func TestStressJobMaxRequestsAndConcurrency(t *testing.T) {
 	waitJob(t, job, 6*time.Second)
 
 	run := job.Result()
-	if run.Status != entity.StressStatusFinished {
+	if run.Status != stressmodel.StressStatusFinished {
 		t.Fatalf("状态异常: %+v", run)
 	}
 	if run.Metrics.Total != 100 || run.Metrics.Success != 100 || run.Metrics.Errors != 0 {
@@ -153,7 +152,7 @@ func TestStressJobStop(t *testing.T) {
 	waitJob(t, job, 3*time.Second)
 
 	run := job.Result()
-	if run.Status != entity.StressStatusStopped {
+	if run.Status != stressmodel.StressStatusStopped {
 		t.Fatalf("状态=%s want stopped", run.Status)
 	}
 	if run.DurationMs > 2000 {
@@ -246,7 +245,7 @@ func TestStressJobConnectionErrors(t *testing.T) {
 	waitJob(t, job, 4*time.Second)
 
 	run := job.Result()
-	if run.Status != entity.StressStatusFinished {
+	if run.Status != stressmodel.StressStatusFinished {
 		t.Fatalf("状态异常: %+v", run)
 	}
 	if run.Metrics.Errors != 5 || run.Metrics.Total != 5 {
@@ -331,9 +330,9 @@ func TestStressManagerLimitAndCallback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	finished := make(chan *entity.StressTestRun, 1)
+	finished := make(chan *stressmodel.Run, 1)
 	m := NewManager(1)
-	m.SetOnFinish(func(run *entity.StressTestRun) { finished <- run })
+	m.SetOnFinish(func(run *stressmodel.Run) { finished <- run })
 
 	cfg := baseStressCfg(srv.URL)
 	cfg.DurationSec = 5
@@ -356,7 +355,7 @@ func TestStressManagerLimitAndCallback(t *testing.T) {
 	}
 	select {
 	case run := <-finished:
-		if run.Status != entity.StressStatusStopped || run.Metrics.Total == 0 {
+		if run.Status != stressmodel.StressStatusStopped || run.Metrics.Total == 0 {
 			t.Fatalf("回调报告异常: %+v", run)
 		}
 	case <-time.After(3 * time.Second):

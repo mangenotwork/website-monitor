@@ -239,6 +239,10 @@ func Data() {
 	data.POST("/portscan/result", ginHelper.Handle(handler.PortScanTaskResult))      // 探针回传端口扫描结果
 	data.GET("/macscan/task/:taskId", ginHelper.Handle(handler.MacScanTaskData))     // 探针拉取 MAC 扫描任务
 	data.POST("/macscan/result", ginHelper.Handle(handler.MacScanTaskResult))        // 探针回传 MAC 扫描结果
+	data.GET("/stress/task/:taskId", ginHelper.Handle(handler.StressRemoteTaskData)) // 探针拉取压测任务
+	data.POST("/stress/result", ginHelper.Handle(handler.StressRemoteTaskResult))    // 探针回传压测结果
+	data.GET("/pentest/task/:taskId", ginHelper.Handle(handler.PenRemoteTaskData))   // 探针拉取渗透任务
+	data.POST("/pentest/result", ginHelper.Handle(handler.PenRemoteTaskResult))      // 探针回传渗透结果
 }
 
 // DataAuth 校验探针访问 /data 的共享口令。

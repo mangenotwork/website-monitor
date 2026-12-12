@@ -39,6 +39,22 @@
 
                 <div class="stress-grid">
                     <div class="field">
+                        <label>执行节点</label>
+                        <select class="input" v-model="exec.mode">
+                            <option value="local">master 本机</option>
+                            <option value="probes">指定探针（可多选）</option>
+                        </select>
+                    </div>
+                    <div class="field" v-if="exec.mode === 'probes'">
+                        <label>并发分摊 <span class="muted">并发/QPS/请求上限按节点数平分</span></label>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px">
+                            <label class="stress-check" v-for="m in monitors" :key="m.name">
+                                <input class="cb" type="checkbox" :value="m.name" v-model="exec.nodes">{{ m.name }}
+                            </label>
+                            <span v-if="!monitors.length" class="hint" style="margin:0">当前没有在线探针</span>
+                        </div>
+                    </div>
+                    <div class="field">
                         <label>并发数</label>
                         <input class="input" type="number" min="1" :max="meta.maxConcurrency" v-model.number="config.concurrency">
                     </div>
@@ -173,6 +189,7 @@
                 <span class="tag" :class="statusClass(displayStatus)">{{ statusLabel(displayStatus) }}</span>
                 <span class="muted">{{ reportConfig.method || 'GET' }} <span style="font-family:var(--mono)">{{ reportConfig.url }}</span></span>
                 <span class="muted">并发 {{ reportConfig.concurrency }} · 持续 {{ reportConfig.durationSec }}s · QPS {{ reportConfig.qps || '不限' }}</span>
+                <span class="muted" v-if="report.nodes && report.nodes.length">· 探针 {{ report.nodes.length }} 个（{{ report.nodes.join('、') }}）</span>
                 <div class="spacer"></div>
                 <span class="muted" v-if="!viewingHistory && liveRunning">已运行 {{ (report.elapsedMs / 1000).toFixed(1) }}s / {{ reportConfig.durationSec }}s</span>
                 <span class="muted" v-else>耗时 {{ fmtDuration(reportDurationMs) }}</span>

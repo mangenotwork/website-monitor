@@ -38,6 +38,8 @@ const (
 	NoticeRequesterLabel           = "requester"  // 通知探针执行请求器任务
 	NoticePortScanLabel            = "portscan"   // 通知探针执行端口扫描任务
 	NoticeMacScanLabel             = "macscan"    // 通知探针执行 MAC 地址扫描任务
+	NoticeStressLabel              = "stress"     // 通知探针执行压测任务
+	NoticePenTestLabel             = "pentest"    // 通知探针执行渗透测试任务
 )
 
 // log & alert

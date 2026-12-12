@@ -43,6 +43,26 @@ func NoticeMacScan(c *udp.Client, data []byte) {
 	go business.RunMacScanTask(taskID)
 }
 
+// NoticeStress 处理 master 下发的“压测在探针执行”任务。
+func NoticeStress(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("压测任务 id 为空")
+		return
+	}
+	go business.RunStressTask(taskID)
+}
+
+// NoticePenTest 处理 master 下发的“渗透测试在探针执行”任务。
+func NoticePenTest(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("渗透任务 id 为空")
+		return
+	}
+	go business.RunPenTestTask(taskID)
+}
+
 // NoticeUpdateWebsiteAll 处理全量站点更新通知。
 func NoticeUpdateWebsiteAll(c *udp.Client, data []byte) {
 	log.Info("更新监测网站")

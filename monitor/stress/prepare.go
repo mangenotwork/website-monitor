@@ -12,21 +12,34 @@ import (
 	"strings"
 	"time"
 
-	"website-monitor/master/constname"
-	"website-monitor/master/dao"
-	"website-monitor/master/entity"
+	"website-monitor/monitor/stressmodel"
 )
 
 const (
 	defaultTimeout = 10 * time.Second
 	maxTimeout     = 60 * time.Second
-	defaultUA      = "WebsiteMonitor-Stress/" + constname.MasterVersion
 	// stressBodyReadLimit 压测只读取这么长的响应体，避免大响应拖慢客户端；
 	// 压测关心的是状态码与耗时，不需要完整 body。
 	stressBodyReadLimit = 64 << 10
 	// maxStressBody 请求体上限，防止一次压测把大 body 复制到每个并发请求。
 	maxStressBody = 1 << 20
 )
+
+// Version 压测 UA 里使用的版本号；master 启动时写入 MasterVersion，探针写入自身版本。
+var Version = "dev"
+
+// ValidateURL 目标地址校验（SSRF）。由 master 注入 dao.CheckURLAllowed；
+// 探针侧由 master 在创建任务前校验，这里允许为 nil。
+var ValidateURL func(string) error
+
+func validateTarget(rawURL string) error {
+	if ValidateURL == nil {
+		return nil
+	}
+	return ValidateURL(rawURL)
+}
+
+func defaultUA() string { return "WebsiteMonitor-Stress/" + Version }
 
 // prepared 校验并预构造一次压测的请求模板与 HTTP 客户端。
 // 校验只在启动时执行一次，不会在每次请求前重复 DNS/SSRF 检查——
@@ -41,7 +54,7 @@ type prepared struct {
 }
 
 // prepare 校验配置并构造客户端/请求模板。
-func prepare(cfg *entity.StressTestConfig) (*prepared, error) {
+func prepare(cfg *stressmodel.Config) (*prepared, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("压力测试配置为空")
 	}
@@ -61,8 +74,8 @@ func prepare(cfg *entity.StressTestConfig) (*prepared, error) {
 	if rawURL == "" {
 		return nil, fmt.Errorf("请求地址为空")
 	}
-	// 启动时做一次完整的 SSRF/TLS 前置校验
-	if err := dao.CheckURLAllowed(rawURL); err != nil {
+	// 启动时做一次完整的 SSRF/TLS 前置校验（master 注入校验函数；探针侧由 master 预先校验）
+	if err := validateTarget(rawURL); err != nil {
 		return nil, err
 	}
 
@@ -109,7 +122,7 @@ func prepare(cfg *entity.StressTestConfig) (*prepared, error) {
 		header.Set("Content-Type", contentType)
 	}
 	if header.Get("User-Agent") == "" {
-		header.Set("User-Agent", defaultUA)
+		header.Set("User-Agent", defaultUA())
 	}
 
 	timeout := time.Duration(cfg.TimeoutMs) * time.Millisecond
@@ -185,7 +198,7 @@ func (p *prepared) close() {
 }
 
 // buildBody 按 BodyType 构造请求体与 Content-Type。
-func buildBody(cfg *entity.StressTestConfig) ([]byte, string, error) {
+func buildBody(cfg *stressmodel.Config) ([]byte, string, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.BodyType)) {
 	case "", "none":
 		return nil, "", nil

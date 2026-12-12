@@ -6,8 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"website-monitor/master/entity"
-	"website-monitor/master/stressguard"
+	"website-monitor/monitor/stressmodel"
 )
 
 const maxKeptFinishedJobs = 20
@@ -18,7 +17,10 @@ type Manager struct {
 	mu         sync.Mutex
 	jobs       map[string]*Job
 	maxRunning int
-	onFinish   func(*entity.StressTestRun)
+	onFinish   func(*stressmodel.Run)
+	// onStart 任务启动钩子：返回的函数在任务结束时调用。
+	// master 用它登记“压测影响窗口”（压测期间静默监测误报）；探针侧不需要。
+	onStart func(jobID, targetURL string) func()
 }
 
 // NewManager 创建任务管理器；maxRunning<=0 时默认 2。
@@ -34,14 +36,21 @@ func NewManager(maxRunning int) *Manager {
 
 // SetOnFinish 设置任务结束后的持久化回调。
 // 只在启动任务前设置，避免运行中切换导致行为不一致。
-func (m *Manager) SetOnFinish(fn func(*entity.StressTestRun)) {
+func (m *Manager) SetOnFinish(fn func(*stressmodel.Run)) {
 	m.mu.Lock()
 	m.onFinish = fn
 	m.mu.Unlock()
 }
 
+// SetOnStart 设置任务启动钩子（可选），返回的 release 会在任务结束时调用。
+func (m *Manager) SetOnStart(fn func(jobID, targetURL string) func()) {
+	m.mu.Lock()
+	m.onStart = fn
+	m.mu.Unlock()
+}
+
 // Start 创建并启动一个任务。同时运行的任务数超过上限时返回错误。
-func (m *Manager) Start(cfg *entity.StressTestConfig) (*Job, error) {
+func (m *Manager) Start(cfg *stressmodel.Config) (*Job, error) {
 	job, err := newJob(cfg)
 	if err != nil {
 		return nil, err
@@ -55,22 +64,24 @@ func (m *Manager) Start(cfg *entity.StressTestConfig) (*Job, error) {
 	}
 	m.jobs[job.id] = job
 	cb := m.onFinish
+	hook := m.onStart
 	m.mu.Unlock()
 
-	// 压测开始即登记影响窗口（在返回前完成，保证后续上报能识别）；
-	// 任务结束时由 execute 释放，结束后的 grace 由 stressguard 内部处理。
-	release := stressguard.Begin(job.id, cfg.URL)
+	release := func() {}
+	if hook != nil {
+		release = hook(job.id, cfg.URL)
+	}
 	go m.execute(job, cb, release)
 	return job, nil
 }
 
 // execute 运行任务并在结束后回调保存报告。
-func (m *Manager) execute(job *Job, cb func(*entity.StressTestRun), release func()) {
+func (m *Manager) execute(job *Job, cb func(*stressmodel.Run), release func()) {
 	defer release()
 	defer func() {
 		// job.run 内部已有 recover，这里再兜一层，确保任务状态不会永远停在 running
 		if r := recover(); r != nil {
-			job.finish(entity.StressStatusError)
+			job.finish(stressmodel.StressStatusError)
 		}
 	}()
 

@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseStressTestParamDefaults(t *testing.T) {
-	cfg, err := parseStressTestParam(newGinCtx(t, `{"url":"http://127.0.0.1:8080/api"}`))
+	cfg, _, err := parseStressTestParam(newGinCtx(t, `{"url":"http://127.0.0.1:8080/api"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func TestParseStressTestParamDefaults(t *testing.T) {
 }
 
 func TestParseStressTestParamNormalizes(t *testing.T) {
-	cfg, err := parseStressTestParam(newGinCtx(t, `{
+	cfg, _, err := parseStressTestParam(newGinCtx(t, `{
 		"url":" http://127.0.0.1:8080/api?x=1 ",
 		"method":"post",
 		"bodyType":"JSON",
@@ -63,7 +63,7 @@ func TestParseStressTestParamRejectsBadValues(t *testing.T) {
 		`{` + base + `,"expectStatus":"2xx,"}`,
 	}
 	for _, body := range cases {
-		if _, err := parseStressTestParam(newGinCtx(t, body)); err == nil {
+		if _, _, err := parseStressTestParam(newGinCtx(t, body)); err == nil {
 			t.Fatalf("非法参数应报错: %s", body)
 		}
 	}
@@ -85,7 +85,7 @@ func TestValidateStressStatusSpec(t *testing.T) {
 func TestParseStressTestParamBodySize(t *testing.T) {
 	body := strings.Repeat("x", stressMaxBodySize+1)
 	payload := `{"url":"http://127.0.0.1/api","bodyType":"text","bodyText":"` + body + `"}`
-	if _, err := parseStressTestParam(newGinCtx(t, payload)); err == nil {
+	if _, _, err := parseStressTestParam(newGinCtx(t, payload)); err == nil {
 		t.Fatal("超大请求体应报错")
 	}
 }

@@ -68,6 +68,8 @@ const app = createApp({
                 maxRunning: 2,
             },
             config: stressDefaultConfig(),
+            monitors: [],
+            exec: { mode: "local", nodes: [] }, // local=master 本机，probes=选中的探针并发
 
             live: null,
             jobId: "",
@@ -91,6 +93,7 @@ const app = createApp({
         t.restoreConfig();
         t.loadHistory();
         t.resumeLastJob();
+        t.loadMonitors();
     },
 
     destroyed: function () {
@@ -165,7 +168,21 @@ const app = createApp({
                 maxRequests: Number(c.maxRequests) || 0,
                 expectStatus: (c.expectStatus || "").trim(),
                 insecureTLS: !!c.insecureTLS,
+                // 执行节点：多选探针时按节点分摊并发
+                monitors: this.exec.mode === "probes" ? (this.exec.nodes || []) : [],
             };
+        },
+
+        // loadMonitors 拉取在线探针列表供“执行节点”多选
+        loadMonitors: function () {
+            const t = this;
+            common.AjaxGet("/api/monitor/list", function (data) {
+                if (data.code !== 0) return;
+                t.monitors = (data.data || []).filter(function (m) {
+                    const name = (m.name || "").trim().toLowerCase();
+                    return m.online && name !== "builtin" && name !== "内置探针";
+                });
+            });
         },
 
         /* ---------------- 启动 / 停止 / 轮询 ---------------- */
@@ -179,6 +196,10 @@ const app = createApp({
             }
             if (payload.durationSec < 1 || payload.durationSec > t.meta.maxDurationSec) {
                 UI.toast("持续时间需在 1-" + t.meta.maxDurationSec + " 秒之间");
+                return;
+            }
+            if (t.exec.mode === "probes" && (t.exec.nodes || []).length === 0) {
+                UI.toast("请至少选择一个探针，或切回“master 本机”");
                 return;
             }
 

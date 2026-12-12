@@ -147,6 +147,9 @@ func registerHandlers(client *udp.Client) {
 	client.NoticeHandleFunc("portscan", monitorHandler.NoticePortScan)
 	// 内置探针同样可以执行 MAC 地址扫描任务
 	client.NoticeHandleFunc("macscan", monitorHandler.NoticeMacScan)
+	// 内置探针同样可以执行压测与渗透任务
+	client.NoticeHandleFunc("stress", monitorHandler.NoticeStress)
+	client.NoticeHandleFunc("pentest", monitorHandler.NoticePenTest)
 }
 
 // startupSync 客户端上线前的配置变更通知可能收不到，上线后补拉一次站点配置。

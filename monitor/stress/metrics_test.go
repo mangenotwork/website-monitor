@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"website-monitor/master/entity"
+	"website-monitor/monitor/stressmodel"
 )
 
 func TestStatusMatches(t *testing.T) {
@@ -33,19 +33,19 @@ func TestStatusMatches(t *testing.T) {
 }
 
 func TestBuildBody(t *testing.T) {
-	if _, ct, err := buildBody(&entity.StressTestConfig{BodyType: "none"}); err != nil || ct != "" {
+	if _, ct, err := buildBody(&stressmodel.Config{BodyType: "none"}); err != nil || ct != "" {
 		t.Fatalf("none: %v %q", err, ct)
 	}
-	if body, ct, err := buildBody(&entity.StressTestConfig{BodyType: "json", BodyJSON: `{"a":1}`}); err != nil || string(body) != `{"a":1}` || ct != "application/json" {
+	if body, ct, err := buildBody(&stressmodel.Config{BodyType: "json", BodyJSON: `{"a":1}`}); err != nil || string(body) != `{"a":1}` || ct != "application/json" {
 		t.Fatalf("json: %v %q %q", err, body, ct)
 	}
-	if body, ct, err := buildBody(&entity.StressTestConfig{
+	if body, ct, err := buildBody(&stressmodel.Config{
 		BodyType: "x-www-form-urlencoded",
 		BodyForm: map[string]string{"a": "1", "b": "two"},
 	}); err != nil || ct != "application/x-www-form-urlencoded" || len(body) == 0 {
 		t.Fatalf("form: %v %q %q", err, body, ct)
 	}
-	if _, _, err := buildBody(&entity.StressTestConfig{BodyType: "yaml"}); err == nil {
+	if _, _, err := buildBody(&stressmodel.Config{BodyType: "yaml"}); err == nil {
 		t.Fatal("未知 body 类型应报错")
 	}
 }
@@ -105,7 +105,7 @@ func TestCollectorErrorLogs(t *testing.T) {
 		t.Fatalf("应有 2 类错误样本: %+v", m.ErrorLogs)
 	}
 
-	var refused *entity.StressTestError
+	var refused *stressmodel.ErrorSample
 	for _, e := range m.ErrorLogs {
 		if e.Type == "refused" {
 			refused = e
@@ -138,7 +138,7 @@ func TestCollectorErrorLogs(t *testing.T) {
 	longMsg := strings.Repeat("错", maxErrorMsgRunes+10)
 	c2.record(4, time.Millisecond, 0, outcomeError, "tls", longMsg, 0)
 	m4 := c2.snapshot(5000)
-	var tlsErr *entity.StressTestError
+	var tlsErr *stressmodel.ErrorSample
 	for _, e := range m4.ErrorLogs {
 		if e.Type == "tls" {
 			tlsErr = e

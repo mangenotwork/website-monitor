@@ -38,3 +38,6 @@ log
 
 # local assistant workspace (do not commit)
 .workbuddy/
+
+# IDE workspace (do not commit)
+.idea/

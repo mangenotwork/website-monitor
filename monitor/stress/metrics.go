@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"website-monitor/master/entity"
+	"website-monitor/monitor/stressmodel"
 )
 
 const (
@@ -54,8 +54,8 @@ type collector struct {
 	maxSecond   int
 	statusCodes map[int]int64
 	errorTypes  map[string]int64
-	errorLogs   []*entity.StressTestError
-	errorIndex  map[string]*entity.StressTestError
+	errorLogs   []*stressmodel.ErrorSample
+	errorIndex  map[string]*stressmodel.ErrorSample
 }
 
 func newCollector(maxSecond int) *collector {
@@ -68,7 +68,7 @@ func newCollector(maxSecond int) *collector {
 		maxSecond:   maxSecond,
 		statusCodes: make(map[int]int64),
 		errorTypes:  make(map[string]int64),
-		errorIndex:  make(map[string]*entity.StressTestError),
+		errorIndex:  make(map[string]*stressmodel.ErrorSample),
 	}
 }
 
@@ -152,7 +152,7 @@ func (c *collector) addErrorSample(second int, errType, errMsg string) {
 		return
 	}
 
-	e := &entity.StressTestError{At: now, Second: second, Type: errType, Msg: msg, Count: 1}
+	e := &stressmodel.ErrorSample{At: now, Second: second, Type: errType, Msg: msg, Count: 1}
 	c.errorIndex[key] = e
 	c.errorLogs = append(c.errorLogs, e)
 }
@@ -170,12 +170,12 @@ func truncateRunes(s string, max int) string {
 }
 
 // snapshot 生成当前指标快照。
-func (c *collector) snapshot(elapsedMs int64) *entity.StressTestMetrics {
+func (c *collector) snapshot(elapsedMs int64) *stressmodel.Metrics {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	total := c.total
-	m := &entity.StressTestMetrics{
+	m := &stressmodel.Metrics{
 		Total:       total,
 		Success:     c.success,
 		Failed:      c.failed,
@@ -183,7 +183,7 @@ func (c *collector) snapshot(elapsedMs int64) *entity.StressTestMetrics {
 		Bytes:       c.bytes,
 		StatusCodes: make(map[int]int64, len(c.statusCodes)),
 		ErrorTypes:  make(map[string]int64, len(c.errorTypes)),
-		Timeline:    make([]*entity.StressTestWindow, 0),
+		Timeline:    make([]*stressmodel.Window, 0),
 	}
 	for k, v := range c.statusCodes {
 		m.StatusCodes[k] = v
@@ -193,7 +193,7 @@ func (c *collector) snapshot(elapsedMs int64) *entity.StressTestMetrics {
 	}
 	if len(c.errorLogs) > 0 {
 		// 深拷贝：快照会被持久化/下发，不能把收集器内部指针暴露出去
-		m.ErrorLogs = make([]*entity.StressTestError, 0, len(c.errorLogs))
+		m.ErrorLogs = make([]*stressmodel.ErrorSample, 0, len(c.errorLogs))
 		for _, e := range c.errorLogs {
 			cp := *e
 			m.ErrorLogs = append(m.ErrorLogs, &cp)
@@ -209,7 +209,7 @@ func (c *collector) snapshot(elapsedMs int64) *entity.StressTestMetrics {
 	m.RPS = float64(total) / elapsedSec
 
 	if total > 0 {
-		m.Latency = entity.StressTestLatency{
+		m.Latency = stressmodel.Latency{
 			MinMs: c.minMs,
 			MaxMs: c.maxMs,
 			AvgMs: float64(c.latencySumUs) / float64(total) / 1000,
@@ -226,7 +226,7 @@ func (c *collector) snapshot(elapsedMs int64) *entity.StressTestMetrics {
 	}
 	for i := 0; i < limit; i++ {
 		w := &c.timeline[i]
-		item := &entity.StressTestWindow{
+		item := &stressmodel.Window{
 			Second: i,
 			Total:  w.total,
 			OK:     w.ok,

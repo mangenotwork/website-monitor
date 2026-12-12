@@ -35,8 +35,8 @@
 | 站点信息采集 | Title/Description/Keywords/图标、DNS、IP 属地、证书、ICP 备案号与联系方式、Whois |
 | 在线工具 | TDK 与图标、站点信息、IP 属地（支持 IP/域名/完整 URL，内置离线库，可切阿里云/腾讯云/百度云/自定义 HTTP 接口）、DNS 查询（A/AAAA/CNAME、多服务器对比与服务器体检）、在线 Ping、Whois、ICP备案号提取（网页公示信息，非官方核验）、SSL 证书、TCP/UDP 端口扫描（可指定在线探针，支持多探针并发分片扫描并汇总）、TCP SYN 半开扫描（Linux + root/CAP_NET_RAW）、MAC 地址扫描（局域网 ARP/邻居表发现，可指定探针执行） |
 | 接口测试 | 集合 / 用例编排，BaseURL、公共 Header 与变量，JSONPath / 响应头 / 正则 / Cookie 提取，状态码 / 耗时 / JSON / Header / 响应体断言，批量执行与执行报告 |
-| 压力测试 | master 本机并发（1-200）、持续时间、目标 QPS 限速、爬坡、成功状态码；实时 RPS / 延迟分位 / 状态码 / 错误分布与错误明细（原始报错、次数、发生秒数），历史报告 |
-| 渗透测试 | 已授权目标的非破坏性安全自查：SQL 注入错误回显/布尔差异、反射型 XSS、敏感路径、安全响应头/Cookie、CORS、HTTP 方法；报告含证据、CWE 与修复建议，支持导出 Markdown / JSON |
+| 压力测试 | master 本机或多探针并发（1-200，多选探针时并发按节点平分）、持续时间、目标 QPS 限速、爬坡、成功状态码；实时 RPS / 延迟分位 / 状态码 / 错误分布与错误明细（原始报错、次数、发生秒数），历史报告 |
+| 渗透测试 | 已授权目标的非破坏性安全自查（可多选探针按检查项切分并发执行并合并结果）：SQL 注入错误回显/布尔差异、反射型 XSS、敏感路径、安全响应头/Cookie、CORS、HTTP 方法；报告含证据、CWE 与修复建议，支持导出 Markdown / JSON |
 | 请求器 | 任意方法（GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS）+ JSON/表单/XML/text Body，可指定在线探针发起请求；请求记录与保存请求的增删改查 |
 | 部署 | 源码运行、Docker / docker compose（详见 [DOCKER.md](./DOCKER.md)） |
 
@@ -192,8 +192,9 @@ log/<hostID>_<YYYYMMDD>.log        # 监测日志，按站点 + 天切分（logP
 ```
 master/          # 管理端：routers → handler → dao → entity，business（采集）、udpServer、builtin（内置探针）
 master/apitest/  # 接口测试执行引擎：变量替换、JSONPath、断言、变量提取、批量执行
-master/stress/   # 压力测试执行引擎：并发 worker、QPS 限速、指标聚合与报告
-master/pentest/  # 渗透测试引擎：SQLi/XSS/敏感路径/响应头/CORS/方法检查与报告
+master/runtask/  # 压测/渗透「探针执行」任务注册表（master 下发、探针回传、多节点汇总）
+monitor/stress/   # 压力测试引擎（master 与探针共用）：并发 worker、QPS 限速、指标聚合
+monitor/pentest/  # 渗透测试引擎（master 与探针共用）：SQLi/XSS/敏感路径/响应头/CORS/方法检查
 master/reqtask/  # 请求器「指定探针执行」的内存任务（master 下发、探针回传）
 master/porttask/ # 端口扫描「本机/指定探针执行」的内存任务（状态与结果轮询）
 master/mactask/  # MAC 地址扫描「本机/指定探针执行」的内存任务

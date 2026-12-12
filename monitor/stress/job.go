@@ -11,7 +11,7 @@ import (
 
 	"github.com/mangenotwork/common/log"
 
-	"website-monitor/master/entity"
+	"website-monitor/monitor/stressmodel"
 )
 
 var jobSeq int64
@@ -26,7 +26,7 @@ func newJobID() string {
 type Job struct {
 	mu   sync.Mutex
 	id   string
-	cfg  *entity.StressTestConfig
+	cfg  *stressmodel.Config
 	prep *prepared
 
 	status        string
@@ -46,7 +46,7 @@ type Job struct {
 }
 
 // newJob 校验配置并创建任务，尚未开始执行。
-func newJob(cfg *entity.StressTestConfig) (*Job, error) {
+func newJob(cfg *stressmodel.Config) (*Job, error) {
 	prep, err := prepare(cfg)
 	if err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func newJob(cfg *entity.StressTestConfig) (*Job, error) {
 		id:        newJobID(),
 		cfg:       cfg,
 		prep:      prep,
-		status:    entity.StressStatusRunning,
+		status:    stressmodel.StressStatusRunning,
 		collector: newCollector(duration + 2),
 		done:      make(chan struct{}),
 	}, nil
@@ -77,7 +77,7 @@ func (j *Job) Status() string {
 
 // IsDone 返回任务是否已结束。
 func (j *Job) IsDone() bool {
-	return j.Status() != entity.StressStatusRunning
+	return j.Status() != stressmodel.StressStatusRunning
 }
 
 // Done 返回任务结束信号，供测试或上层等待。
@@ -88,7 +88,7 @@ func (j *Job) Done() <-chan struct{} {
 // Stop 请求停止任务；已在结束的任务返回 false。
 func (j *Job) Stop() bool {
 	j.mu.Lock()
-	if j.status != entity.StressStatusRunning {
+	if j.status != stressmodel.StressStatusRunning {
 		j.mu.Unlock()
 		return false
 	}
@@ -106,7 +106,7 @@ func (j *Job) run() {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Error("压力测试任务 panic: ", r)
-			j.finish(entity.StressStatusError)
+			j.finish(stressmodel.StressStatusError)
 		}
 	}()
 	defer j.prep.close()
@@ -125,7 +125,7 @@ func (j *Job) run() {
 	j.mu.Unlock()
 	if stopped {
 		cancel()
-		j.finish(entity.StressStatusStopped)
+		j.finish(stressmodel.StressStatusStopped)
 		return
 	}
 	defer cancel()
@@ -180,12 +180,12 @@ func (j *Job) endStatus() string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.stopRequested {
-		return entity.StressStatusStopped
+		return stressmodel.StressStatusStopped
 	}
 	if atomic.LoadInt32(&j.panicked) == 1 {
-		return entity.StressStatusError
+		return stressmodel.StressStatusError
 	}
-	return entity.StressStatusFinished
+	return stressmodel.StressStatusFinished
 }
 
 // finish 写入结束时间与状态，并关闭 done。
@@ -294,7 +294,7 @@ func (j *Job) request(ctx context.Context, start time.Time) {
 }
 
 // Snapshot 返回实时进度。
-func (j *Job) Snapshot() *entity.StressTestProgress {
+func (j *Job) Snapshot() *stressmodel.Progress {
 	j.mu.Lock()
 	status := j.status
 	startAt := j.startAt
@@ -321,9 +321,9 @@ func (j *Job) Snapshot() *entity.StressTestProgress {
 	if remain < 0 {
 		remain = 0
 	}
-	done := status != entity.StressStatusRunning
+	done := status != stressmodel.StressStatusRunning
 
-	return &entity.StressTestProgress{
+	return &stressmodel.Progress{
 		JobID:     j.id,
 		Status:    status,
 		Config:    cfg,
@@ -337,7 +337,7 @@ func (j *Job) Snapshot() *entity.StressTestProgress {
 }
 
 // Result 生成最终报告。
-func (j *Job) Result() *entity.StressTestRun {
+func (j *Job) Result() *stressmodel.Run {
 	j.mu.Lock()
 	status := j.status
 	startAt := j.startAt
@@ -354,7 +354,7 @@ func (j *Job) Result() *entity.StressTestRun {
 	if durationMs < 0 {
 		durationMs = 0
 	}
-	return &entity.StressTestRun{
+	return &stressmodel.Run{
 		ID:         j.id,
 		Config:     j.cfg,
 		Status:     status,

@@ -110,6 +110,8 @@ const app = createApp({
             selectedReport: null,
             viewingHistory: false,
             historySeq: 0,
+            monitors: [],
+            exec: { mode: "local", nodes: [] }, // local=master 本机，probes=选中的探针并发
         };
     },
 
@@ -117,6 +119,7 @@ const app = createApp({
         const t = this;
         t.mail.getInfo();
         t.loadMeta();
+        t.loadMonitors();
         t.restoreConfig();
         t.loadHistory();
         t.resumeLastJob();
@@ -198,7 +201,21 @@ const app = createApp({
                 checks: c.checks || [],
                 insecureTLS: !!c.insecureTLS,
                 confirmAuthorized: !!c.confirmAuthorized,
+                // 执行节点：多选探针时按检查项轮转切分
+                monitors: this.exec.mode === "probes" ? (this.exec.nodes || []) : [],
             };
+        },
+
+        // loadMonitors 拉取在线探针列表供“执行节点”多选
+        loadMonitors: function () {
+            const t = this;
+            common.AjaxGet("/api/monitor/list", function (data) {
+                if (data.code !== 0) return;
+                t.monitors = (data.data || []).filter(function (m) {
+                    const name = (m.name || "").trim().toLowerCase();
+                    return m.online && name !== "builtin" && name !== "内置探针";
+                });
+            });
         },
 
         /* ---------------- 启动 / 停止 / 轮询 ---------------- */
@@ -208,6 +225,10 @@ const app = createApp({
             const body = t.payload();
             if (!body.url) { UI.toast("请填写目标 URL"); return; }
             if (!body.checks.length) { UI.toast("请至少选择一个检查项"); return; }
+            if (t.exec.mode === "probes" && (t.exec.nodes || []).length === 0) {
+                UI.toast("请至少选择一个探针，或切回“master 本机”");
+                return;
+            }
 
             t.starting = true;
             common.AjaxPost("/api/pentest/start", body, function (data) {

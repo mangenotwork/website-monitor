@@ -48,6 +48,22 @@
 
                 <div class="pen-grid">
                     <div class="field">
+                        <label>执行节点</label>
+                        <select class="input" v-model="exec.mode">
+                            <option value="local">master 本机</option>
+                            <option value="probes">指定探针（可多选）</option>
+                        </select>
+                    </div>
+                    <div class="field" v-if="exec.mode === 'probes'">
+                        <label>检查项分摊 <span class="muted">检查项按节点轮转切分</span></label>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px">
+                            <label class="stress-check" v-for="m in monitors" :key="m.name">
+                                <input class="cb" type="checkbox" :value="m.name" v-model="exec.nodes">{{ m.name }}
+                            </label>
+                            <span v-if="!monitors.length" class="hint" style="margin:0">当前没有在线探针</span>
+                        </div>
+                    </div>
+                    <div class="field">
                         <label>单请求超时（ms）</label>
                         <input class="input" type="number" min="1000" :max="meta.maxTimeoutMs" v-model.number="config.timeoutMs">
                     </div>
@@ -132,6 +148,7 @@
                 <span class="muted" v-if="reportElapsed">{{ fmtDuration(reportElapsed) }}</span>
                 <div class="spacer"></div>
                 <span class="url muted">{{ reportTarget }}</span>
+                <span class="muted" v-if="report.nodes && report.nodes.length">· 探针 {{ report.nodes.length }} 个（{{ report.nodes.join('、') }}）</span>
             </div>
 
             <div v-if="report" class="panel-body" style="padding-top:10px">
