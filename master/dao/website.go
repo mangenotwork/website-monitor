@@ -205,11 +205,14 @@ func (w *websiteDao) Del(hostID string) error {
 		if err := deleteHostAlertsInTx(tx, hostID); err != nil {
 			return err
 		}
-		// 运行状态与冷却键（key 形如 hostID|probe）
+		// 运行状态与冷却/确认键（key 形如 hostID|probe）
 		if err := deletePrefixInTx(tx, WebsiteStatusTable, hostID+"|"); err != nil {
 			return err
 		}
-		return deletePrefixInTx(tx, AlertCooldownTable, hostID+"|")
+		if err := deletePrefixInTx(tx, AlertCooldownTable, hostID+"|"); err != nil {
+			return err
+		}
+		return deletePrefixInTx(tx, AlertConfirmTable, hostID+"|")
 	})
 
 	// 日志文件不在事务里；失败不影响配置删除，但要记录

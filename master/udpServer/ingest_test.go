@@ -99,6 +99,12 @@ func TestMonitorRseHealthThresholdAndRecovery(t *testing.T) {
 		_ = dao.NewMonitorLogDao().DeleteLog(hostID)
 	})
 
+	if err := dao.DB.Set(dao.WebsiteAlarmRuleTable, hostID, &entity.WebsiteAlarmRule{
+		HealthFailN: 3, RecoverN: 1, WarmupSec: -1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	fail := buildLine("Alert", hostID, "Health", "https://a.com", 503, 900, "请求失败，状态码:503", "code", "p1", "{}")
 	for i := 1; i <= 2; i++ {
 		MonitorRse(nil, client(), fail)
@@ -152,7 +158,15 @@ func TestMonitorRseSecondaryAlertCooldown(t *testing.T) {
 		_ = dao.NewMonitorLogDao().DeleteLog(hostID)
 	})
 
+	// 关闭启动宽限，专注验证“连续 N 次确认 + 冷却”
+	if err := dao.DB.Set(dao.WebsiteAlarmRuleTable, hostID, &entity.WebsiteAlarmRule{
+		HealthFailN: 3, WarmupSec: -1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	bad := buildLine("Alert", hostID, "Random", "https://a.com/x", 404, 40, "请求失败，状态码:404", "code", "p1", "{}")
+	// 连续 3 次确认：前两次不写，第 3 次写 1 条
 	for i := 0; i < 3; i++ {
 		MonitorRse(nil, client(), bad)
 	}
@@ -162,7 +176,10 @@ func TestMonitorRseSecondaryAlertCooldown(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(alerts) != 1 {
-		t.Fatalf("Random 报警应被冷却，实际 %d 条", len(alerts))
+		t.Fatalf("Random 报警应在连续 3 次后写 1 条，实际 %d 条", len(alerts))
+	}
+	if alerts[0].ConfirmCount != 3 {
+		t.Fatalf("报警应记录连续确认次数: %+v", alerts[0])
 	}
 	if alerts[0].UriType != "Random" {
 		t.Fatalf("报警类型异常: %+v", alerts[0])

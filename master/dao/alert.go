@@ -705,6 +705,9 @@ func (a *alertDao) Clear(hostId string) error {
 		if err := deletePrefixInTx(tx, AlertCooldownTable, hostId+"|"); err != nil {
 			return err
 		}
+		if err := deletePrefixInTx(tx, AlertConfirmTable, hostId+"|"); err != nil {
+			return err
+		}
 		return resetHostAlertStateInTx(tx, hostId)
 	})
 }
@@ -713,7 +716,7 @@ func (a *alertDao) Clear(hostId string) error {
 func (a *alertDao) ClearAll() error {
 	return DB.Update(func(tx *bolt.Tx) error {
 		// 用逐 key 删除而不是 DeleteBucket：bucket 保留，读接口不会报“表不存在”
-		for _, table := range []string{AlertTable, AlertWebsiteTable, AlertCooldownTable} {
+		for _, table := range []string{AlertTable, AlertWebsiteTable, AlertCooldownTable, AlertConfirmTable} {
 			if err := clearBucketInTx(tx, table); err != nil {
 				return err
 			}
@@ -722,7 +725,18 @@ func (a *alertDao) ClearAll() error {
 	})
 }
 
+// AddAlert 记录报警并发送通知。
 func AddAlert(mLog *entity.MonitorLog) {
+	addAlert(mLog, true)
+}
+
+// AddAlertQuiet 记录报警但**不发通知**：用于抖动窗口内的重复异常，
+// 页面上仍能看到这条记录，只是不再重复推邮件/Webhook。
+func AddAlertQuiet(mLog *entity.MonitorLog) {
+	addAlert(mLog, false)
+}
+
+func addAlert(mLog *entity.MonitorLog, notify bool) {
 	if mLog == nil {
 		return
 	}
@@ -748,10 +762,17 @@ func AddAlert(mLog *entity.MonitorLog) {
 		MonitorAddr:     mLog.MonitorAddr,
 		ClientIP:        mLog.ClientIP,
 		Read:            0,
+		ConfirmCount:    mLog.ConfirmCount,
+		RepeatCount:     mLog.RepeatCount,
 	}
 
 	if err := new(alertDao).set(alert); err != nil {
 		log.Error("保存报警失败: ", err)
+		return
+	}
+
+	if !notify {
+		log.InfoF("抖动窗口内重复异常，已记录但不通知: %s %s", mLog.Host, mLog.Msg)
 		return
 	}
 

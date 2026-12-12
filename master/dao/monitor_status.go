@@ -16,9 +16,91 @@ import (
 )
 
 const (
-	alertCooldownSeconds = int64(10 * 60)
+	alertCooldownSeconds = int64(10 * 60) // 二级报警冷却：同一信号冷却期内不再重新开单
 	certCooldownSeconds  = int64(12 * 60 * 60)
 )
+
+// processStartAt master 进程启动时间，用于重启后的启动宽限。
+var processStartAt = time.Now().Unix()
+
+// resolveN 把配置里的 0 值兜到默认值。
+func resolveN(v, def int64) int {
+	if v > 0 {
+		return int(v)
+	}
+	return int(def)
+}
+
+// alarmParams 一次判定需要的降噪参数。
+type alarmParams struct {
+	FailN     int
+	RecoverN  int
+	WarmupSec int64
+	FlapSec   int64
+}
+
+// loadAlarmParams 读取站点规则并补齐默认值。
+func loadAlarmParams(hostID string) alarmParams {
+	p := alarmParams{
+		FailN:     int(constname.DefaultHealthFailN),
+		RecoverN:  int(constname.DefaultRecoverN),
+		WarmupSec: constname.DefaultWarmupSec,
+		FlapSec:   constname.DefaultFlapWindowSec,
+	}
+	rule, err := NewWebsite().GetAlarmRule(hostID)
+	if err != nil || rule == nil {
+		return p
+	}
+	if rule.HealthFailN > 0 {
+		p.FailN = int(rule.HealthFailN)
+	}
+	if rule.RecoverN > 0 {
+		p.RecoverN = int(rule.RecoverN)
+	}
+	if rule.WarmupSec > 0 {
+		p.WarmupSec = rule.WarmupSec
+	} else if rule.WarmupSec < 0 {
+		// 负值表示关闭启动宽限（内部/测试用；接口只接受 0 与正数）
+		p.WarmupSec = 0
+	}
+	if rule.FlapWindowSec > 0 {
+		p.FlapSec = rule.FlapWindowSec
+	} else if rule.FlapWindowSec < 0 {
+		p.FlapSec = 0
+	}
+	return p
+}
+
+// inWarmup 判断当前是否处于启动宽限：新建站点、探针首次上报、master 重启。
+// 宽限期内只抑制通知，不抑制计数与日志。
+func inWarmup(hostID string, st *MonitorStatus, p alarmParams, now int64) bool {
+	if p.WarmupSec <= 0 {
+		return false
+	}
+	if now-processStartAt < p.WarmupSec {
+		return true
+	}
+	if st != nil && st.FirstCheck > 0 && now-st.FirstCheck < p.WarmupSec {
+		return true
+	}
+	// 站点新建：Created 是创建时间
+	if site, err := NewWebsite().Select(hostID); err == nil && site != nil && site.Created > 0 {
+		if now-site.Created < p.WarmupSec {
+			return true
+		}
+	}
+	return false
+}
+
+// HealthDecision 一次 Health 上报的报警决策。
+type HealthDecision struct {
+	Alert       bool // 本次应写报警（已通过 N 次确认）
+	Recover     bool // 本次应写恢复（已通过 M 次恢复确认）
+	Quiet       bool // 抖动窗口内的重复异常：写记录但不发通知
+	Repeat      int  // 抖动窗口内累计的重复异常次数
+	Consecutive int  // 连续失败次数
+	Warmed      bool // 是否因启动宽限被暂缓（仅用于日志/测试）
+}
 
 // 最近一次 Health 上报时间（进程内存，重启后清空）。
 // UDP 在线表只能说明探针进程活着；探针没拉到站点配置时依然在线，却不会产生
@@ -38,6 +120,13 @@ type MonitorStatus struct {
 	FirstAlert  int64  `json:"firstAlert"`
 	LastAlert   int64  `json:"lastAlert"`
 	LastError   string `json:"lastError"`
+
+	// 降噪状态
+	OKConsecutive int   `json:"okConsecutive"` // 连续正常次数（恢复确认用）
+	FirstCheck    int64 `json:"firstCheck"`    // 该探针首次上报时间（启动宽限用）
+	ClosedAt      int64 `json:"closedAt"`      // 最近一次恢复时间（抖动窗口用）
+	Repeat        int   `json:"repeat"`        // 抖动窗口内重复开报次数
+	LastNotify    int64 `json:"lastNotify"`    // 最近一次实际发通知时间
 }
 
 func statusKey(hostID, probe string) string {
@@ -98,9 +187,10 @@ func probeName(mLog *entity.MonitorLog) string {
 }
 
 // UpdateHealthStatus 更新站点健康状态，并判断本次是否应生成报警/恢复。
-func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, shouldAlert bool, recovered bool) {
+// 连续 N 次失败才报警、连续 M 次正常才恢复；启动宽限与抖动窗口只抑制通知。
+func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, decision HealthDecision) {
 	if mLog == nil || mLog.UriType != constname.URIHealth {
-		return nil, false, false
+		return nil, HealthDecision{}
 	}
 
 	probe := probeName(mLog)
@@ -114,27 +204,58 @@ func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, shouldA
 
 	now := time.Now().Unix()
 	status.LastCheck = now
+	if status.FirstCheck == 0 {
+		status.FirstCheck = now
+	}
+
+	params := loadAlarmParams(mLog.HostId)
+	decision.Consecutive = status.Consecutive
 
 	if mLog.LogType == constname.LogTypeAlert {
 		status.State = 2
 		status.Consecutive++
+		// 失败会打断「连续正常」，恢复确认必须重新累计，避免 成功-失败-成功 凑成连续恢复
+		status.OKConsecutive = 0
 		status.LastError = mLog.Msg
 		status.LastAlert = now
+		decision.Consecutive = status.Consecutive
 
-		threshold := healthFailThreshold(mLog.HostId)
-		if !status.AlertOpen && status.Consecutive >= threshold {
-			status.AlertOpen = true
-			status.FirstAlert = now
-			shouldAlert = true
+		// 已开报警：只更新状态，不重复发
+		if !status.AlertOpen && status.Consecutive >= params.FailN {
+			if inWarmup(mLog.HostId, status, params, now) {
+				// 宽限期内：计数保留，先不开报警；宽限结束后若仍失败会在下一次上报补开
+				decision.Warmed = true
+			} else {
+				status.AlertOpen = true
+				status.FirstAlert = now
+				decision.Alert = true
+
+				// 抖动窗口：刚恢复不久又异常，只写记录不发通知
+				if status.ClosedAt > 0 && now-status.ClosedAt <= params.FlapSec {
+					status.Repeat++
+					decision.Quiet = true
+				} else {
+					status.Repeat = 0
+					status.LastNotify = now
+				}
+				decision.Repeat = status.Repeat
+			}
 		}
-	} else if mLog.UriType == constname.URIHealth && mLog.Msg == "passed" {
-		recovered = status.AlertOpen
+	} else if mLog.Msg == "passed" {
 		status.State = 1
 		status.LastOK = now
 		status.Consecutive = 0
-		status.AlertOpen = false
-		status.FirstAlert = 0
-		status.LastError = ""
+		status.OKConsecutive++
+		decision.Consecutive = 0
+
+		// 恢复需要连续 M 次正常
+		if status.AlertOpen && status.OKConsecutive >= params.RecoverN {
+			status.AlertOpen = false
+			status.FirstAlert = 0
+			status.LastError = ""
+			status.ClosedAt = now
+			decision.Recover = true
+		}
 	} else {
 		// 非失败、非通过的中性样本（如「疑似网络波动」标注日志）：
 		// 不把延迟算到站点头上，也不改变已有状态；但已存在状态记录时刷新 LastCheck，
@@ -144,21 +265,13 @@ func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, shouldA
 				log.Error("保存站点状态失败: ", err)
 			}
 		}
-		return status, false, false
+		return status, HealthDecision{}
 	}
 
 	if err := DB.Set(WebsiteStatusTable, key, status); err != nil {
 		log.Error("保存站点状态失败: ", err)
 	}
-	return status, shouldAlert, recovered
-}
-
-func healthFailThreshold(hostID string) int {
-	rule, err := NewWebsite().GetAlarmRule(hostID)
-	if err == nil && rule != nil && rule.WebsiteSlowResponseCount > 0 {
-		return int(rule.WebsiteSlowResponseCount)
-	}
-	return 3
+	return status, decision
 }
 
 // GetMonitorStatuses 返回所有站点的探针状态。
@@ -181,13 +294,25 @@ func GetMonitorStatuses() ([]*MonitorStatus, error) {
 	return list, err
 }
 
-// ShouldEmitSecondaryAlert 对 Random/Point/Probe 类报警做冷却，避免每轮重复写报警。
-func ShouldEmitSecondaryAlert(mLog *entity.MonitorLog) bool {
+// secondaryState 二级报警（Random / Point / Probe）的连续确认状态。
+type secondaryState struct {
+	Count    int   `json:"count"`
+	Issued   bool  `json:"issued"`
+	NotifyAt int64 `json:"notifyAt"`
+	Repeat   int   `json:"repeat"`
+	ClosedAt int64 `json:"closedAt"`
+}
+
+// ShouldEmitSecondaryAlert 对 Random/Point/Probe 类报警做“连续 N 次确认 + 冷却 + 抖动窗口”。
+// 返回：是否写报警、是否静默通知、当前连续次数、抖动窗口内的重复次数。
+func ShouldEmitSecondaryAlert(mLog *entity.MonitorLog) (emit bool, quiet bool, confirm int, repeat int) {
 	if mLog == nil {
-		return false
+		return false, false, 0, 0
 	}
 
-	key := mLog.HostId + "|" + mLog.UriType + "|" + mLog.AlertType
+	// 同一 URI / 探针的确认状态跨报警类型共用：同一条链接换一种错误类型也算“同一个问题”，
+	// 这样恢复信号（passed 日志）能把计数与已开单状态一起复位。
+	key := mLog.HostId + "|" + mLog.UriType
 	if mLog.UriType == constname.URIProbe {
 		key += "|" + probeName(mLog)
 	} else {
@@ -195,14 +320,47 @@ func ShouldEmitSecondaryAlert(mLog *entity.MonitorLog) bool {
 	}
 
 	now := time.Now().Unix()
-	var last int64
-	if err := DB.Get(AlertCooldownTable, key, &last); err == nil {
-		if now-last < alertCooldownSeconds {
-			return false
+	params := loadAlarmParams(mLog.HostId)
+
+	st := secondaryState{}
+	if err := DB.Get(AlertConfirmTable, key, &st); err != nil && !errors.Is(err, ISNULL) {
+		log.Error("读取报警确认状态失败: ", err)
+	}
+
+	// 冷却：已开过单且超过冷却期，允许下一轮重新确认（保留 ClosedAt 供抖动窗口判断）
+	if st.Issued && st.NotifyAt > 0 && now-st.NotifyAt >= alertCooldownSeconds {
+		st = secondaryState{ClosedAt: st.ClosedAt, Repeat: st.Repeat}
+	}
+
+	if mLog.LogType == constname.LogTypeAlert {
+		st.Count++
+		if !st.Issued && st.Count >= params.FailN {
+			// 启动宽限内先不开单；计数保留，宽限结束后下一次上报即可开单
+			if inWarmup(mLog.HostId, nil, params, now) {
+				_ = DB.Set(AlertConfirmTable, key, st)
+				return false, false, st.Count, 0
+			}
+			st.Issued = true
+			emit = true
+			if st.ClosedAt > 0 && now-st.ClosedAt <= params.FlapSec {
+				// 刚恢复又异常：写记录但不通知
+				st.Repeat++
+				quiet = true
+			} else {
+				st.Repeat = 0
+				st.NotifyAt = now
+			}
+		}
+	} else {
+		st.Count = 0
+		if st.Issued {
+			st.Issued = false
+			st.ClosedAt = now
 		}
 	}
-	_ = DB.Set(AlertCooldownTable, key, now)
-	return true
+
+	_ = DB.Set(AlertConfirmTable, key, st)
+	return emit, quiet, st.Count, st.Repeat
 }
 
 // OpenHealthAlert 同一站点只开一个 Health 报警，多探针同时失败时避免重复报警。
@@ -247,7 +405,7 @@ func CloseHealthAlertIfAllUp(hostID string) bool {
 func DeleteMonitorStatus(hostID string) error {
 	prefix := []byte(hostID + "|")
 	return DB.Update(func(tx *bolt.Tx) error {
-		for _, table := range []string{WebsiteStatusTable, AlertCooldownTable} {
+		for _, table := range []string{WebsiteStatusTable, AlertCooldownTable, AlertConfirmTable} {
 			b := tx.Bucket([]byte(table))
 			if b == nil {
 				continue

@@ -22,4 +22,8 @@ type AlertData struct {
 	MonitorAddr     string `json:"monitorAddr"`     // 监测器 ip属地
 	ClientIP        string `json:"clientIP"`        // 监测器连接地址
 	Read            int    `json:"read"`            // 报警信息已读  0: 未读  1: 已读
+
+	// 降噪相关：连续确认次数与抖动窗口内的重复次数（老数据为 0）
+	ConfirmCount int `json:"confirmCount"`
+	RepeatCount  int `json:"repeatCount"`
 }

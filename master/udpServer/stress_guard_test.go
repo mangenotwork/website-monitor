@@ -29,6 +29,13 @@ func TestMonitorRseStressGuard(t *testing.T) {
 		_ = dao.NewMonitorLogDao().DeleteLog(hostID)
 	})
 
+	// 该用例只验证压测静默规则，把确认次数设为 1 并关闭启动宽限，避免被降噪逻辑干扰
+	if err := dao.DB.Set(dao.WebsiteAlarmRuleTable, hostID, &entity.WebsiteAlarmRule{
+		HealthFailN: 1, RecoverN: 1, WarmupSec: -1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	release := stressguard.Begin("guard-test-run", "https://stressed.com")
 	defer release()
 

@@ -49,6 +49,14 @@
                 <div class="kv"><span class="k">探针</span><span class="v">{{ alertDetail.data.monitorName || '—' }} · {{ alertDetail.data.monitorIP || '—' }}</span></div>
                 <div class="kv"><span class="k">归属地</span><span class="v">{{ alertDetail.data.monitorAddr || '—' }}</span></div>
                 <div class="kv"><span class="k">连接地址</span><span class="v">{{ alertDetail.data.clientIP || '—' }}</span></div>
+                <div class="kv" v-if="alertDetail.data.confirmCount > 0">
+                    <span class="k">连续确认</span>
+                    <span class="v">连续 {{ alertDetail.data.confirmCount }} 次异常后报警</span>
+                </div>
+                <div class="kv" v-if="alertDetail.data.repeatCount > 0">
+                    <span class="k">抖动重复</span>
+                    <span class="v">抖动窗口内第 {{ alertDetail.data.repeatCount }} 次（已静默通知）</span>
+                </div>
             </div>
 
             <div class="section-title">网络环境</div>

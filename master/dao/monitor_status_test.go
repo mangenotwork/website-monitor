@@ -21,6 +21,9 @@ func TestHealthStatusThresholdAndRecovery(t *testing.T) {
 	if err := DB.Set(WebsiteAlarmRuleTable, "h1", &entity.WebsiteAlarmRule{
 		WebsiteSlowResponseTime:  3000,
 		WebsiteSlowResponseCount: 3,
+		HealthFailN:              3,
+		RecoverN:                 2,
+		WarmupSec:                -1, // 测试里关闭启动宽限，避免进程刚启动就全部被暂缓
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,26 +40,34 @@ func TestHealthStatusThresholdAndRecovery(t *testing.T) {
 		Uri: "https://a.com", LogType: "Info", Msg: "passed", MonitorName: "p1",
 	}
 
+	// 前两次失败：未达 N=3，不报警
 	for i := 1; i <= 2; i++ {
-		_, should, recovered := UpdateHealthStatus(fail("timeout"))
-		if should || recovered {
-			t.Fatalf("第 %d 次失败不应达到阈值", i)
+		_, d := UpdateHealthStatus(fail("timeout"))
+		if d.Alert || d.Recover {
+			t.Fatalf("第 %d 次失败不应报警", i)
 		}
 	}
 
-	st, should, recovered := UpdateHealthStatus(fail("timeout"))
-	if !should || recovered || !st.AlertOpen || st.Consecutive != 3 {
-		t.Fatalf("第 3 次失败应触发报警: %+v should=%v recovered=%v", st, should, recovered)
+	// 第 3 次失败：报警
+	st, d := UpdateHealthStatus(fail("timeout"))
+	if !d.Alert || d.Recover || !st.AlertOpen || st.Consecutive != 3 {
+		t.Fatalf("第 3 次失败应报警: %+v decision=%+v", st, d)
+	}
+	if d.Repeat != 0 || d.Quiet {
+		t.Fatalf("首次报警不应被判为抖动: %+v", d)
 	}
 
-	_, should, _ = UpdateHealthStatus(fail("timeout"))
-	if should {
+	// 已开报警：不重复报警
+	if _, d = UpdateHealthStatus(fail("timeout")); d.Alert {
 		t.Fatal("报警打开后不应重复触发")
 	}
 
-	_, should, recovered = UpdateHealthStatus(pass)
-	if should || !recovered {
-		t.Fatalf("恢复样本应产生恢复事件: should=%v recovered=%v", should, recovered)
+	// 恢复需要连续 M=2 次正常
+	if _, d = UpdateHealthStatus(pass); d.Recover {
+		t.Fatal("单次恢复不应立刻发恢复通知")
+	}
+	if _, d = UpdateHealthStatus(pass); !d.Recover {
+		t.Fatalf("连续 2 次正常应恢复: %+v", d)
 	}
 
 	st = &MonitorStatus{}
@@ -70,8 +81,7 @@ func TestHealthStatusThresholdAndRecovery(t *testing.T) {
 	// 第二个探针独立计数，不能覆盖 p1
 	p2 := fail("timeout")
 	p2.MonitorName = "p2"
-	_, should, _ = UpdateHealthStatus(p2)
-	if should {
+	if _, d = UpdateHealthStatus(p2); d.Alert {
 		t.Fatal("p2 首次失败不应触发")
 	}
 	all, err := GetMonitorStatuses()
@@ -91,14 +101,26 @@ func TestSecondaryAlertCooldown(t *testing.T) {
 		_ = os.Remove(dbPath)
 	}()
 
+	// 关闭启动宽限，专注验证“连续 N 次确认 + 冷却”
+	if err := DB.Set(WebsiteAlarmRuleTable, "h1", &entity.WebsiteAlarmRule{WarmupSec: -1}); err != nil {
+		t.Fatal(err)
+	}
+
 	m := &entity.MonitorLog{
 		HostId: "h1", Host: "https://a.com", UriType: "Random",
 		Uri: "https://a.com/x", LogType: "Alert", AlertType: "code", MonitorName: "p1",
 	}
-	if !ShouldEmitSecondaryAlert(m) {
-		t.Fatal("首次应允许")
+	// 连续 N=3 次确认：前两次不写报警，第 3 次写
+	for i := 1; i <= 2; i++ {
+		if emit, _, _, _ := ShouldEmitSecondaryAlert(m); emit {
+			t.Fatalf("第 %d 次不应写报警", i)
+		}
 	}
-	if ShouldEmitSecondaryAlert(m) {
+	if emit, quiet, confirm, _ := ShouldEmitSecondaryAlert(m); !emit || quiet || confirm != 3 {
+		t.Fatalf("第 3 次应写报警且不静默: emit=%v quiet=%v confirm=%d", emit, quiet, confirm)
+	}
+	// 已开单且冷却期内：不再写
+	if emit, _, _, _ := ShouldEmitSecondaryAlert(m); emit {
 		t.Fatal("冷却期内应抑制")
 	}
 
@@ -106,10 +128,15 @@ func TestSecondaryAlertCooldown(t *testing.T) {
 		HostId: "h1", Host: "https://a.com", UriType: "Probe",
 		LogType: "Alert", AlertType: "probe", MonitorName: "p1",
 	}
-	if !ShouldEmitSecondaryAlert(probe) {
-		t.Fatal("探针首次应允许")
+	for i := 1; i <= 2; i++ {
+		if emit, _, _, _ := ShouldEmitSecondaryAlert(probe); emit {
+			t.Fatalf("探针第 %d 次不应写报警", i)
+		}
 	}
-	if ShouldEmitSecondaryAlert(probe) {
+	if emit, quiet, _, _ := ShouldEmitSecondaryAlert(probe); !emit || quiet {
+		t.Fatalf("探针第 3 次应写报警: emit=%v quiet=%v", emit, quiet)
+	}
+	if emit, _, _, _ := ShouldEmitSecondaryAlert(probe); emit {
 		t.Fatal("探针冷却期内应抑制")
 	}
 }
@@ -170,6 +197,8 @@ func TestUpdateHealthStatusRecordsReportTime(t *testing.T) {
 		_ = os.Remove(dbPath)
 	}()
 
+	// lastHealthReport 是进程级缓存，-count>1 时会残留上次运行的值，先清掉
+	lastHealthReport.Delete(statusKey("h-report", "p-report"))
 	if got := LastHealthReport("h-report", "p-report"); got != 0 {
 		t.Fatalf("未上报时不应有记录: %d", got)
 	}
@@ -178,7 +207,7 @@ func TestUpdateHealthStatusRecordsReportTime(t *testing.T) {
 		HostId: "h-report", Host: "https://a.com", UriType: "Health",
 		Uri: "https://a.com", LogType: "Info", Msg: "passed", MonitorName: "p-report",
 	}
-	_, _, _ = UpdateHealthStatus(m)
+	_, _ = UpdateHealthStatus(m)
 
 	if got := LastHealthReport("h-report", "p-report"); got <= 0 {
 		t.Fatal("Health 上报后应记录上报时间")
@@ -201,7 +230,7 @@ func TestHealthNeutralSampleKeepsStatus(t *testing.T) {
 		HostId: "h1", Host: "https://a.com", UriType: "Health",
 		Uri: "https://a.com", LogType: "Info", Msg: "passed", MonitorName: "p1",
 	}
-	_, _, _ = UpdateHealthStatus(pass)
+	_, _ = UpdateHealthStatus(pass)
 
 	st := &MonitorStatus{}
 	if err := DB.Get(WebsiteStatusTable, statusKey("h1", "p1"), &st); err != nil {
@@ -217,9 +246,9 @@ func TestHealthNeutralSampleKeepsStatus(t *testing.T) {
 		Uri: "https://a.com", UriMs: 5000, LogType: "Info", MonitorName: "p1",
 		Msg: "疑似网络波动：目标网站与对照组同时出现延迟现象（站点 5000ms，阈值 3000ms；对照组 2500ms，阈值 2000ms）",
 	}
-	_, should, recovered := UpdateHealthStatus(neutral)
-	if should || recovered {
-		t.Fatalf("中性样本不应报警/恢复: should=%v recovered=%v", should, recovered)
+	_, d := UpdateHealthStatus(neutral)
+	if d.Alert || d.Recover {
+		t.Fatalf("中性样本不应报警/恢复: %+v", d)
 	}
 
 	st = &MonitorStatus{}
@@ -244,7 +273,7 @@ func TestHealthNeutralSampleKeepsStatus(t *testing.T) {
 	// 没有历史状态的站点，不能被中性样本“造”成异常状态
 	neutral2 := *neutral
 	neutral2.HostId = "h2"
-	_, _, _ = UpdateHealthStatus(&neutral2)
+	_, _ = UpdateHealthStatus(&neutral2)
 	all, err := GetMonitorStatuses()
 	if err != nil || len(all) != 1 {
 		t.Fatalf("中性样本不应为无状态站点创建记录: len=%d err=%v", len(all), err)

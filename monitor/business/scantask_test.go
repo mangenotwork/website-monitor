@@ -54,7 +54,7 @@ func TestRunPortScanTaskPostsResult(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
-	const taskID = "scan-task-test-1"
+	taskID := uniqueTaskID("scan-task-test")
 	cfg := &portscan.Config{
 		Host: "127.0.0.1", Protocol: portscan.ProtocolTCP, Ports: []int{port},
 		TimeoutMs: 200, Concurrency: 1,
@@ -81,7 +81,7 @@ func TestRunPortScanTaskPostsResult(t *testing.T) {
 
 // 拉取任务失败时也要回传 error，避免 master 任务一直 pending。
 func TestRunPortScanTaskFetchErrorPostsError(t *testing.T) {
-	const taskID = "scan-task-fetch-error"
+	taskID := uniqueTaskID("scan-task-fetch-error")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/data/portscan/task/"+taskID {
 			_, _ = w.Write([]byte(`{"code":1,"msg":"db error","data":null}`))
@@ -103,7 +103,7 @@ func TestRunPortScanTaskFetchErrorPostsError(t *testing.T) {
 
 // MAC 扫描任务：拉取配置 → 本地执行 → 回传结果。
 func TestRunMacScanTaskPostsResult(t *testing.T) {
-	const taskID = "mac-task-test-1"
+	taskID := uniqueTaskID("mac-task-test")
 	cfg := &macscan.Config{Target: "127.0.0.1", TimeoutMs: 100, Concurrency: 2}
 	srv, posted := newScanTaskServer(t, "/data/macscan/task/"+taskID, cfg)
 	defer srv.Close()
@@ -126,10 +126,12 @@ func TestRunMacScanTaskPostsResult(t *testing.T) {
 }
 
 func TestClaimScanTaskDedup(t *testing.T) {
-	if !claimPortScanTask("claim-port-1") || claimPortScanTask("claim-port-1") {
+	id := uniqueTaskID("claim-port")
+	if !claimPortScanTask(id) || claimPortScanTask(id) {
 		t.Fatal("端口扫描任务应只允许执行一次")
 	}
-	if !claimMacScanTask("claim-mac-1") || claimMacScanTask("claim-mac-1") {
+	macID := uniqueTaskID("claim-mac")
+	if !claimMacScanTask(macID) || claimMacScanTask(macID) {
 		t.Fatal("MAC 扫描任务应只允许执行一次")
 	}
 }

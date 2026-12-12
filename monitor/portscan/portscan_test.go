@@ -116,7 +116,8 @@ func TestScanTCP(t *testing.T) {
 	if res.Open != 1 || res.Closed != 1 {
 		t.Fatalf("统计异常: %+v", res)
 	}
-	if res.DurationMs <= 0 || res.Ports[0].Port > res.Ports[1].Port {
+	// 回环地址的扫描常常在 1ms 内完成，DurationMs 取整后为 0 是正常的，不能断言 > 0
+	if res.DurationMs < 0 || res.Ports[0].Port > res.Ports[1].Port {
 		t.Fatalf("结果未按端口排序/耗时异常: %+v", res)
 	}
 }

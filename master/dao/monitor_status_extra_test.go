@@ -15,18 +15,23 @@ func TestHealthStatusIgnoresNonHealth(t *testing.T) {
 		Uri: "https://a.com/x", LogType: "Alert", AlertType: "code",
 		Msg: "请求失败，状态码:404", MonitorName: "p1",
 	}
-	st, should, recovered := UpdateHealthStatus(m)
-	if st != nil || should || recovered {
-		t.Fatalf("非 Health 上报不应产生状态: %+v %v %v", st, should, recovered)
+	st, d := UpdateHealthStatus(m)
+	if st != nil || d.Alert || d.Recover {
+		t.Fatalf("非 Health 上报不应产生状态: %+v %+v", st, d)
 	}
 	if list, _ := GetMonitorStatuses(); len(list) != 0 {
 		t.Fatalf("不应写入状态表: %+v", list)
 	}
 }
 
-// 没有配置报警规则时，连续失败阈值默认 3 次。
+// 没有配置报警规则时，连续失败阈值默认 3 次；测试里关闭启动宽限。
 func TestHealthStatusDefaultThreshold(t *testing.T) {
 	withTempDB(t, "./_status_extra_default.db")
+
+	// WarmupSec 负数表示关闭启动宽限（接口只接受 0 与正数）
+	if err := DB.Set(WebsiteAlarmRuleTable, "h1", &entity.WebsiteAlarmRule{WarmupSec: -1}); err != nil {
+		t.Fatal(err)
+	}
 
 	m := func() *entity.MonitorLog {
 		return &entity.MonitorLog{
@@ -37,11 +42,11 @@ func TestHealthStatusDefaultThreshold(t *testing.T) {
 	}
 
 	for i := 1; i <= 2; i++ {
-		if _, should, _ := UpdateHealthStatus(m()); should {
+		if _, d := UpdateHealthStatus(m()); d.Alert {
 			t.Fatalf("第 %d 次失败不应报警（默认阈值 3）", i)
 		}
 	}
-	if _, should, _ := UpdateHealthStatus(m()); !should {
+	if _, d := UpdateHealthStatus(m()); !d.Alert {
 		t.Fatal("第 3 次失败应报警")
 	}
 }
@@ -55,7 +60,7 @@ func TestHealthStatusProbeFallback(t *testing.T) {
 		Uri: "https://a.com", LogType: "Info", Msg: "passed",
 		MonitorIP: "9.9.9.9",
 	}
-	st, _, _ := UpdateHealthStatus(m)
+	st, _ := UpdateHealthStatus(m)
 	if st == nil || st.Probe != "9.9.9.9" {
 		t.Fatalf("探针名兜底失败: %+v", st)
 	}
@@ -68,35 +73,50 @@ func TestHealthStatusProbeFallback(t *testing.T) {
 func TestSecondaryAlertKeyIsolation(t *testing.T) {
 	withTempDB(t, "./_cooldown_extra.db")
 
+	// 关闭启动宽限
+	if err := DB.Set(WebsiteAlarmRuleTable, "h1", &entity.WebsiteAlarmRule{WarmupSec: -1}); err != nil {
+		t.Fatal(err)
+	}
+
 	base := func(uri, probe string) *entity.MonitorLog {
 		return &entity.MonitorLog{
 			HostId: "h1", Host: "https://a.com", UriType: "Random",
 			Uri: uri, LogType: "Alert", AlertType: "code", MonitorName: probe,
 		}
 	}
+	// 连续 3 次确认后才会写报警
+	emitAfter3 := func(m *entity.MonitorLog) bool {
+		for i := 0; i < 2; i++ {
+			if emit, _, _, _ := ShouldEmitSecondaryAlert(m); emit {
+				t.Fatalf("第 %d 次不应写报警", i+1)
+			}
+		}
+		emit, _, _, _ := ShouldEmitSecondaryAlert(m)
+		return emit
+	}
 
-	if !ShouldEmitSecondaryAlert(base("https://a.com/x", "p1")) {
-		t.Fatal("x 首次应允许")
+	if !emitAfter3(base("https://a.com/x", "p1")) {
+		t.Fatal("x 连续 3 次应允许")
 	}
-	// 另一个 URI 不受影响
-	if !ShouldEmitSecondaryAlert(base("https://a.com/y", "p1")) {
-		t.Fatal("不同 URI 应独立冷却")
+	// 另一个 URI 不受影响（独立计数）
+	if !emitAfter3(base("https://a.com/y", "p1")) {
+		t.Fatal("不同 URI 应独立确认")
 	}
-	// 同一 URI 仍在冷却
-	if ShouldEmitSecondaryAlert(base("https://a.com/x", "p1")) {
+	// 同一 URI 已开单，冷却期内不再写
+	if emit, _, _, _ := ShouldEmitSecondaryAlert(base("https://a.com/x", "p1")); emit {
 		t.Fatal("同一 URI 应被冷却")
 	}
 
 	// Probe 类型按探针区分
 	p1 := &entity.MonitorLog{HostId: "h1", UriType: "Probe", LogType: "Alert", AlertType: "probe", MonitorName: "p1"}
 	p2 := &entity.MonitorLog{HostId: "h1", UriType: "Probe", LogType: "Alert", AlertType: "probe", MonitorName: "p2"}
-	if !ShouldEmitSecondaryAlert(p1) {
-		t.Fatal("p1 首次应允许")
+	if !emitAfter3(p1) {
+		t.Fatal("p1 连续 3 次应允许")
 	}
-	if !ShouldEmitSecondaryAlert(p2) {
+	if !emitAfter3(p2) {
 		t.Fatal("p2 应与 p1 独立")
 	}
-	if ShouldEmitSecondaryAlert(p1) {
+	if emit, _, _, _ := ShouldEmitSecondaryAlert(p1); emit {
 		t.Fatal("p1 应处于冷却中")
 	}
 }

@@ -37,6 +37,7 @@ const (
 	AlertWebsiteTable        = "alert_website_table"
 	WebsiteStatusTable       = "website_status_table"
 	AlertCooldownTable       = "alert_cooldown_table"
+	AlertConfirmTable        = "alert_confirm_table" // Random/Point/Probe 连续确认状态
 	WebhookTable             = "webhook_table"
 	RequestTable             = "Request_Table"             // Request
 	RequestDirTable          = "RequestDir_Table"          // RequestDir
@@ -77,7 +78,7 @@ var (
 		IPLocTable,
 		HistoryWebsiteTDKITable, HistoryIpTable, HistoryNsLookUpTable, HistoryWhoisTable, HistoryICPTable,
 		HistoryPingTable, HistorySSLTable, HistoryWebsiteInfoTable, AlertTable, AlertWebsiteTable,
-		WebsiteStatusTable, AlertCooldownTable,
+		WebsiteStatusTable, AlertCooldownTable, AlertConfirmTable,
 		WebhookTable,
 		RequestTable, RequestDirTable, RequestCookieTable, RequestGlobalHeaderTable, RequestNowListTable,
 		RequestDraftTable, RequestSavedTable,

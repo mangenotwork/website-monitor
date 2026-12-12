@@ -22,6 +22,10 @@ type MonitorLog struct {
 	MonitorAddr     string //
 	Metrics         string // 请求耗时分解 JSON（DNS/TCP/TLS/TTFB/总耗时/证书等）
 	ClientIP        string //
+
+	// 降噪相关：本次报警的连续确认次数与抖动重复次数（内存态，不写进管道日志行）
+	ConfirmCount int
+	RepeatCount  int
 }
 
 // RequestMetrics 与探针上报的 metrics JSON 对应

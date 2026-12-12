@@ -46,6 +46,12 @@ type WebsiteAlarmRule struct {
 	NotTDK                   bool   `json:"notTDK"`                   //  在随机监测中发现网站页面没有存在 title, description, keywords 就触发报警
 	BadLink                  bool   `json:"badLink"`                  // 扫描的时候存在死链就报警
 	ExtLinkChange            bool   `json:"extLinkChange"`            // 扫描间隔判断外链有变化则报警,可以监测到是否被劫持
+
+	// 降噪 / 抖动抑制参数；0 表示使用默认值（见 constname.Default*）
+	HealthFailN   int64 `json:"healthFailN"`   // 连续失败确认次数，默认 3
+	RecoverN      int64 `json:"recoverN"`      // 连续恢复确认次数，默认 2
+	WarmupSec     int64 `json:"warmupSec"`     // 启动宽限秒数，默认 60
+	FlapWindowSec int64 `json:"flapWindowSec"` // 抖动窗口秒数，默认 600
 }
 
 // WebsiteScanCheckUp 网站扫描检查内容

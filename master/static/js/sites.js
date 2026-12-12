@@ -178,7 +178,13 @@ const app = createApp({
             common.AjaxGet(t.editWebsiteConf.confApi(), function (data) {
                 if (data.code !== 0) { UI.toast(data.msg || "获取配置失败"); return; }
                 t.editWebsiteConf.base = data.data.base;
-                t.editWebsiteConf.alarmRule = data.data.alarmRule;
+                // 老站点没有降噪字段（0），表单里显示默认值，保存后即为显式配置
+                const rule = data.data.alarmRule || {};
+                if (!rule.healthFailN) rule.healthFailN = 3;
+                if (!rule.recoverN) rule.recoverN = 2;
+                if (!rule.warmupSec) rule.warmupSec = 60;
+                if (!rule.flapWindowSec) rule.flapWindowSec = 600;
+                t.editWebsiteConf.alarmRule = rule;
                 t.editWebsiteConf.scanCheckUp = data.data.scanCheckUp;
                 bootstrap.Modal.getOrCreateInstance(document.getElementById("setAlertModal")).show();
             }, function () {
@@ -208,6 +214,10 @@ const app = createApp({
                 websiteSlowResponseTime: Number(t.editWebsiteConf.alarmRule.websiteSlowResponseTime),
                 websiteSlowResponseCount: Number(t.editWebsiteConf.alarmRule.websiteSlowResponseCount),
                 SSLCertificateExpire: Number(t.editWebsiteConf.alarmRule.SSLCertificateExpire),
+                healthFailN: Number(t.editWebsiteConf.alarmRule.healthFailN),
+                recoverN: Number(t.editWebsiteConf.alarmRule.recoverN),
+                warmupSec: Number(t.editWebsiteConf.alarmRule.warmupSec),
+                flapWindowSec: Number(t.editWebsiteConf.alarmRule.flapWindowSec),
             };
             t.editWebsiteConf.busy = true;
             common.AjaxPost(t.editWebsiteConf.editApi(), param, function (data) {

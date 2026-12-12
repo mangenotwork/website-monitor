@@ -93,6 +93,26 @@
                             <input type="number" class="input" v-model="editWebsiteConf.alarmRule.websiteSlowResponseCount" min="1">
                         </div>
                         <div class="field">
+                            <label>连续失败确认次数</label>
+                            <input type="number" class="input" v-model="editWebsiteConf.alarmRule.healthFailN" min="1" max="100">
+                            <div class="hint">连续 N 次失败才报警，抑制偶发抖动（默认 3）。</div>
+                        </div>
+                        <div class="field">
+                            <label>连续恢复确认次数</label>
+                            <input type="number" class="input" v-model="editWebsiteConf.alarmRule.recoverN" min="1" max="10">
+                            <div class="hint">连续 M 次正常才发恢复通知（默认 2）。</div>
+                        </div>
+                        <div class="field">
+                            <label>启动宽限（秒）</label>
+                            <input type="number" class="input" v-model="editWebsiteConf.alarmRule.warmupSec" min="0" max="3600">
+                            <div class="hint">新建站点 / 探针首次上报 / master 重启后，这段时间内只记日志不通知（默认 60）。</div>
+                        </div>
+                        <div class="field">
+                            <label>抖动窗口（秒）</label>
+                            <input type="number" class="input" v-model="editWebsiteConf.alarmRule.flapWindowSec" min="0" max="86400">
+                            <div class="hint">恢复后又立刻异常时，窗口内只记报警不重复通知（默认 600）。</div>
+                        </div>
+                        <div class="field">
                             <label>证书到期阈值</label>
                             <input type="number" class="input" v-model="editWebsiteConf.alarmRule.SSLCertificateExpire" min="1">
                             <div class="hint">单位天。</div>

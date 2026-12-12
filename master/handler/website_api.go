@@ -36,6 +36,12 @@ type WebsiteAddParam struct {
 	WebsiteSlowResponseTime  int64  `json:"websiteSlowResponseTime"`
 	WebsiteSlowResponseCount int64  `json:"websiteSlowResponseCount"`
 	SSLCertificateExpire     int64  `json:"SSLCertificateExpire"`
+
+	// 降噪 / 抖动抑制参数（0 用默认值）
+	HealthFailN   int64 `json:"healthFailN"`
+	RecoverN      int64 `json:"recoverN"`
+	WarmupSec     int64 `json:"warmupSec"`
+	FlapWindowSec int64 `json:"flapWindowSec"`
 }
 
 func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
@@ -116,6 +122,31 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 	}
 	if param.SSLCertificateExpire == 0 {
 		param.SSLCertificateExpire = constname.DefaultSSLCertificateExpire
+	}
+	// 降噪参数
+	if err := checkRange("连续失败确认次数", param.HealthFailN, 1, 100); err != nil {
+		return param, err
+	}
+	if err := checkRange("连续恢复确认次数", param.RecoverN, 1, 10); err != nil {
+		return param, err
+	}
+	if err := checkRange("启动宽限秒数", param.WarmupSec, 0, 3600); err != nil {
+		return param, err
+	}
+	if err := checkRange("抖动窗口秒数", param.FlapWindowSec, 0, 86400); err != nil {
+		return param, err
+	}
+	if param.HealthFailN == 0 {
+		param.HealthFailN = constname.DefaultHealthFailN
+	}
+	if param.RecoverN == 0 {
+		param.RecoverN = constname.DefaultRecoverN
+	}
+	if param.WarmupSec == 0 {
+		param.WarmupSec = constname.DefaultWarmupSec
+	}
+	if param.FlapWindowSec == 0 {
+		param.FlapWindowSec = constname.DefaultFlapWindowSec
 	}
 
 	return param, nil
@@ -551,6 +582,10 @@ func buildAlarmRule(hostID string, param *WebsiteAddParam) *entity.WebsiteAlarmR
 		NotTDK:                   param.ScanTDK,
 		BadLink:                  param.ScanBadLink,
 		ExtLinkChange:            param.ScanExtLinks,
+		HealthFailN:              param.HealthFailN,
+		RecoverN:                 param.RecoverN,
+		WarmupSec:                param.WarmupSec,
+		FlapWindowSec:            param.FlapWindowSec,
 	}
 }
 

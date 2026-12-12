@@ -147,21 +147,36 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 	mLogDao.Write(mLog.HostId, mLogStr)
 
 	if mLog.UriType == constname.URIHealth {
-		// Health 决定站点当前状态；连续失败达到阈值才写报警
-		_, shouldAlert, recovered := dao.UpdateHealthStatus(mLog)
-		if shouldAlert && dao.OpenHealthAlert(mLog.HostId) {
-			dao.AddAlert(mLog)
+		// Health 决定站点当前状态；连续 N 次失败才报警、连续 M 次正常才恢复；
+		// 抖动窗口内的重复异常只写记录、不发通知。
+		_, decision := dao.UpdateHealthStatus(mLog)
+		if decision.Alert {
+			mLog.ConfirmCount = decision.Consecutive
+			mLog.RepeatCount = decision.Repeat
+			if dao.OpenHealthAlert(mLog.HostId) {
+				if decision.Quiet {
+					dao.AddAlertQuiet(mLog)
+				} else {
+					dao.AddAlert(mLog)
+				}
+			}
 		}
-		if recovered && dao.CloseHealthAlertIfAllUp(mLog.HostId) {
+		if decision.Recover && dao.CloseHealthAlertIfAllUp(mLog.HostId) {
 			dao.AddRecoveryAlert(mLog)
 		}
 		dao.CheckCertificateAlert(mLog)
 		return
 	}
 
-	if mLog.LogType == constname.LogTypeAlert {
-		// Random / Point / Probe 只做冷却去重，不影响站点当前状态
-		if dao.ShouldEmitSecondaryAlert(mLog) {
+	// Random / Point / Probe：连续 N 次确认 + 冷却 + 抖动窗口。
+	// 成功（passed）日志也走一遍，用于复位确认计数、记录恢复时间。
+	emit, quiet, confirm, repeat := dao.ShouldEmitSecondaryAlert(mLog)
+	if mLog.LogType == constname.LogTypeAlert && emit {
+		mLog.ConfirmCount = confirm
+		mLog.RepeatCount = repeat
+		if quiet {
+			dao.AddAlertQuiet(mLog)
+		} else {
 			dao.AddAlert(mLog)
 		}
 	}

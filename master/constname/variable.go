@@ -26,6 +26,12 @@ var (
 	DefaultScanRate                 int64 = 24
 	DefaultWebsiteSlowResponseCount int64 = 3
 	DefaultSSLCertificateExpire     int64 = 14
+
+	// 降噪 / 抖动抑制默认值
+	DefaultHealthFailN   int64 = 3   // 连续失败确认次数
+	DefaultRecoverN      int64 = 2   // 连续恢复确认次数
+	DefaultWarmupSec     int64 = 60  // 启动宽限（秒）
+	DefaultFlapWindowSec int64 = 600 // 抖动窗口（秒）
 )
 
 // notice 通知相关

@@ -50,7 +50,7 @@ func TestRunStressTaskPostsResult(t *testing.T) {
 	}))
 	defer target.Close()
 
-	const taskID = "stress-remote-test-1"
+	taskID := uniqueTaskID("stress-remote-test")
 	cfg := &stressmodel.Config{
 		URL: target.URL, Method: "GET", Concurrency: 2, DurationSec: 1,
 		MaxRequests: 6, TimeoutMs: 2000, ExpectStatus: "2xx",
@@ -87,7 +87,7 @@ func TestRunPenTestTaskPostsResult(t *testing.T) {
 	}))
 	defer target.Close()
 
-	const taskID = "pen-remote-test-1"
+	taskID := uniqueTaskID("pen-remote-test")
 	cfg := &pentestmodel.Config{
 		URL: target.URL, Method: "GET", TimeoutMs: 3000, Rate: 20,
 		MaxRequests: 20, Checks: []string{pentestmodel.PenTestCheckHeaders},
@@ -114,10 +114,12 @@ func TestRunPenTestTaskPostsResult(t *testing.T) {
 }
 
 func TestClaimRemoteTaskDedup(t *testing.T) {
-	if !claimStressTask("claim-stress-1") || claimStressTask("claim-stress-1") {
+	id := uniqueTaskID("claim-stress")
+	if !claimStressTask(id) || claimStressTask(id) {
 		t.Fatal("压测任务应只执行一次")
 	}
-	if !claimPenTestTask("claim-pen-1") || claimPenTestTask("claim-pen-1") {
+	penID := uniqueTaskID("claim-pen")
+	if !claimPenTestTask(penID) || claimPenTestTask(penID) {
 		t.Fatal("渗透任务应只执行一次")
 	}
 }
