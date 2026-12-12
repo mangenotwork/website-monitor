@@ -43,6 +43,26 @@ func NoticeMacScan(c *udp.Client, data []byte) {
 	go business.RunMacScanTask(taskID)
 }
 
+// NoticeIcmpScan 处理 master 下发的「ICMP 扫描在探针执行」任务。
+func NoticeIcmpScan(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("ICMP 扫描任务 id 为空")
+		return
+	}
+	go business.RunIcmpScanTask(taskID)
+}
+
+// NoticeWwwScan 处理 master 下发的「WWW 服务扫描在探针执行」任务。
+func NoticeWwwScan(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("WWW 服务扫描任务 id 为空")
+		return
+	}
+	go business.RunWwwScanTask(taskID)
+}
+
 // NoticeStress 处理 master 下发的“压测在探针执行”任务。
 func NoticeStress(c *udp.Client, data []byte) {
 	taskID := strings.TrimSpace(string(data))

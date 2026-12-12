@@ -55,6 +55,8 @@ const TOOLS = [
     { id: 9, group: "网络", name: "端口扫描", slug: "portscan", icon: "server", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP/UDP 端口扫描（connect 探测），支持指定在线探针从该节点的网络发起" },
     { id: 10, group: "网络", name: "MAC 地址扫描", slug: "macscan", icon: "activity", key: "target", placeholder: "192.168.1.0/24 或 192.168.1.10", desc: "扫描执行节点所在局域网，读取 ARP/邻居表得到 IP → MAC；支持指定在线探针" },
     { id: 11, group: "网络", name: "半开扫描（SYN）", slug: "syn", icon: "shield", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP SYN 半开扫描：不完成握手，按 SYN-ACK/RST 判断端口状态；需要 Linux 执行节点与 root/CAP_NET_RAW" },
+    { id: 12, group: "网络", name: "ICMP 扫描", slug: "icmp", icon: "activity", key: "target", placeholder: "192.168.1.0/24、10.0.0.1-10.0.0.20 或域名", desc: "ICMP Echo 批量探测：对 CIDR/区间/域名列表逐个 Ping，给出存活、丢包与 RTT；需要原始套接字权限" },
+    { id: 13, group: "网络", name: "WWW 服务扫描", slug: "wwwscan", icon: "globe", key: "host", placeholder: "example.com 或 10.0.0.8", desc: "在常见 Web 端口上识别 HTTP/HTTPS 服务指纹：状态码、Server、框架、标题、TLS 与证书；支持指定在线探针" },
     { id: 4, group: "域名与证书", name: "Whois", slug: "whois", icon: "search", key: "host", placeholder: "example.com", desc: "查询域名注册信息与 IANA 根服务器响应" },
     { id: 5, group: "域名与证书", name: "ICP备案号提取", slug: "icp", icon: "book", key: "host", placeholder: "example.com", desc: "抓取网站页面并从页脚提取 ICP 备案号，同时提取公司信息与联系方式" },
     { id: 7, group: "域名与证书", name: "SSL 证书", slug: "ssl", icon: "shield", key: "url", placeholder: "https://www.example.com", desc: "获取证书有效期、颁发者、算法与备用域名" },
@@ -81,10 +83,11 @@ const app = createApp({
     data() {
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             tools: TOOLS,
             // active 由当前 URL（/tool/<slug>）决定；未知 slug 落到 TDK
             active: toolIdFromSlug(window.__WM_TOOL__),
-            params: { 1: "", 2: "", 3: "", 4: "", 5: "", 6: "", 7: "", 8: "", 9: "", 10: "", 11: "" },
+            params: { 1: "", 2: "", 3: "", 4: "", 5: "", 6: "", 7: "", 8: "", 9: "", 10: "", 11: "", 12: "", 13: "" },
             icpDeep: false,
             result: {},
             loading: false,
@@ -124,6 +127,37 @@ const app = createApp({
                 mode: "",
                 monitorName: "",
                 status: "",
+            },
+
+            // ICMP 扫描
+            icmp: {
+                timeoutMs: 1000,
+                count: 3,
+                concurrency: 32,
+                monitor: "",
+                aliveOnly: false,
+                taskId: "",
+                mode: "",
+                monitorName: "",
+                status: "",
+                warning: "",
+                note: "",
+            },
+
+            // WWW 服务扫描
+            www: {
+                ports: "80,443,8080,8443,8000,8888,3000,9000",
+                path: "/",
+                timeoutMs: 3000,
+                concurrency: 16,
+                followRedirect: false,
+                monitor: "",
+                openOnly: true,
+                taskId: "",
+                mode: "",
+                monitorName: "",
+                status: "",
+                warning: "",
             },
 
             // IP 属地来源设置
@@ -222,7 +256,12 @@ const app = createApp({
 
         // 端口扫描 / SYN 半开 / MAC 扫描都属于“扫描”，文案不再用“查询”
         isScanTool() {
-            return this.active === 9 || this.active === 10 || this.active === 11;
+            return this.active === 9 || this.active === 10 || this.active === 11 || this.active === 12 || this.active === 13;
+        },
+
+        // 模板里不能直接调用方法，这里给一个同名布尔值
+        isScanToolBool() {
+            return this.isScanTool;
         },
 
         resultMetaText() {
@@ -235,6 +274,59 @@ const app = createApp({
 
         historyTitle() {
             return this.isScanTool ? "最近扫描" : "最近查询";
+        },
+
+        /* ---------------- ICMP 扫描结果 ---------------- */
+
+        // icmpHosts 结果列表：默认显示全部，勾选「仅看存活」后只留存活。
+        // 注意：模板里是 `v-for="h in icmpHosts"` / `icmpHosts.length`，
+        // 必须放在 computed 里（放 methods 会拿到函数本身，长度恒为 0，表格永远不显示）。
+        icmpHosts: function () {
+            const r = this.result[12];
+            if (!r || !Array.isArray(r.hosts)) return [];
+            if (this.icmp.aliveOnly) {
+                return r.hosts.filter(function (h) { return h.alive; });
+            }
+            return r.hosts;
+        },
+
+        icmpSummary: function () {
+            const r = this.result[12];
+            if (!r) return "";
+            const parts = ["存活 " + (r.alive || 0), "不可达 " + (r.dead || 0)];
+            if (r.errorCount) parts.push("错误 " + r.errorCount);
+            return parts.join(" · ");
+        },
+
+        // icmpAllFailedReason 整批都探测不到时给出的原因（通常是权限/路由问题）
+        icmpAllFailedReason: function () {
+            const r = this.result[12];
+            if (!r) return "";
+            if (r.error) return r.error;
+            if ((r.alive || 0) === 0 && (r.total || 0) > 0) {
+                return "所有目标都没有回包：可能被防火墙拦截 ICMP，或该网段确实没有在线主机";
+            }
+            return "";
+        },
+
+        /* ---------------- WWW 服务扫描结果 ---------------- */
+
+        // wwwServices 结果列表：模板按计算属性使用（v-for / .length），同样必须在 computed 里
+        wwwServices: function () {
+            const r = this.result[13];
+            if (!r || !Array.isArray(r.services)) return [];
+            if (this.www.openOnly) {
+                return r.services.filter(function (s) { return !s.closed; });
+            }
+            return r.services;
+        },
+
+        wwwSummary: function () {
+            const r = this.result[13];
+            if (!r) return "";
+            const parts = ["Web 服务 " + (r.open || 0), "未开放 " + (r.closed || 0)];
+            if (r.errorCount) parts.push("异常 " + r.errorCount);
+            return parts.join(" · ");
         },
     },
 
@@ -278,12 +370,14 @@ const app = createApp({
             const self = this;
             const id = this.active;
             const value = (this.params[id] || "").trim();
-            if (!value) { UI.toast(this.active === 9 || this.active === 11 || this.active === 10 ? "请输入目标" : "请输入查询内容"); return; }
+            if (!value) { UI.toast(this.isScanTool ? "请输入目标" : "请输入查询内容"); return; }
             if (this.loading) return;
 
             if (id === 9) { this.startPortScan(value); return; }
             if (id === 11) { this.startPortScan(value, "syn"); return; }
             if (id === 10) { this.startMacScan(value); return; }
+            if (id === 12) { this.startIcmpScan(value); return; }
+            if (id === 13) { this.startWwwScan(value); return; }
 
             this.loading = true;
             this.error = "";
@@ -479,6 +573,185 @@ const app = createApp({
         scanProtocolLabel: function (p) {
             if (p === "syn") return "TCP SYN（半开）";
             return (p || "tcp").toUpperCase();
+        },
+
+        /* ---------------- ICMP 扫描 ---------------- */
+
+        startIcmpScan: function (target) {
+            const self = this;
+            const ic = this.icmp;
+
+            const count = Number(ic.count);
+            if (!(count >= 1 && count <= 10)) { UI.toast("探测次数需在 1-10 之间"); return; }
+            const timeout = Number(ic.timeoutMs);
+            if (!(timeout >= 200 && timeout <= 5000)) { UI.toast("单目标超时需在 200-5000ms 之间"); return; }
+            const conc = Number(ic.concurrency);
+            if (!(conc >= 1 && conc <= 256)) { UI.toast("并发需在 1-256 之间"); return; }
+
+            this.loading = true;
+            this.error = "";
+            this.result[12] = null;
+            this.icmp.status = "";
+            this.icmp.warning = "";
+            this.icmp.note = "";
+            this.icmp.mode = ic.monitor ? "remote" : "master";
+            this.icmp.monitorName = ic.monitor || "";
+
+            common.AjaxPost("/api/tool/icmp/start", {
+                target: target,
+                timeoutMs: timeout,
+                count: count,
+                concurrency: conc,
+                monitor: ic.monitor || "",
+            }, function (data) {
+                if (data.code !== 0) {
+                    self.loading = false;
+                    self.error = data.msg || "启动失败";
+                    return;
+                }
+                const d = data.data || {};
+                self.icmp.taskId = d.taskId || "";
+                self.icmp.mode = d.mode || self.icmp.mode;
+                self.icmp.monitorName = d.monitor || "";
+                self.icmp.warning = d.warning || "";
+                self.icmp.note = d.note || "";
+                self.setHistory(12, target);
+                if (d.warning) UI.toast(d.warning);
+                self.pollIcmpScan(self.icmp.taskId);
+            }, function () {
+                self.loading = false;
+                self.error = "启动失败，请稍后重试";
+            });
+        },
+
+        pollIcmpScan: function (taskId) {
+            const self = this;
+            if (!taskId) { this.loading = false; return; }
+            if (this.scanTimer) clearTimeout(this.scanTimer);
+            this.scanTimer = setTimeout(function () {
+                common.AjaxGet("/api/tool/icmp/status/" + encodeURIComponent(taskId), function (data) {
+                    if (data.code !== 0) {
+                        self.loading = false;
+                        self.error = data.msg || "读取扫描状态失败";
+                        return;
+                    }
+                    const st = data.data || {};
+                    self.icmp.status = st.status || "";
+                    self.icmp.mode = st.mode || self.icmp.mode;
+                    self.icmp.monitorName = st.monitor || self.icmp.monitorName;
+                    if (st.status === "done") {
+                        self.loading = false;
+                        self.result[12] = st.result || null;
+                        return;
+                    }
+                    if (st.status === "error") {
+                        self.loading = false;
+                        self.error = st.error || "扫描失败";
+                        return;
+                    }
+                    self.pollIcmpScan(taskId);
+                }, function () {
+                    self.loading = false;
+                    self.error = "读取扫描状态失败";
+                });
+            }, 800);
+        },
+
+        // rttText 显示 RTT：局域网常出现亚毫秒，取整会变成 0ms，看起来像没测到
+        rttText: function (ms, recv) {
+            if (!recv) return '—';
+            const n = Number(ms) || 0;
+            if (n < 1) return '<1ms';
+            return n + 'ms';
+        },
+
+        /* ---------------- WWW 服务扫描 ---------------- */
+
+        startWwwScan: function (host) {
+            const self = this;
+            const w = this.www;
+
+            const timeout = Number(w.timeoutMs);
+            if (!(timeout >= 500 && timeout <= 15000)) { UI.toast("单端口超时需在 500-15000ms 之间"); return; }
+            const conc = Number(w.concurrency);
+            if (!(conc >= 1 && conc <= 64)) { UI.toast("并发需在 1-64 之间"); return; }
+
+            this.loading = true;
+            this.error = "";
+            this.result[13] = null;
+            this.www.status = "";
+            this.www.warning = "";
+            this.www.mode = w.monitor ? "remote" : "master";
+            this.www.monitorName = w.monitor || "";
+
+            common.AjaxPost("/api/tool/wwwscan/start", {
+                host: host,
+                ports: (w.ports || "").trim(),
+                path: (w.path || "").trim(),
+                timeoutMs: timeout,
+                concurrency: conc,
+                followRedirect: !!w.followRedirect,
+                monitor: w.monitor || "",
+            }, function (data) {
+                if (data.code !== 0) {
+                    self.loading = false;
+                    self.error = data.msg || "启动失败";
+                    return;
+                }
+                const d = data.data || {};
+                self.www.taskId = d.taskId || "";
+                self.www.mode = d.mode || self.www.mode;
+                self.www.monitorName = d.monitor || "";
+                self.www.warning = d.warning || "";
+                self.setHistory(13, host);
+                if (d.warning) UI.toast(d.warning);
+                self.pollWwwScan(self.www.taskId);
+            }, function () {
+                self.loading = false;
+                self.error = "启动失败，请稍后重试";
+            });
+        },
+
+        pollWwwScan: function (taskId) {
+            const self = this;
+            if (!taskId) { this.loading = false; return; }
+            if (this.scanTimer) clearTimeout(this.scanTimer);
+            this.scanTimer = setTimeout(function () {
+                common.AjaxGet("/api/tool/wwwscan/status/" + encodeURIComponent(taskId), function (data) {
+                    if (data.code !== 0) {
+                        self.loading = false;
+                        self.error = data.msg || "读取扫描状态失败";
+                        return;
+                    }
+                    const st = data.data || {};
+                    self.www.status = st.status || "";
+                    self.www.mode = st.mode || self.www.mode;
+                    self.www.monitorName = st.monitor || self.www.monitorName;
+                    if (st.status === "done") {
+                        self.loading = false;
+                        self.result[13] = st.result || null;
+                        return;
+                    }
+                    if (st.status === "error") {
+                        self.loading = false;
+                        self.error = st.error || "扫描失败";
+                        return;
+                    }
+                    self.pollWwwScan(taskId);
+                }, function () {
+                    self.loading = false;
+                    self.error = "读取扫描状态失败";
+                });
+            }, 800);
+        },
+
+        wwwCodeClass: function (code) {
+            if (!code) return "neutral";
+            if (code >= 200 && code < 300) return "ok";
+            if (code >= 300 && code < 400) return "info";
+            if (code >= 400 && code < 500) return "warn";
+            if (code >= 500) return "danger";
+            return "neutral";
         },
 
         scanStateLabel: function (state) {

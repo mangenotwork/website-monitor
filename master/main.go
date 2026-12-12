@@ -39,8 +39,21 @@ func main() {
 
 	resolveWorkDir(*workDir)
 	conf.InitConf("./conf/")
+
+	// 数据库位置：app.yaml 的 dbPath 或环境变量 WM_DB_PATH，统一解析成绝对路径。
+	// 关键：数据库只由配置决定，不随「从哪个目录启动」而漂移——否则换个目录启动
+	// 就会新建一个空库，看起来像「数据丢了」。
+	dao.DB.Path = dao.ResolveDBPath(yamlString("dbPath"))
+	// 打开前先备份现有文件（保留最近 5 份），误删/写坏时还有回滚点
+	dao.BackupDBFile(dao.DB.Path, 5)
+
 	dao.DB.Init()
 	defer dao.DB.Close()
+
+	// 启动就把真实路径与站点数打进日志：用错库、库被清空都能第一眼发现
+	log.Info("数据库文件: ", dao.DB.Path)
+	log.InfoF("数据库状态: %s；站点 %d 个，报警 %d 条",
+		dao.DBFileInfo(dao.DB.Path), dao.CountRecords(dao.WebSiteTable), dao.CountRecords(dao.AlertTable))
 
 	// 默认禁止 master 主动访问内网地址（SSRF）；内网监测场景可在 app.yaml 打开
 	dao.SetAllowPrivateTargets(yamlBool("allowPrivateTargets"))

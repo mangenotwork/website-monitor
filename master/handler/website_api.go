@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +22,6 @@ import (
 type WebsiteAddParam struct {
 	Host                     string `json:"host"`
 	Notes                    string `json:"notes"`
-	MonitorProbes            string `json:"monitorProbes"`
 	WebhookURL               string `json:"webhookUrl"`
 	MonitorRate              int64  `json:"monitorRate"`
 	ContrastUrl              string `json:"contrastUrl"`
@@ -48,6 +48,9 @@ type WebsiteAddParam struct {
 	Keywords       []string `json:"keywords"`
 	KeywordExcepts []string `json:"keywordExcepts"`
 	KeywordMinHits int64    `json:"keywordMinHits"`
+
+	// AdjustNotes 记录本次被自动收敛的参数，用于在保存结果里提示用户（不参与 JSON 绑定）。
+	AdjustNotes []string `json:"-"`
 }
 
 func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
@@ -62,42 +65,33 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 		return param, fmt.Errorf("参数错误: host不能为空")
 	}
 
-	// 参数校验原则：0 视为“未填写”用默认值；负数或超出合理范围直接报错，
-	// 不再静默改成默认值后返回成功。
-	checkRange := func(name string, v, min, max int64) error {
-		if v < 0 {
-			return fmt.Errorf("%s 不能为负数", name)
+	// 参数校验原则调整（v0.0.7）：
+	// 「监测设置」点保存时不再因为数值越界而中断——越界值自动收敛到最近的合法边界，
+	// 并在返回消息里列出被修正的项，避免静默改值又让用户以为没生效。
+	// 只有真正无法继续的输入（host 为空、Webhook 地址非法）才返回错误。
+	clamp := func(name string, v *int64, min, max int64) {
+		orig := *v
+		switch {
+		case orig < 0:
+			*v = 0 // 负数一律按「未填写」处理，后面补默认值
+		case orig > max:
+			*v = max
+		case orig > 0 && orig < min:
+			*v = min
 		}
-		if v > 0 && (v < min || v > max) {
-			return fmt.Errorf("%s 需在 %d~%d 之间", name, min, max)
+		if *v != orig {
+			param.AdjustNotes = append(param.AdjustNotes, fmt.Sprintf("%s %d→%d", name, orig, *v))
 		}
-		return nil
 	}
 
-	if err := checkRange("监测频率", param.MonitorRate, 1, 86400); err != nil {
-		return param, err
-	}
-	if err := checkRange("对照组超时", param.ContrastTime, 100, 60000); err != nil {
-		return param, err
-	}
-	if err := checkRange("Ping 超时", param.PingTime, 100, 60000); err != nil {
-		return param, err
-	}
-	if err := checkRange("扫描深度", param.UriDepth, 1, 5); err != nil {
-		return param, err
-	}
-	if err := checkRange("扫描频率", param.ScanRate, 1, 720); err != nil {
-		return param, err
-	}
-	if err := checkRange("慢响应阈值", param.WebsiteSlowResponseTime, 100, 600000); err != nil {
-		return param, err
-	}
-	if err := checkRange("连续失败次数", param.WebsiteSlowResponseCount, 1, 100); err != nil {
-		return param, err
-	}
-	if err := checkRange("证书到期阈值", param.SSLCertificateExpire, 1, 3650); err != nil {
-		return param, err
-	}
+	clamp("监测频率", &param.MonitorRate, 1, 86400)
+	clamp("对照组超时", &param.ContrastTime, 100, 60000)
+	clamp("Ping 超时", &param.PingTime, 100, 60000)
+	clamp("扫描深度", &param.UriDepth, 1, 5)
+	clamp("扫描频率", &param.ScanRate, 1, 720)
+	clamp("慢响应阈值", &param.WebsiteSlowResponseTime, 100, 600000)
+	clamp("连续失败次数", &param.WebsiteSlowResponseCount, 1, 100)
+	clamp("证书到期阈值", &param.SSLCertificateExpire, 1, 3650)
 
 	// 站点级 Webhook 留空表示使用全局配置；填写则必须是 http/https 地址，
 	// 并遵守 allowPrivateTargets 的内网/回环限制（与站点监测目标一致）。
@@ -132,18 +126,10 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 		param.SSLCertificateExpire = constname.DefaultSSLCertificateExpire
 	}
 	// 降噪参数
-	if err := checkRange("连续失败确认次数", param.HealthFailN, 1, 100); err != nil {
-		return param, err
-	}
-	if err := checkRange("连续恢复确认次数", param.RecoverN, 1, 10); err != nil {
-		return param, err
-	}
-	if err := checkRange("启动宽限秒数", param.WarmupSec, 0, 3600); err != nil {
-		return param, err
-	}
-	if err := checkRange("抖动窗口秒数", param.FlapWindowSec, 0, 86400); err != nil {
-		return param, err
-	}
+	clamp("连续失败确认次数", &param.HealthFailN, 1, 100)
+	clamp("连续恢复确认次数", &param.RecoverN, 1, 10)
+	clamp("启动宽限秒数", &param.WarmupSec, 1, 3600)
+	clamp("抖动窗口秒数", &param.FlapWindowSec, 1, 86400)
 	if param.HealthFailN == 0 {
 		param.HealthFailN = constname.DefaultHealthFailN
 	}
@@ -157,10 +143,8 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 		param.FlapWindowSec = constname.DefaultFlapWindowSec
 	}
 
-	// 正文关键词：词表清洗；阈值范围校验
-	if err := checkRange("关键词命中次数阈值", param.KeywordMinHits, 1, 20); err != nil {
-		return param, err
-	}
+	// 正文关键词：词表清洗；阈值同样自动收敛
+	clamp("关键词命中次数阈值", &param.KeywordMinHits, 1, 20)
 	if param.KeywordMinHits == 0 {
 		param.KeywordMinHits = constname.DefaultKeywordMinHits
 	}
@@ -188,7 +172,7 @@ func WebsiteAdd(c *ginHelper.GinCtx) {
 		return
 	}
 
-	c.APIOutPut("创建成功", "创建成功")
+	c.APIOutPut("创建成功", adjustMsg("创建成功", param))
 	return
 }
 
@@ -603,16 +587,15 @@ func GetWebsiteData(c *ginHelper.GinCtx) {
 // buildWebsite 用请求参数构造站点实体。
 func buildWebsite(hostID string, param *WebsiteAddParam) *entity.Website {
 	return &entity.Website{
-		Host:          param.Host,
-		HostID:        hostID,
-		MonitorRate:   param.MonitorRate,
-		ContrastUrl:   param.ContrastUrl,
-		ContrastTime:  param.ContrastTime,
-		Ping:          param.Ping,
-		PingTime:      param.PingTime,
-		Notes:         param.Notes,
-		MonitorProbes: param.MonitorProbes,
-		WebhookURL:    param.WebhookURL,
+		Host:         param.Host,
+		HostID:       hostID,
+		MonitorRate:  param.MonitorRate,
+		ContrastUrl:  param.ContrastUrl,
+		ContrastTime: param.ContrastTime,
+		Ping:         param.Ping,
+		PingTime:     param.PingTime,
+		Notes:        param.Notes,
+		WebhookURL:   param.WebhookURL,
 	}
 }
 
@@ -668,8 +651,16 @@ func WebsiteEdit(c *ginHelper.GinCtx) {
 		return
 	}
 
-	c.APIOutPut("修改监测配置成功", "修改监测配置成功")
+	c.APIOutPut("修改监测配置成功", adjustMsg("修改监测配置成功", param))
 	return
+}
+
+// adjustMsg 把「自动收敛」的项附加到成功提示里，让用户知道哪些值被改了。
+func adjustMsg(base string, param *WebsiteAddParam) string {
+	if param == nil || len(param.AdjustNotes) == 0 {
+		return base
+	}
+	return base + "；已自动修正：" + strings.Join(param.AdjustNotes, "、")
 }
 
 // maxChartPoints 单日图表最多返回的点数；一天 5s 采样有 1.7 万点，全量传太大
@@ -800,6 +791,58 @@ func MonitorLogList(c *ginHelper.GinCtx) {
 	}
 
 	c.APIOutPut(data, "")
+	return
+}
+
+// SystemLogItem 一条系统日志（对照组/Ping 基线异常等，不参与报警）。
+type SystemLogItem struct {
+	Time        string `json:"time"`
+	MonitorName string `json:"monitorName"`
+	Msg         string `json:"msg"`
+	// Streak 连续异常次数（从消息里的「连续第 N 次」解析）；恢复记录为「此前连续 N 次」。
+	Streak int `json:"streak"`
+	// Recovery 是否为「恢复正常」记录
+	Recovery bool `json:"recovery"`
+}
+
+var (
+	systemLogStreakRe     = regexp.MustCompile(`连续第\s*(\d+)\s*次`)
+	systemLogPrevStreakRe = regexp.MustCompile(`此前连续\s*(\d+)\s*次`)
+)
+
+// SystemLog 返回站点的系统日志：只挑 LogType=System 的行。
+//
+// 对照组与 Ping 基线异常属于探针侧网络问题，不写报警表；把它们放在这里，
+// 让「连续 N 次」的异常在页面上可查，而不是只剩一堆报警噪音。
+func SystemLog(c *ginHelper.GinCtx) {
+	hostId := c.Param("hostId")
+	day := c.GetQuery("day")
+
+	all := dao.NewMonitorLogDao().ReadLog(hostId, day)
+	list := make([]*SystemLogItem, 0, len(all))
+	for _, l := range all {
+		if l == nil || l.LogType != constname.LogTypeSystem {
+			continue
+		}
+		item := &SystemLogItem{
+			Time:        l.Time,
+			MonitorName: l.MonitorName,
+			Msg:         l.Msg,
+		}
+		if m := systemLogStreakRe.FindStringSubmatch(l.Msg); len(m) == 2 {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				item.Streak = n
+			}
+		}
+		if m := systemLogPrevStreakRe.FindStringSubmatch(l.Msg); len(m) == 2 {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				item.Streak = n
+			}
+			item.Recovery = true
+		}
+		list = append(list, item)
+	}
+	c.APIOutPut(list, "")
 	return
 }
 

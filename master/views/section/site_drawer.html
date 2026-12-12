@@ -39,6 +39,7 @@
         <div class="tab" :class="{on: site.tab === 'points'}" @click="site.switchTab('points')">监测点</div>
         <div class="tab" :class="{on: site.tab === 'urls'}" @click="site.switchTab('urls')">采集 URL</div>
         <div class="tab" :class="{on: site.tab === 'logs'}" @click="site.switchTab('logs')">日志</div>
+        <div class="tab" :class="{on: site.tab === 'syslog'}" @click="site.switchTab('syslog')">系统日志</div>
     </div>
 
     <div class="drawer-body">
@@ -336,6 +337,50 @@
             <div class="note" style="margin-top:12px">
                 <svg class="icon sm"><use href="#i-alert"/></svg>
                 <span>日志按天切分，默认展示最近 300 条；完整的文件可通过右上角下载。</span>
+            </div>
+        </div>
+
+        <div class="pane" :class="{on: site.tab === 'syslog'}">
+            <div class="section-title">
+                系统日志
+                <span style="display:flex;align-items:center;gap:8px">
+                    <select class="input" style="width:130px;height:26px;font-size:12px"
+                            v-model="site.sysLogDay" @change="site.changeSysLogDay(site.sysLogDay)">
+                        <option v-for="d in site.sysLogDays" :key="d" :value="d">{{ site.fmtDay(d) }}</option>
+                    </select>
+                </span>
+            </div>
+            <div v-if="site.systemLogs.length" class="table-wrap">
+                <table class="tbl">
+                    <thead>
+                    <tr>
+                        <th style="width:150px">时间</th>
+                        <th style="width:110px">状态</th>
+                        <th style="width:100px">探针</th>
+                        <th>说明</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="(l, i) in site.systemLogs" :key="'sys-' + i">
+                        <td class="num">{{ l.time }}</td>
+                        <td>
+                            <span class="tag" :class="site.sysLogClass(l)">{{ site.sysLogText(l) }}</span>
+                        </td>
+                        <td class="muted">{{ l.monitorName || '—' }}</td>
+                        <td class="muted" style="word-break:break-all">{{ l.msg }}</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="empty" v-else>
+                <div class="ico"><svg class="icon"><use href="#i-clock"/></svg></div>
+                <h4>{{ site.sysLogLoading ? '正在加载…' : '当天没有系统日志' }}</h4>
+                <p>对照组与 Ping 基线异常不再报警，只在这里记录，并标注「连续第 N 次」</p>
+            </div>
+            <div class="note" style="margin-top:12px">
+                <svg class="icon sm"><use href="#i-alert"/></svg>
+                <span>系统日志记录<b>不会</b>产生报警或通知：对照组/Ping 异常说明是探针出口网络的问题，不应记到站点头上。
+                    连续异常会累计为「连续第 N 次」，恢复正常后补一条「已恢复（此前连续 N 次异常）」。</span>
             </div>
         </div>
     </div>

@@ -63,10 +63,10 @@ func TestGetWebsiteAllKeepsSitesWhenMasterErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	oldHTTP, oldFilter := MasterHTTP, DisableAssignmentFilter
-	MasterHTTP, DisableAssignmentFilter = server.URL, true
+	oldHTTP := MasterHTTP
+	MasterHTTP = server.URL
 	defer func() {
-		MasterHTTP, DisableAssignmentFilter = oldHTTP, oldFilter
+		MasterHTTP = oldHTTP
 		AllWebsiteData.Delete(hostID)
 	}()
 

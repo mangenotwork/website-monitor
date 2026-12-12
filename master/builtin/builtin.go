@@ -108,13 +108,11 @@ func newBuiltinClient(udpPort string) (*udp.Client, string, error) {
 	return client, builtinDataToken(), err
 }
 
-// configureMonitor 覆盖 monitor/business 的全局配置，并设置按站点接管策略。
+// configureMonitor 覆盖 monitor/business 的全局配置，并设置按站点兜底接管策略。
 //
-// 内置探针加载全部站点，再按站点判断是否接管：
-//  1. 显式指定 builtin/内置探针 -> 始终执行；
-//  2. 指定了外部探针且该探针正在上报该站点 -> 交给外部探针；
-//  3. 未指定探针时，任一外部探针正在上报该站点 -> 让出；
-//  4. 外部探针在 UDP 在线表里但从未上报、或上报已过期（例如启动时没拉到配置）
+// 站点不再按探针分派（所有站点都下发给全部探针），内置探针只负责兜底：
+//  1. 任一外部探针正在上报该站点 -> 让出，避免重复监测；
+//  2. 外部探针在 UDP 在线表里但从未上报、或上报已过期（例如启动时没拉到配置）
 //     -> 内置探针兜底，避免站点永久显示「等待探针」。
 func configureMonitor(masterHTTP, dataToken string) {
 	monitorBusiness.MasterHTTP = masterHTTP
@@ -123,7 +121,6 @@ func configureMonitor(masterHTTP, dataToken string) {
 	monitorBusiness.GlobalName = displayName
 	monitorBusiness.MyIP = &monitorBusiness.IPInfo{IP: "127.0.0.1", Address: "master 内置"}
 
-	monitorBusiness.DisableAssignmentFilter = true
 	monitorBusiness.MonitorEnabledFor = func(item *monitorBusiness.WebsiteItem) bool {
 		return monitorEnabledFor(item, defaultProbeView)
 	}
@@ -147,6 +144,9 @@ func registerHandlers(client *udp.Client) {
 	client.NoticeHandleFunc("portscan", monitorHandler.NoticePortScan)
 	// 内置探针同样可以执行 MAC 地址扫描任务
 	client.NoticeHandleFunc("macscan", monitorHandler.NoticeMacScan)
+	// 内置探针同样可以执行 ICMP 扫描与 WWW 服务扫描
+	client.NoticeHandleFunc("icmp", monitorHandler.NoticeIcmpScan)
+	client.NoticeHandleFunc("wwwscan", monitorHandler.NoticeWwwScan)
 	// 内置探针同样可以执行压测与渗透任务
 	client.NoticeHandleFunc("stress", monitorHandler.NoticeStress)
 	client.NoticeHandleFunc("pentest", monitorHandler.NoticePenTest)
@@ -182,35 +182,15 @@ var defaultProbeView = probeView{
 }
 
 // monitorEnabledFor 判断内置探针本轮是否要监测该站点。
-// 关键点：外部探针「在线」不等于「在工作」。只有它确实在近期上报过该站点的
-// Health 数据，内置探针才让出；否则兜底监测，避免站点一直停在「等待探针」。
+//
+// 站点不再按探针分派：所有站点都由全部探针（含外部探针）监测。内置探针只做兜底：
+// 任一外部探针在近期确实上报过该站点的 Health 数据就让出，避免重复监测；
+// 外部探针「在线」但不工作（例如没拉到配置）时兜底接管，避免站点停在「等待探针」。
 func monitorEnabledFor(item *monitorBusiness.WebsiteItem, view probeView) bool {
 	if item == nil || item.Website == nil {
 		return true
 	}
-
-	rate := item.MonitorRate
-	raw := strings.TrimSpace(item.MonitorProbes)
-	if raw == "" {
-		return !view.anyActiveExternal(item.HostID, rate)
-	}
-
-	for _, p := range strings.Split(raw, ",") {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		// 显式指定内置探针时始终执行，不受外部探针影响
-		if p == clientName || p == displayName {
-			return true
-		}
-		if view.activeForSite(item.HostID, p, rate) {
-			return false
-		}
-	}
-
-	// 指定的外部探针都没在线 / 没有新鲜上报，内置探针兜底
-	return true
+	return !view.anyActiveExternal(item.HostID, item.MonitorRate)
 }
 
 func (v probeView) activeForSite(hostID, probe string, rate int64) bool {

@@ -1,6 +1,7 @@
 package business
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -201,8 +202,8 @@ func TestContrastActiveRecordsResult(t *testing.T) {
 	}
 }
 
-// 对照组失败只产生 Probe 报警，不改站点 Health 结论
-func TestContrastActiveFailureIsProbeAlert(t *testing.T) {
+// 对照组失败只记系统日志，不产生报警（对照组异常属于探针侧网络问题，不该报站点故障）
+func TestContrastActiveFailureIsSystemLog(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
@@ -216,11 +217,64 @@ func TestContrastActiveFailureIsProbeAlert(t *testing.T) {
 	if !item.ContrastActive(mLog) {
 		t.Fatal("对照组 404 应判定异常")
 	}
-	if mLog.UriType != URIProbe || mLog.AlertType != AlertTypeProbe || mLog.LogType != LogTypeAlert {
-		t.Fatalf("对照组失败应转成 Probe 报警: %+v", mLog)
+	// ContrastActive 只记录问题，不再改 mLog（写日志由 runBaseline 统一处理）
+	if len(item.baselineProblems) == 0 {
+		t.Fatalf("应记录基线问题: %+v", item)
 	}
-	if !strings.Contains(mLog.Msg, "对照组异常") {
-		t.Fatalf("对照组消息异常: %q", mLog.Msg)
+	if !strings.Contains(item.baselineProblems[0], "对照组异常") {
+		t.Fatalf("基线问题描述异常: %q", item.baselineProblems[0])
+	}
+
+	// runBaseline 汇总成系统日志，且连续异常次数递增
+	item.runBaseline(mLog)
+	if mLog.LogType != LogTypeSystem || mLog.AlertType != AlertTypeNone {
+		t.Fatalf("对照组异常应写系统日志而不是报警: %+v", mLog)
+	}
+	if !strings.Contains(mLog.Msg, "连续第 1 次") {
+		t.Fatalf("系统日志应带连续次数: %q", mLog.Msg)
+	}
+}
+
+// 连续异常的次数要在系统日志里体现出来，恢复时也要有一条记录。
+func TestBaselineStreakInSystemLog(t *testing.T) {
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer bad.Close()
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer ok.Close()
+
+	item := newTestItem("https://target.com", 3000)
+	item.ContrastUrl = bad.URL
+	item.ContrastTime = 2000
+
+	// 连续 3 轮异常：第 N 轮的日志应写「连续第 N 次」
+	for i := 1; i <= 3; i++ {
+		mLog := &MonitorLog{HostId: "h-test", Host: "https://target.com", UriType: URIHealth}
+		item.runBaseline(mLog)
+		want := fmt.Sprintf("连续第 %d 次", i)
+		if mLog.LogType != LogTypeSystem || !strings.Contains(mLog.Msg, want) {
+			t.Fatalf("第 %d 轮系统日志异常: type=%q msg=%q", i, mLog.LogType, mLog.Msg)
+		}
+	}
+	if got := atomic.LoadInt32(&item.probeStreak); got != 3 {
+		t.Fatalf("连续次数=%d want 3", got)
+	}
+
+	// 恢复正常：再写一条恢复记录，并把计数清零
+	item.ContrastUrl = ok.URL
+	mLog := &MonitorLog{HostId: "h-test", Host: "https://target.com", UriType: URIHealth}
+	item.runBaseline(mLog)
+	if mLog.LogType != LogTypeSystem || !strings.Contains(mLog.Msg, "恢复正常") {
+		t.Fatalf("恢复应写系统日志: type=%q msg=%q", mLog.LogType, mLog.Msg)
+	}
+	if !strings.Contains(mLog.Msg, "此前连续 3 次") {
+		t.Fatalf("恢复日志应带上此前的连续次数: %q", mLog.Msg)
+	}
+	if got := atomic.LoadInt32(&item.probeStreak); got != 0 {
+		t.Fatalf("恢复后计数应清零，实际 %d", got)
 	}
 }
 

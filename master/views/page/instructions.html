@@ -38,6 +38,7 @@
                             · <b>误报太多</b>：每轮监测前先用 Ping + 对照组确认探针出口正常；站点与对照组同时变慢时只记标注日志、不报警；<br>
                             · <b>启动与抖动噪声</b>：连续 N 次失败才报警、连续 M 次正常才恢复，新建站点/探针上线/master 重启有启动宽限，恢复后立刻又异常时抖动窗口内只记报警不重复通知；<br>
                             · <b>正文内容异常</b>：HTTP 200 但页面写着「数据库错误/系统异常」时也能报警；只匹配可见文本（不含 JS 与标签），帮助文档页可用例外词排除；<br>
+                            · <b>对照组与 Ping 异常不报警</b>：它们反映的是探针出口网络，不记到站点头上——只在站点抽屉的「系统日志」里记录「连续第 N 次」，恢复正常后再记一条恢复；<br>
                             · <b>数据留不住</b>：采样按天写成日志文件，配合时/天/周/月/年聚合图表回溯；<br>
                             · <b>排障要换好几个网站</b>：DNS、证书、Whois、备案、IP 属地、Ping、TDK 一键查；<br>
                             · <b>报警要人盯</b>：状态码、慢响应、证书到期、死链、TDK 缺失、外链变化都可以发邮件。
@@ -45,7 +46,8 @@
 
                         <div class="note" style="margin-top:12px">
                             <svg class="icon sm"><use href="#i-alert"/></svg>
-                            当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器、接口测试、压力测试、渗透测试。运维面板仍是占位页面。</span>
+                            当前版本已实现：站点监测、探针管理、报警与邮件/Webhook、在线工具、请求器、接口测试、压力测试、渗透测试。运维面板仍是占位页面。<br>
+                            数据都在 <code>master/data.db</code> 一个文件里：每次启动会自动备份成 <code>data.db.bak1~5</code>，启动日志会打印数据库绝对路径与站点数，便于确认用对了库。</span>
                         </div>
                     </div>
                 </div>
@@ -132,7 +134,7 @@
                                 </tr>
                                 <tr>
                                     <td>站点</td><td class="num muted">/sites</td>
-                                    <td>创建/删除监测、按状态筛选与搜索、批量删除、导出 CSV；点开站点抽屉看概览/监测点/采集 URL/日志</td>
+                                    <td>创建/删除监测、按状态筛选与搜索、批量删除、导出 CSV；点开站点抽屉看概览/监测点/采集 URL/日志。站点由全部探针共同监测，不支持按站点指定探针</td>
                                 </tr>
                                 <tr>
                                     <td>报警</td><td class="num muted">/alert</td>
@@ -148,7 +150,15 @@
                                 </tr>
                                 <tr>
                                     <td>在线工具</td><td class="num muted">/tool/&lt;工具&gt;</td>
-                                    <td>左侧侧栏按「站点分析 / 网络 / 域名与证书」分组列出 11 个工具，每个工具是独立地址（如 <span class="num">/tool/portscan</span>、<span class="num">/tool/ssl</span>）；<code>/tool</code> 会自动跳到默认工具 TDK。</td>
+                                    <td>左侧侧栏按「站点分析 / 网络 / 域名与证书」分组列出 13 个工具，每个工具是独立地址（如 <span class="num">/tool/portscan</span>、<span class="num">/tool/icmp</span>、<span class="num">/tool/wwwscan</span>、<span class="num">/tool/ssl</span>）；<code>/tool</code> 会自动跳到默认工具 TDK。</td>
+                                </tr>
+                                <tr>
+                                    <td>ICMP 扫描</td><td class="num muted">/tool/icmp</td>
+                                    <td>对 CIDR/区间/域名列表批量发 ICMP Echo，输出存活、丢包与 RTT；可用「执行节点」指定探针从该网络发起；需要原始套接字权限</td>
+                                </tr>
+                                <tr>
+                                    <td>WWW 服务扫描</td><td class="num muted">/tool/wwwscan</td>
+                                    <td>在常见 Web 端口上识别 HTTP/HTTPS 服务，采集状态码、Server、框架、标题、TLS 与证书；可用「执行节点」指定探针</td>
                                 </tr>
                                 <tr>
                                     <td>接口测试</td><td class="num muted">/test/api</td>
@@ -376,7 +386,7 @@
                             默认使用随 master 二进制一起分发的内置离线库（无需联网、无配额），数据更新至 <b>2026 年 12 月</b>，
                             建议每半年到一年重新生成一次；对精度有更高要求时，在「IP 属地设置」里切换为：
                             阿里云（appcode）、腾讯云（key）、百度云（ak）或自定义 HTTP 接口。<br>
-                            <b>入口</b>：① 在线工具 → 「IP 属地」→ 输入框右侧的「IP 属地设置」按钮（不查询也能看到）；② 左侧菜单「邮件与通知」下面的「IP 属地配置」（工具页直接弹窗，其它页面跳到工具页并打开弹窗）；③ 右上角头像菜单 →「IP 属地设置」。<br>
+                            <b>入口</b>：① 在线工具 → 「IP 属地」→ 输入框右侧的「IP 属地设置」按钮（不查询也能看到）；② 左侧菜单底部的「IP 属地配置」（工具页直接弹窗，其它页面跳到工具页并打开弹窗）；③ 右上角头像菜单 →「IP 属地设置」。<br>
                             自定义接口支持 URL 模板（<span class="num">{ip}</span> / <span class="num">{密钥占位符}</span>）、
                             GET/POST、自定义请求头与 Query、JSON 提取路径（如 <span class="num">result.ad_info.province</span>），
                             纯文本接口会按整段返回作为地址；填好后可先「测试」查看解析结果与原始响应，再保存即时生效。<br>
@@ -555,6 +565,7 @@
         </div>
 
         {[ template "mail_set_modal.html" . ]}
+        {[ template "global_set_modal.html" . ]}
         {[ template "toast.html" . ]}
     </main>
 </div>

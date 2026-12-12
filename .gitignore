@@ -41,3 +41,6 @@ log
 
 # IDE workspace (do not commit)
 .idea/
+
+# database backups (auto-created on master startup, never commit)
+*.db.bak*

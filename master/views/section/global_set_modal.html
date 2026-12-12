@@ -1,0 +1,67 @@
+<div class="modal fade" id="globalSetModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="globalSetModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" style="max-width:680px">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h1 class="modal-title" id="globalSetModalLabel">全局设置</h1>
+                    <div class="hint" style="margin-top:2px">对所有站点生效的配置</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-section" style="margin-top:0;margin-bottom:0">
+                    <div class="st">正文关键词</div>
+                    <div class="hint" style="margin-bottom:8px">
+                        站点开启「正文关键词报警」后，页面正文出现下列词即报警（还要经过连续 N 次确认）。
+                        只匹配可见文本（不含 JS/样式/标签），收录的是完整短语而非裸状态码。
+                    </div>
+
+                    <div class="kw-group" v-for="g in globalSet.keyword.groups" :key="g.id">
+                        <div class="kw-group-head">
+                            <label class="check-row" style="margin:0;flex:1">
+                                <input class="cb" type="checkbox"
+                                       :checked="(globalSet.keyword.enabledGroups || []).indexOf(g.id) >= 0"
+                                       @change="globalSet.keywordToggleGroup(g.id)">
+                                <span class="kw-group-name">{{ g.name }}</span>
+                                <span class="muted" style="font-size:11px">{{ g.words.length }} 词</span>
+                            </label>
+                            <button type="button" class="btn xs ghost" @click="globalSet.keywordToggleExpand(g.id)">
+                                {{ globalSet.keyword.expanded[g.id] ? '收起' : '查看具体词' }}
+                            </button>
+                        </div>
+                        <div class="kw-group-desc muted" style="font-size:11px">{{ g.desc }}</div>
+                        <div class="kw-words" v-if="globalSet.keyword.expanded[g.id]">
+                            <span class="kw-chip" v-for="w in g.words" :key="w">{{ w }}</span>
+                        </div>
+                    </div>
+
+                    <div class="field full" style="margin-top:12px">
+                        <label>全局追加词 <span class="muted">每行一个，对所有开启该功能的站点生效</span></label>
+                        <textarea class="input" rows="3" v-model="globalSet.keyword.extraWordsText"
+                                  placeholder="例如：系统繁忙请稍后再试"></textarea>
+                    </div>
+
+                    <div class="field full">
+                        <label class="check-row" style="margin:0">
+                            <span><input class="cb" type="checkbox" v-model="globalSet.keyword.defaultOnNewSite"> 新建站点默认开启正文关键词报警</span>
+                        </label>
+                    </div>
+
+                    <div class="kw-summary">
+                        当前生效：<b>{{ globalSet.keywordEffectiveCount() }}</b> 个词
+                        <span class="muted">（内置 {{ globalSet.keywordBuiltinCount() }} + 追加 {{ globalSet.keywordExtraCount() }}）</span>
+                    </div>
+
+                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
+                        <button type="button" class="btn primary sm" :disabled="globalSet.keyword.saving" @click="globalSet.keywordSave()">
+                            {{ globalSet.keyword.saving ? '保存中…' : '保存关键词配置' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>

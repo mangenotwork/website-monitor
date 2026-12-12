@@ -26,13 +26,16 @@ import (
 )
 
 const (
-	URIHealth        = "Health"
-	URIRandom        = "Random"
-	URIPoint         = "Point"
-	URIProbe         = "Probe"
-	LogTypeInfo      = "Info"
-	LogTypeAlert     = "Alert"
-	LogTypeError     = "Error"
+	URIHealth    = "Health"
+	URIRandom    = "Random"
+	URIPoint     = "Point"
+	URIProbe     = "Probe"
+	LogTypeInfo  = "Info"
+	LogTypeAlert = "Alert"
+	LogTypeError = "Error"
+	// LogTypeSystem 系统日志：不属于站点可用性问题的运行信息（对照组/Ping 基线异常等）。
+	// 这类日志只落盘、由 master 展示，**不产生报警、不发通知**。
+	LogTypeSystem    = "System"
 	AlertTypeNone    = ""
 	AlertTypeErr     = "err"
 	AlertTypeCode    = "code"
@@ -50,11 +53,8 @@ var defaultClient *udp.Client
 // 外部探针与内置探针默认都开启；内置探针的「按站点接管」由 MonitorEnabledFor 判断。
 var MonitorEnabled = func() bool { return true }
 
-// MonitorEnabledFor 按站点判断是否执行监测（用于探针分配与内置探针的按站点接管）。
+// MonitorEnabledFor 按站点判断是否执行监测（内置探针用它做「按站点兜底接管」）。
 var MonitorEnabledFor = func(item *WebsiteItem) bool { return true }
-
-// DisableAssignmentFilter 内置探针需要加载全部站点，才能按站点判断是否作为兜底执行。
-var DisableAssignmentFilter = false
 
 // 限制同时进行的站点请求数，避免站点多时瞬间打满探针出口
 var businessWorkers = make(chan struct{}, 64)
@@ -186,13 +186,54 @@ func newMonitorLog(item *WebsiteItem) *MonitorLog {
 }
 
 // runBaseline 执行 Ping 与对照组诊断。
-// 失败只产生 Probe 报警，不阻断站点监测，否则探针网络异常会掩盖站点真实可用性。
+//
+// 基线异常（探针出口网络问题）不报警，只写一条「系统日志」：
+//   - 连续异常时带上「连续第 N 次」，便于在系统日志里看出是否持续；
+//   - 恢复正常时再写一条「已恢复（此前连续 N 次异常）」，让异常有始有终。
+//
+// 这样既不会用探针网络问题误报站点故障，也不会把信息丢掉。
 func (item *WebsiteItem) runBaseline(mLog *MonitorLog) {
+	item.baselineProblems = item.baselineProblems[:0]
+	checked := false
+
 	if strings.TrimSpace(item.Ping) != "" {
+		checked = true
 		_, _ = item.PingActive(mLog)
 	}
 	if strings.TrimSpace(item.ContrastUrl) != "" && !sameTarget(item.ContrastUrl, item.Host) {
+		checked = true
 		item.ContrastActive(mLog)
+	}
+	if !checked {
+		return
+	}
+
+	prev := atomic.LoadInt32(&item.probeStreak)
+	if len(item.baselineProblems) > 0 {
+		next := atomic.AddInt32(&item.probeStreak, 1)
+		mLog.LogType = LogTypeSystem
+		mLog.UriType = URIProbe
+		mLog.Uri = item.Host
+		mLog.UriCode = 0
+		mLog.UriMs = 0
+		mLog.AlertType = AlertTypeNone
+		mLog.Msg = fmt.Sprintf("网络基线异常（连续第 %d 次）：%s", next,
+			strings.Join(item.baselineProblems, "；"))
+		item.Put(item.mLogSerialize(mLog))
+		return
+	}
+
+	// 本轮正常：若之前是连续异常，补一条恢复记录，避免系统日志只有"开始"没有"结束"
+	if prev > 0 {
+		atomic.StoreInt32(&item.probeStreak, 0)
+		mLog.LogType = LogTypeSystem
+		mLog.UriType = URIProbe
+		mLog.Uri = item.Host
+		mLog.UriCode = 0
+		mLog.UriMs = 0
+		mLog.AlertType = AlertTypeNone
+		mLog.Msg = fmt.Sprintf("网络基线恢复正常（此前连续 %d 次异常）", prev)
+		item.Put(item.mLogSerialize(mLog))
 	}
 }
 
@@ -318,10 +359,6 @@ func GetWebsiteAll() error {
 	// 清空 websiteItem
 	EmptyAllWebsiteData()
 	for _, v := range list {
-		if !DisableAssignmentFilter && !v.Assigned(GlobalName) {
-			continue
-		}
-
 		log.Info("v = ", v)
 		item := &WebsiteItem{Website: v, RateItem: 0, Conn: nil, LoopPoint: 0}
 		item.Add()
@@ -350,11 +387,6 @@ func GetWebsite(hostID string) {
 	err = AnalysisData(ctx.Json, &data)
 	if err != nil {
 		log.Error(err)
-		return
-	}
-
-	if !DisableAssignmentFilter && !data.Assigned(GlobalName) {
-		DelWebsite(hostID)
 		return
 	}
 

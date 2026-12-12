@@ -13,7 +13,12 @@ import (
 )
 
 func ginH(h gin.H) gin.H {
-	h["Title"] = conf.Conf.Default.App.Name
+	// 配置未初始化（例如单元测试直接渲染页面）时用默认标题，避免 nil 取值 panic
+	title := "Website Monitor"
+	if conf.Conf.Default.App != nil && conf.Conf.Default.App.Name != "" {
+		title = conf.Conf.Default.App.Name
+	}
+	h["Title"] = title
 	h["TimeStamp"] = constname.TimeStamp
 	h["Version"] = appVersion()
 	h["RunType"] = appRunType()
@@ -137,6 +142,8 @@ var toolSlugs = map[string]int{
 	"portscan":  9,  // 端口扫描
 	"macscan":   10, // MAC 地址扫描
 	"syn":       11, // 半开扫描（TCP SYN）
+	"icmp":      12, // ICMP 扫描（批量存活探测）
+	"wwwscan":   13, // WWW 服务扫描（Web 端口服务指纹）
 	"whois":     4,  // Whois
 	"icp":       5,  // ICP 备案号提取
 	"ssl":       7,  // SSL 证书

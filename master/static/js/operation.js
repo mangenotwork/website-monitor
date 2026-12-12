@@ -4,6 +4,7 @@ const app = createApp({
     data() {
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             webSite: AddWebSite,
         }
     },

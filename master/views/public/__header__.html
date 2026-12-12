@@ -26,6 +26,7 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 12l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
     <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></symbol>
     <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
@@ -46,6 +47,9 @@
     <div class="side-foot">
         <a class="nav-item {[ if eq .nav "instructions" ]}on{[ end ]}" href="/instructions">
             <svg class="icon"><use href="#i-book"/></svg><span>使用说明</span>
+        </a>
+        <a class="nav-item" data-bs-toggle="modal" data-bs-target="#globalSetModal" style="cursor:pointer" title="全局设置：正文关键词等对所有站点生效的配置">
+            <svg class="icon"><use href="#i-sliders"/></svg><span>全局设置</span>
         </a>
         <a class="nav-item" data-bs-toggle="modal" data-bs-target="#mailSetModal" style="cursor:pointer">
             <svg class="icon"><use href="#i-settings"/></svg><span>邮件与通知</span>

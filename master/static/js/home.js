@@ -5,6 +5,7 @@ const app = createApp({
     data() {
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             webSite: AddWebSite,
             site: newSiteDetail(),
             alertDetail: newAlertDetail(),
@@ -173,7 +174,6 @@ const app = createApp({
                 contrastTime: Number(t.editWebsiteConf.base.contrastTime),
                 ping: t.editWebsiteConf.base.ping,
                 pingTime: Number(t.editWebsiteConf.base.pingTime),
-                monitorProbes: (t.editWebsiteConf.base.monitorProbes || '').trim(),
                 webhookUrl: (t.editWebsiteConf.base.webhookUrl || '').trim(),
                 uriDepth: Number(t.editWebsiteConf.scanCheckUp.uriDepth),
                 scanRate: Number(t.editWebsiteConf.scanCheckUp.scanRate),

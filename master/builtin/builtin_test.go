@@ -6,11 +6,10 @@ import (
 	monitorBusiness "website-monitor/monitor/business"
 )
 
-func testSite(probes string, rate int64) *monitorBusiness.WebsiteItem {
+func testSite(rate int64) *monitorBusiness.WebsiteItem {
 	return &monitorBusiness.WebsiteItem{Website: &monitorBusiness.Website{
-		HostID:        "h1",
-		MonitorProbes: probes,
-		MonitorRate:   rate,
+		HostID:      "h1",
+		MonitorRate: rate,
 	}}
 }
 
@@ -24,38 +23,36 @@ func testView(now int64, online []string, reports map[string]int64) probeView {
 	}
 }
 
+// 站点不再按探针分派：内置探针只在「没有外部探针在真正上报该站点」时接管。
 func TestMonitorEnabledForOnlyYieldsToWorkingProbe(t *testing.T) {
 	const now = int64(1_000_000)
 
 	cases := []struct {
 		name    string
-		probes  string
 		reports map[string]int64
+		online  []string
 		want    bool
 	}{
 		// 外部探针在线但从未上报：内置探针必须接管
-		{"未指定探针且外部探针空闲", "", nil, true},
+		{"外部探针空闲", nil, []string{"builtin", "node2", "node3"}, true},
 		// 外部探针正常上报：内置探针让出
-		{"未指定探针且外部探针工作中", "", map[string]int64{"node2": now - 10}, false},
+		{"外部探针工作中", map[string]int64{"node2": now - 10}, []string{"builtin", "node2", "node3"}, false},
 		// 上报已过期（探针卡死/没拉到配置）：内置探针恢复
-		{"外部探针上报过期", "", map[string]int64{"node2": now - 86400}, true},
-		// 显式指定外部探针，但该探针空闲：内置探针兜底
-		{"指定外部探针但它空闲", "node2", nil, true},
-		{"指定外部探针且它在工作", "node2", map[string]int64{"node2": now - 20}, false},
-		// 显式指定内置探针时始终执行
-		{"显式指定 builtin", "builtin", map[string]int64{"node2": now}, true},
-		{"显式指定内置探针", "内置探针", map[string]int64{"node2": now}, true},
-		// 站点只指派给 node2 时，node3 再活跃也不代表这个站点有人监测
-		{"其他外部探针在工作但未被指派", "node2", map[string]int64{"node3": now}, true},
-		// 指定多个探针，其中一个在工作即让出
-		{"多个探针中有一个在工作", "node2,node3", map[string]int64{"node3": now - 5}, false},
+		{"外部探针上报过期", map[string]int64{"node2": now - 86400}, []string{"builtin", "node2", "node3"}, true},
+		// 任一外部探针在工作即让出（不再区分是否“被指派”）
+		{"多个探针中有一个在工作", map[string]int64{"node2": now - 5, "node3": 0}, []string{"builtin", "node2", "node3"}, false},
+		{"第三个探针在工作", map[string]int64{"node3": now - 5}, []string{"builtin", "node2", "node3"}, false},
+		// 没有外部探针在线：内置探针始终接管
+		{"只有内置探针", nil, []string{"builtin"}, true},
+		// 在线列表里只有内置探针自己，即便有内置探针的历史上报也不算外部探针
+		{"只剩内置探针且自己有上报", map[string]int64{"内置探针": now - 5}, []string{"builtin"}, true},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			view := testView(now, []string{"builtin", "node2", "node3"}, c.reports)
-			if got := monitorEnabledFor(testSite(c.probes, 15), view); got != c.want {
-				t.Fatalf("monitorEnabledFor(%q)=%v want %v", c.probes, got, c.want)
+			view := testView(now, c.online, c.reports)
+			if got := monitorEnabledFor(testSite(15), view); got != c.want {
+				t.Fatalf("monitorEnabledFor=%v want %v（reports=%v online=%v）", got, c.want, c.reports, c.online)
 			}
 		})
 	}
@@ -68,10 +65,20 @@ func TestMonitorEnabledForNilItem(t *testing.T) {
 }
 
 func TestProbeFreshSeconds(t *testing.T) {
-	if got := probeFreshSeconds(15); got != 60 {
-		t.Fatalf("monitorRate=15 时新鲜窗口应为 60s，got=%d", got)
+	// 与 dao.SiteState 的过期窗口保持一致：rate*2+30，最小 60
+	cases := []struct {
+		rate int64
+		want int64
+	}{
+		{5, 60},
+		{15, 60},
+		{60, 150},
+		{120, 270},
+		{0, 60},
 	}
-	if got := probeFreshSeconds(300); got != 630 {
-		t.Fatalf("monitorRate=300 时新鲜窗口应为 630s，got=%d", got)
+	for _, c := range cases {
+		if got := probeFreshSeconds(c.rate); got != c.want {
+			t.Errorf("probeFreshSeconds(%d)=%d want %d", c.rate, got, c.want)
+		}
 	}
 }

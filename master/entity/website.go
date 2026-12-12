@@ -30,10 +30,9 @@ type Website struct {
 	// ping响应超过这个时间判定为当前网络不稳定不执行本次监测请求
 	PingTime int64 `json:"pingTime"`
 
-	Notes         string `json:"notes"`
-	MonitorProbes string `json:"monitorProbes"` // 指定探针，逗号分隔；留空表示全部
-	WebhookURL    string `json:"webhookUrl"`    // 站点级报警 Webhook；留空则使用全局 Webhook
-	Created       int64  `json:"created"`
+	Notes      string `json:"notes"`
+	WebhookURL string `json:"webhookUrl"` // 站点级报警 Webhook；留空则使用全局 Webhook
+	Created    int64  `json:"created"`
 }
 
 // WebsiteAlarmRule 报警规则

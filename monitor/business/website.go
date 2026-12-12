@@ -35,6 +35,12 @@ type WebsiteItem struct {
 	Conn      *udp.Client
 	LoopPoint int64
 	Busy      int32 // 防止同一站点并发执行
+
+	// 基线诊断（Ping / 对照组）的连续异常次数。
+	// 基线异常属于探针侧网络问题，不是站点可用性问题：只写系统日志、不报警。
+	probeStreak int32
+	// baselineProblems 本轮基线诊断发现的问题，由 runBaseline 汇总成一条系统日志。
+	baselineProblems []string
 }
 
 // Website 监测网站
@@ -47,7 +53,6 @@ type Website struct {
 	Ping                    string `json:"ping"`
 	PingTime                int64  `json:"pingTime"`
 	Notes                   string `json:"notes"`
-	MonitorProbes           string `json:"monitorProbes"`
 	Created                 int64  `json:"created"`
 	WebsiteSlowResponseTime int    `json:"websiteSlowResponseTime"`
 
@@ -69,25 +74,6 @@ func (w *Website) keywordRule() *KeywordRule {
 		Excepts: w.KeywordExcepts,
 		MinHits: int(w.KeywordMinHits),
 	}
-}
-
-// Assigned 判断当前探针是否负责该站点；为空表示全部探针。
-func (w *Website) Assigned(probe string) bool {
-	raw := strings.TrimSpace(w.MonitorProbes)
-	if raw == "" {
-		return true
-	}
-	for _, p := range strings.Split(raw, ",") {
-		p = strings.TrimSpace(p)
-		if p == probe {
-			return true
-		}
-		// 内置探针在探针页显示 builtin，日志显示“内置探针”，两种写法都兼容
-		if probe == "内置探针" && (p == "builtin" || p == "内置探针") {
-			return true
-		}
-	}
-	return false
 }
 
 // consumeDue 判断本轮是否到期，到期返回 true。
@@ -202,6 +188,7 @@ func (item *WebsiteItem) mLogSerialize(mLog *MonitorLog) []byte {
 }
 
 // PingActive 执行 Ping 诊断，失败时先用 TCP 可达性兜底。
+// 异常不再产生报警，只把问题记到本轮基线问题里（由 runBaseline 写系统日志）。
 func (item *WebsiteItem) PingActive(mLog *MonitorLog) (int64, bool) {
 	if strings.TrimSpace(item.Ping) == "" {
 		return 0, true
@@ -213,7 +200,7 @@ func (item *WebsiteItem) PingActive(mLog *MonitorLog) (int64, bool) {
 		if tcpReachable(item.Host, 2*time.Second) {
 			return 0, true
 		}
-		item.probeAlert(mLog, "Ping 失败，请检查探针网络: "+err.Error())
+		item.noteBaselineProblem("Ping 失败（请检查探针网络）: " + err.Error())
 		return 0, false
 	}
 
@@ -228,22 +215,21 @@ func (item *WebsiteItem) PingActive(mLog *MonitorLog) (int64, bool) {
 		if tcpReachable(item.Host, 2*time.Second) {
 			return pingMs, true
 		}
-		item.probeAlert(mLog, fmt.Sprintf("Ping 超过 %dms（当前 %dms），请检查探针网络", limit, pingMs))
+		item.noteBaselineProblem(fmt.Sprintf("Ping 超过 %dms（当前 %dms），请检查探针网络", limit, pingMs))
 		return pingMs, false
 	}
 
 	return pingMs, true
 }
 
-func (item *WebsiteItem) probeAlert(mLog *MonitorLog, msg string) {
-	mLog.UriType = URIProbe
-	mLog.Uri = item.Host
-	mLog.UriCode = 0
-	mLog.UriMs = 0
-	mLog.LogType = LogTypeAlert
-	mLog.AlertType = AlertTypeProbe
-	mLog.Msg = msg
-	item.Put(item.mLogSerialize(mLog))
+// noteBaselineProblem 记录一条本轮基线异常（只收集，不直接写日志）。
+func (item *WebsiteItem) noteBaselineProblem(msg string) {
+	for _, v := range item.baselineProblems {
+		if v == msg {
+			return
+		}
+	}
+	item.baselineProblems = append(item.baselineProblems, msg)
 }
 
 // tcpReachable 尝试 TCP 443/80，用于区分 ICMP 被拦截与网络真不可达。
@@ -263,7 +249,8 @@ func tcpReachable(raw string, timeout time.Duration) bool {
 	return false
 }
 
-// ContrastActive 执行对照组诊断，异常时产生 Probe 报警。
+// ContrastActive 执行对照组诊断；返回 true 表示对照组异常。
+// 异常不再产生报警，只把问题记到本轮基线问题里（由 runBaseline 写系统日志）。
 func (item *WebsiteItem) ContrastActive(mLog *MonitorLog) bool {
 	if strings.TrimSpace(item.ContrastUrl) == "" || sameTarget(item.ContrastUrl, item.Host) {
 		return false
@@ -287,7 +274,7 @@ func (item *WebsiteItem) ContrastActive(mLog *MonitorLog) bool {
 	}
 
 	if len(problems) > 0 {
-		item.probeAlert(mLog, "对照组异常: "+strings.Join(problems, "; "))
+		item.noteBaselineProblem("对照组异常: " + strings.Join(problems, "; "))
 		return true
 	}
 	return false

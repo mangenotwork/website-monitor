@@ -5,6 +5,7 @@ const app = createApp({
     data() {
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             monitor: {
                 api: "/api/monitor/list?detail=1",
                 list: [],

@@ -148,6 +148,11 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 	// 写日志
 	mLogDao.Write(mLog.HostId, mLogStr)
 
+	// 系统日志（对照组/Ping 基线异常等探针侧网络信息）只落盘展示，不参与任何报警判定。
+	if mLog.LogType == constname.LogTypeSystem {
+		return
+	}
+
 	// 正文关键词命中属于「内容异常」而不是「可用性异常」：
 	// 不进入 Health 状态机（站点可能完全是 200 正常响应的错误页），
 	// 改为走二级报警通道（连续 N 次确认 + 冷却 + 抖动窗口）。

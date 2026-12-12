@@ -56,6 +56,7 @@ const app = createApp({
     data() {
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             meta: {
                 methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
                 bodyTypes: ["none", "json", "x-www-form-urlencoded", "text", "xml"],

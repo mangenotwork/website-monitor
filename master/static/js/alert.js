@@ -8,6 +8,7 @@ const app = createApp({
         const segs = ["all", "unread", "timeout", "code"];
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             alertDetail: newAlertDetail(),
             alerts: {
                 api: "/api/alert/list",

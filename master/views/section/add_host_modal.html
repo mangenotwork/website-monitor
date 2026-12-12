@@ -33,9 +33,10 @@
                             <div class="hint">单位秒，最小 5 秒。</div>
                         </div>
                         <div class="field full">
-                            <label>指定探针</label>
-                            <input type="text" class="input" v-model="webSite.next1Param.monitorProbes" placeholder="留空=全部探针，多个用逗号分隔">
-                            <div class="hint">填内置探针（builtin）或外部 clientName，例如 builtin,node2。</div>
+                            <div class="note" style="margin:0">
+                                <svg class="icon sm"><use href="#i-server"/></svg>
+                                <span>该站点由<b>全部探针</b>共同监测（含内置探针兜底），无需单独指定。</span>
+                            </div>
                         </div>
                         <div class="field full">
                             <label>报警 Webhook（可选）</label>

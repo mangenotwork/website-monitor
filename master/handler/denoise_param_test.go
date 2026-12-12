@@ -42,18 +42,69 @@ func TestAnalysisWebsiteAddParamDenoise(t *testing.T) {
 		t.Fatalf("显式参数未保留: %+v", param)
 	}
 
-	// 越界/负数应报错
-	bad := []string{
-		`{"host":"https://a.com","healthFailN":101}`,
-		`{"host":"https://a.com","healthFailN":-1}`,
-		`{"host":"https://a.com","recoverN":11}`,
-		`{"host":"https://a.com","warmupSec":3601}`,
-		`{"host":"https://a.com","flapWindowSec":86401}`,
-		`{"host":"https://a.com","warmupSec":-5}`,
+	// 越界/负数不再阻断保存，改为自动收敛并记录修正项
+	clampCases := []struct {
+		body  string
+		check func(*testing.T, *WebsiteAddParam)
+	}{
+		{
+			`{"host":"https://a.com","healthFailN":101}`,
+			func(t *testing.T, p *WebsiteAddParam) {
+				if p.HealthFailN != 100 {
+					t.Fatalf("healthFailN 应收敛到 100: %d", p.HealthFailN)
+				}
+			},
+		},
+		{
+			`{"host":"https://a.com","healthFailN":-1}`,
+			func(t *testing.T, p *WebsiteAddParam) {
+				if p.HealthFailN != constname.DefaultHealthFailN {
+					t.Fatalf("负数应回落默认值: %d", p.HealthFailN)
+				}
+			},
+		},
+		{
+			`{"host":"https://a.com","recoverN":11}`,
+			func(t *testing.T, p *WebsiteAddParam) {
+				if p.RecoverN != 10 {
+					t.Fatalf("recoverN 应收敛到 10: %d", p.RecoverN)
+				}
+			},
+		},
+		{
+			`{"host":"https://a.com","warmupSec":3601}`,
+			func(t *testing.T, p *WebsiteAddParam) {
+				if p.WarmupSec != 3600 {
+					t.Fatalf("warmupSec 应收敛到 3600: %d", p.WarmupSec)
+				}
+			},
+		},
+		{
+			`{"host":"https://a.com","flapWindowSec":86401}`,
+			func(t *testing.T, p *WebsiteAddParam) {
+				if p.FlapWindowSec != 86400 {
+					t.Fatalf("flapWindowSec 应收敛到 86400: %d", p.FlapWindowSec)
+				}
+			},
+		},
+		{
+			`{"host":"https://a.com","warmupSec":-5}`,
+			func(t *testing.T, p *WebsiteAddParam) {
+				if p.WarmupSec != constname.DefaultWarmupSec {
+					t.Fatalf("负数应回落默认值: %d", p.WarmupSec)
+				}
+			},
+		},
 	}
-	for _, body := range bad {
-		if _, err := analysisWebsiteAddParam(newGinCtx(t, body)); err == nil {
-			t.Errorf("参数应被拒绝: %s", body)
+	for _, c := range clampCases {
+		param, err := analysisWebsiteAddParam(newGinCtx(t, c.body))
+		if err != nil {
+			t.Errorf("越界参数不应阻断保存: %s → %v", c.body, err)
+			continue
+		}
+		c.check(t, param)
+		if len(param.AdjustNotes) == 0 {
+			t.Errorf("应记录被修正的项: %s", c.body)
 		}
 	}
 }

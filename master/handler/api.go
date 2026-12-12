@@ -140,6 +140,13 @@ func mailSet(c *ginHelper.GinCtx) error {
 
 	mailDao := dao.NewMail()
 
+	// 邮件与 Webhook 各自独立保存：这里只处理邮件。
+	// 整块留空且未开启邮件通知时，视为「关闭邮件通知」，不做必填校验，
+	// 避免只想用 Webhook 的用户被「发件人不能为空」拦住。
+	if isBlankMail(param) {
+		return mailDao.SetMail(param)
+	}
+
 	// 前端把掩码原样传回来时，保留已保存的授权码
 	if param.AuthCode == dao.MaskedSecret {
 		old, oldErr := mailDao.GetMail()
@@ -160,6 +167,21 @@ func mailSet(c *ginHelper.GinCtx) error {
 	}
 
 	return nil
+}
+
+// isBlankMail 判断邮件配置是否为空（用于「只配 Webhook、不配邮件」的场景）。
+// 只有全部字段为空且没开启邮件通知时才算空，此时跳过必填校验。
+func isBlankMail(m *entity.Mail) bool {
+	if m == nil {
+		return false
+	}
+	if m.Open {
+		return false
+	}
+	return strings.TrimSpace(m.From) == "" &&
+		strings.TrimSpace(m.Host) == "" &&
+		strings.TrimSpace(m.AuthCode) == "" &&
+		strings.TrimSpace(m.ToList) == ""
 }
 
 // MailConf 保存邮件配置。

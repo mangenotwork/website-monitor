@@ -364,8 +364,14 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     UI.setDensity(document.documentElement.getAttribute('data-density') || 'cozy');
     UI.initNav();
-    // 全局关键词配置体积很小，首屏就拉一次，打开「邮件与通知」时直接可用
-    Mail.keywordGet();
+    // 全局关键词配置体积很小，首屏就拉一次，打开「全局设置」/「监测设置」时直接可用
+    GlobalSet.keywordGet();
+    // 弹窗每次打开都刷新一次：另一处刚改完（例如站点设置里改了全局词库）时不会看到旧数据
+    ['globalSetModal', 'setAlertModal'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('show.bs.modal', function () { GlobalSet.keywordGet(true); });
+    });
 
     // 所有页面统一初始化侧栏/顶栏徽标，避免只有首页/站点页才有数字
     new Utils().AjaxGet('/api/nav/counts', function (data) {
@@ -414,6 +420,8 @@ function newSiteDetail() {
         urls: null, urlLoading: false, urlFilter: '',
         urlScanning: false, urlScanTimer: null,
         logs: [], logDays: [], logDay: '', logLoading: false,
+        // 系统日志：对照组/Ping 基线异常等（不参与报警），单独一栏展示「连续第 N 次」
+        systemLogs: [], sysLogDays: [], sysLogDay: '', sysLogLoading: false,
         chart: null, chartData: [], contrastData: [], chartLoading: false, chartSeq: 0,
         chartPreset: 'hour', chartStart: '', chartEnd: '', chartStartAt: '', chartEndAt: '',
         chartGranularity: 'raw', chartMeta: null, chartMetrics: null,
@@ -519,6 +527,7 @@ function newSiteDetail() {
             if (tab === 'points') this.loadPoints();
             if (tab === 'urls') { this.loadUrls(); this.checkUrlScan(); }
             if (tab === 'logs') this.loadLogs();
+            if (tab === 'syslog') this.loadSystemLogs();
             if (tab === 'overview' && this.chart) {
                 const self = this;
                 setTimeout(function () {
@@ -671,6 +680,54 @@ function newSiteDetail() {
         changeLogDay: function (day) {
             this.logDay = day;
             this.loadLogs();
+        },
+
+        /* ---------------- 系统日志（对照组/Ping 基线异常） ---------------- */
+
+        loadSystemLogs: function () {
+            const self = this;
+            const load = function () {
+                self.sysLogDay = self.sysLogDay || self.sysLogDays[0] || self.logDays[0] || '';
+                self.sysLogLoading = true;
+                new Utils().AjaxGet('/api/website/syslog/' + self.hostId +
+                    (self.sysLogDay ? ('?day=' + self.sysLogDay) : ''), function (data) {
+                    self.sysLogLoading = false;
+                    self.systemLogs = data.code === 0 ? (data.data || []) : [];
+                });
+            };
+
+            if (this.sysLogDays.length === 0 && this.logDays.length > 0) {
+                this.sysLogDays = this.logDays.slice();
+            }
+            if (this.sysLogDays.length === 0) {
+                new Utils().AjaxGet('/api/website/log/list/' + this.hostId, function (data) {
+                    if (data.code === 0) {
+                        self.sysLogDays = data.data || [];
+                        self.logDays = self.sysLogDays.slice();
+                    }
+                    load();
+                });
+                return;
+            }
+            load();
+        },
+
+        changeSysLogDay: function (day) {
+            this.sysLogDay = day;
+            this.loadSystemLogs();
+        },
+
+        // sysLogClass 异常用警示色，恢复用 ok 色
+        sysLogClass: function (item) {
+            if (!item) return 'neutral';
+            if (item.recovery) return 'ok';
+            return item.streak >= 3 ? 'danger' : 'warn';
+        },
+
+        sysLogText: function (item) {
+            if (!item) return '';
+            if (item.recovery) return '恢复';
+            return item.streak > 0 ? ('连续 ' + item.streak + ' 次') : '异常';
         },
 
         dnsText: function () {
@@ -1316,16 +1373,9 @@ let Mail = Vue.reactive({
     webhookTesting: false,
     webhookSaving: false,
 
-    // 全局正文关键词：内置词库分组 + 全局追加词 + 新站点默认开关
-    keyword: {
-        confApi: "/api/keyword/conf",
-        groups: [],
-        enabledGroups: [],
-        extraWordsText: "",
-        defaultOnNewSite: true,
-        saving: false,
-        loaded: false,
-    },
+    // 邮件保存与「测试发送并保存」各自独立进行，用独立标志避免相互禁用
+    saving: false,
+    sending: false,
 
     toListJoin: function (toList) {
         return Array.isArray(toList) ? toList.join(";") : toList;
@@ -1457,31 +1507,59 @@ let Mail = Vue.reactive({
 
     setConf: function () {
         const self = this;
+        if (self.saving) return;
+        self.saving = true;
         this.param.toList = this.toListJoin(this.param.toList);
         this.param.port = Number(this.param.port);
         new Utils().AjaxPost(this.setConfApi, this.param, function (data) {
+            self.saving = false;
             UI.toast(data.msg || '');
             if (data.code === 0) {
-                const el = document.getElementById('mailSetModal');
-                if (el) bootstrap.Modal.getOrCreateInstance(el).hide();
+                // 只保存邮件，不再顺手关闭弹窗，避免用户以为 Webhook 也一起存了
                 self.getInfo();
             }
+        }, function () {
+            self.saving = false;
+            UI.toast('保存邮件配置失败，请稍后重试');
         });
     },
 
     send: function () {
         const self = this;
+        if (self.sending) return;
+        self.sending = true;
         this.param.toList = this.toListJoin(this.param.toList);
         this.param.port = Number(this.param.port);
         new Utils().AjaxPost(this.sendApi, this.param, function (data) {
+            self.sending = false;
             UI.toast(data.msg || '');
             if (data.code === 0) self.getInfo();
+        }, function () {
+            self.sending = false;
+            UI.toast('测试发送失败，请稍后重试');
         });
     },
+});
 
-    /* ---------- 全局正文关键词 ---------- */
+/* -------------------------------------------------------------------------- */
 
-    // keywordGet 拉取全局关键词配置与内置词库目录（只拉一次，弹窗复用）
+/*
+ * GlobalSet 全局设置：对所有站点生效的配置（目前是正文关键词）。
+ * 独立于「邮件与通知」，从左侧栏「全局设置」进入。
+ */
+let GlobalSet = Vue.reactive({
+    keyword: {
+        confApi: "/api/keyword/conf",
+        groups: [],          // 内置词库目录（含每个分组的完整词表）
+        enabledGroups: [],   // 已启用的分组 id
+        extraWordsText: "",  // 全局追加词（多行文本）
+        defaultOnNewSite: true,
+        expanded: {},        // 分组词表的展开状态
+        saving: false,
+        loaded: false,
+    },
+
+    // keywordGet 拉取全局配置与内置词库目录（只拉一次，弹窗复用）
     keywordGet: function (force) {
         const self = this;
         if (self.keyword.loaded && !force) return;
@@ -1498,11 +1576,60 @@ let Mail = Vue.reactive({
 
     // keywordToggleGroup 勾选/取消一个内置分组
     keywordToggleGroup: function (id) {
-        const list = this.keyword.enabledGroups || [];
+        const list = (this.keyword.enabledGroups || []).slice();
         const idx = list.indexOf(id);
         if (idx >= 0) list.splice(idx, 1);
         else list.push(id);
         this.keyword.enabledGroups = list;
+    },
+
+    // keywordToggleExpand 展开/收起某分组的完整词表
+    keywordToggleExpand: function (id) {
+        const next = {};
+        Object.keys(this.keyword.expanded || {}).forEach(function (k) {
+            next[k] = this.keyword.expanded[k];
+        }, this);
+        next[id] = !this.keyword.expanded[id];
+        this.keyword.expanded = next;
+    },
+
+    // keywordBuiltinCount 已启用分组的词数合计
+    keywordBuiltinCount: function () {
+        const enabled = this.keyword.enabledGroups || [];
+        let n = 0;
+        (this.keyword.groups || []).forEach(function (g) {
+            if (enabled.indexOf(g.id) >= 0) n += (g.words || []).length;
+        });
+        return n;
+    },
+
+    // keywordExtraCount 全局追加词数量
+    keywordExtraCount: function () {
+        return this.keywordExtraList().length;
+    },
+
+    keywordExtraList: function () {
+        const out = [];
+        String(this.keyword.extraWordsText || "").split(/[\n,，、]/).forEach(function (raw) {
+            const w = raw.trim();
+            if (w) out.push(w);
+        });
+        return out;
+    },
+
+    keywordEffectiveCount: function () {
+        return this.keywordBuiltinCount() + this.keywordExtraCount();
+    },
+
+    // keywordBuiltinWordsFor 返回所有已启用内置分组的词（站点设置里展示「生效的内置词」）
+    keywordBuiltinWordsFor: function () {
+        const enabled = this.keyword.enabledGroups || [];
+        const out = [];
+        (this.keyword.groups || []).forEach(function (g) {
+            if (enabled.indexOf(g.id) < 0) return;
+            (g.words || []).forEach(function (w) { out.push(w); });
+        });
+        return out;
     },
 
     // keywordSave 保存全局关键词配置
@@ -1511,15 +1638,9 @@ let Mail = Vue.reactive({
         if (self.keyword.saving) return;
         self.keyword.saving = true;
 
-        const words = [];
-        String(self.keyword.extraWordsText || "").split(/[\n,，、]/).forEach(function (raw) {
-            const w = raw.trim();
-            if (w) words.push(w);
-        });
-
         new Utils().AjaxPost(self.keyword.confApi, {
             enabledGroups: self.keyword.enabledGroups || [],
-            extraWords: words,
+            extraWords: self.keywordExtraList(),
             defaultOnNewSite: !!self.keyword.defaultOnNewSite,
         }, function (data) {
             self.keyword.saving = false;
@@ -1529,7 +1650,7 @@ let Mail = Vue.reactive({
             self.keyword.saving = false;
             UI.toast('保存失败，请稍后重试');
         });
-    }
+    },
 });
 
 /* -------------------------------------------------------------------------- */
@@ -1550,7 +1671,6 @@ let AddWebSite = Vue.reactive({
         contrastTime: 1000,
         ping: "223.5.5.5",
         pingTime: 1000,
-        monitorProbes: "",
         webhookUrl: "",
     },
     next2Param: {
@@ -1617,7 +1737,6 @@ let AddWebSite = Vue.reactive({
             contrastTime: Number(p1.contrastTime),
             ping: p1.ping,
             pingTime: Number(p1.pingTime),
-            monitorProbes: (p1.monitorProbes || '').trim(),
             webhookUrl: (p1.webhookUrl || '').trim(),
             uriDepth: Number(p2.uriDepth),
             scanRate: Number(p2.scanRate),

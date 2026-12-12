@@ -39,6 +39,10 @@ trustedProxies: ""
 # 如需监测内网站点，设为 true（云元数据地址 169.254.169.254 始终禁止）。
 allowPrivateTargets: false
 
+# 数据库文件位置（相对工作目录或绝对路径）。留空=./data.db。
+# 也可以直接用环境变量 WM_DB_PATH 覆盖，常用于把数据放到固定盘位。
+dbPath: ""
+
 # 探针拉取 /data 配置的口令；留空则复用 connSecret。
 # 生产环境建议单独设置一个随机长字符串，并同步到探针的 app.yaml。
 dataToken: ""

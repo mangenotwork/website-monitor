@@ -83,6 +83,8 @@ func main() {
 	client.NoticeHandleFunc("requester", handler.NoticeRequester)         // 通知在探针执行请求器任务
 	client.NoticeHandleFunc("portscan", handler.NoticePortScan)           // 通知在探针执行端口扫描任务
 	client.NoticeHandleFunc("macscan", handler.NoticeMacScan)             // 通知在探针执行 MAC 地址扫描任务
+	client.NoticeHandleFunc("icmp", handler.NoticeIcmpScan)               // 通知在探针执行 ICMP 扫描
+	client.NoticeHandleFunc("wwwscan", handler.NoticeWwwScan)             // 通知在探针执行 WWW 服务扫描
 	client.NoticeHandleFunc("stress", handler.NoticeStress)               // 通知在探针执行压测
 	client.NoticeHandleFunc("pentest", handler.NoticePenTest)             // 通知在探针执行渗透测试
 

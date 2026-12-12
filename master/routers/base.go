@@ -99,6 +99,7 @@ func API() {
 	api.POST("/website/edit/:hostId", ginHelper.Handle(handler.WebsiteEdit))               // 监测设置
 	api.GET("/website/chart/:hostId", ginHelper.Handle(handler.WebsiteChart))              // 图表
 	api.GET("/website/log/:hostId", ginHelper.Handle(handler.MonitorLog))                  // 获取监测日志
+	api.GET("/website/syslog/:hostId", ginHelper.Handle(handler.SystemLog))                // 系统日志（对照组/Ping 基线异常，不含报警）
 	api.GET("/website/log/list/:hostId", ginHelper.Handle(handler.MonitorLogList))         // 获取监测日志列表
 	api.GET("/website/log/upload/:hostId", ginHelper.Handle(handler.MonitorLogUpload))     // 日志文件下载
 	api.POST("/website/point/add/:hostId", ginHelper.Handle(handler.WebsitePointAdd))      // 添加监测点
@@ -157,6 +158,10 @@ func API() {
 	api.GET("/tool/portscan/status/:taskId", ginHelper.Handle(handler.PortScanStatus)) // 端口扫描进度/结果
 	api.POST("/tool/macscan/start", ginHelper.Handle(handler.MacScanStart))            // 启动 MAC 地址扫描（本机或指定探针）
 	api.GET("/tool/macscan/status/:taskId", ginHelper.Handle(handler.MacScanStatus))   // MAC 扫描进度/结果
+	api.POST("/tool/icmp/start", ginHelper.Handle(handler.IcmpScanStart))              // 启动 ICMP 扫描（本机或指定探针）
+	api.GET("/tool/icmp/status/:taskId", ginHelper.Handle(handler.IcmpScanStatus))     // ICMP 扫描进度/结果
+	api.POST("/tool/wwwscan/start", ginHelper.Handle(handler.WwwScanStart))            // 启动 WWW 服务扫描（本机或指定探针）
+	api.GET("/tool/wwwscan/status/:taskId", ginHelper.Handle(handler.WwwScanStatus))   // WWW 服务扫描进度/结果
 
 	// monitor
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
@@ -242,6 +247,10 @@ func Data() {
 	data.POST("/portscan/result", ginHelper.Handle(handler.PortScanTaskResult))      // 探针回传端口扫描结果
 	data.GET("/macscan/task/:taskId", ginHelper.Handle(handler.MacScanTaskData))     // 探针拉取 MAC 扫描任务
 	data.POST("/macscan/result", ginHelper.Handle(handler.MacScanTaskResult))        // 探针回传 MAC 扫描结果
+	data.GET("/icmp/task/:taskId", ginHelper.Handle(handler.IcmpScanTaskData))       // 探针拉取 ICMP 扫描任务
+	data.POST("/icmp/result", ginHelper.Handle(handler.IcmpScanTaskResult))          // 探针回传 ICMP 扫描结果
+	data.GET("/wwwscan/task/:taskId", ginHelper.Handle(handler.WwwScanTaskData))     // 探针拉取 WWW 服务扫描任务
+	data.POST("/wwwscan/result", ginHelper.Handle(handler.WwwScanTaskResult))        // 探针回传 WWW 服务扫描结果
 	data.GET("/stress/task/:taskId", ginHelper.Handle(handler.StressRemoteTaskData)) // 探针拉取压测任务
 	data.POST("/stress/result", ginHelper.Handle(handler.StressRemoteTaskResult))    // 探针回传压测结果
 	data.GET("/pentest/task/:taskId", ginHelper.Handle(handler.PenRemoteTaskData))   // 探针拉取渗透任务

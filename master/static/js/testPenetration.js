@@ -78,6 +78,7 @@ const app = createApp({
     data() {
         return {
             mail: Mail,
+            globalSet: GlobalSet,
             meta: {
                 checks: [
                     { value: "sqli", label: "SQL 注入", desc: "引号报错回显 + 布尔差异（只检测）" },

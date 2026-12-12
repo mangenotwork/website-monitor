@@ -13,7 +13,7 @@ func TestRoutesRegister(t *testing.T) {
 	old := Router
 	gin.SetMode(gin.TestMode)
 	Router = gin.New()
-	Router.Delims("{[", "]")
+	Router.Delims("{[", "]}")
 	t.Cleanup(func() { Router = old })
 
 	Login()
@@ -33,7 +33,7 @@ func TestViewsParse(t *testing.T) {
 	old := Router
 	gin.SetMode(gin.TestMode)
 	Router = gin.New()
-	Router.Delims("{[", "]")
+	Router.Delims("{[", "]}")
 	Router.SetFuncMap(template.FuncMap{"SVG": SvgHtml})
 	t.Cleanup(func() { Router = old })
 

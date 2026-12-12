@@ -127,6 +127,75 @@
                     </div>
                 </div>
 
+                <!-- ICMP 扫描参数 -->
+                <div v-if="active === 12" class="panel-body" style="padding-top:0;border-bottom:1px solid var(--border)">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>执行节点</label>
+                            <select class="input" v-model="icmp.monitor">
+                                <option value="">master 本机</option>
+                                <option v-for="m in onlineMonitors" :key="m.name" :value="m.name">探针 · {{ m.name }}</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>每目标探测次数</label>
+                            <input class="input" type="number" v-model.number="icmp.count" min="1" max="10">
+                        </div>
+                        <div class="field">
+                            <label>单次超时（ms）</label>
+                            <input class="input" type="number" v-model.number="icmp.timeoutMs" min="200" max="5000" step="100">
+                        </div>
+                        <div class="field">
+                            <label>并发目标数</label>
+                            <input class="input" type="number" v-model.number="icmp.concurrency" min="1" max="256">
+                        </div>
+                        <div class="field full">
+                            <div class="hint" style="margin:0">
+                                目标支持 CIDR（192.168.1.0/24）、区间（10.0.0.1-10.0.0.20）、单个域名或 IP，多个用逗号/换行分隔；
+                                单次最多展开 4096 个地址。ICMP Echo 需要原始套接字权限（Linux root 或 CAP_NET_RAW，Windows 管理员）。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- WWW 服务扫描参数 -->
+                <div v-if="active === 13" class="panel-body" style="padding-top:0;border-bottom:1px solid var(--border)">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>执行节点</label>
+                            <select class="input" v-model="www.monitor">
+                                <option value="">master 本机</option>
+                                <option v-for="m in onlineMonitors" :key="m.name" :value="m.name">探针 · {{ m.name }}</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>探测路径</label>
+                            <input class="input" v-model="www.path" placeholder="/">
+                        </div>
+                        <div class="field full">
+                            <label>端口 <span class="muted">留空用默认的 8 个常见 Web 端口；支持 8000-8100</span></label>
+                            <input class="input" v-model="www.ports" placeholder="80,443,8080,8443">
+                        </div>
+                        <div class="field">
+                            <label>单端口超时（ms）</label>
+                            <input class="input" type="number" v-model.number="www.timeoutMs" min="500" max="15000" step="500">
+                        </div>
+                        <div class="field">
+                            <label>并发</label>
+                            <input class="input" type="number" v-model.number="www.concurrency" min="1" max="64">
+                        </div>
+                        <div class="field full">
+                            <label class="stress-check">
+                                <input class="cb" type="checkbox" v-model="www.followRedirect"> 跟随 3xx 跳转（默认只记录跳转地址）
+                            </label>
+                        </div>
+                    </div>
+                    <div class="hint" style="margin-top:4px">
+                        对每个端口先判 TCP 连通，再按端口猜 HTTP/HTTPS；能识别状态码、Server、框架、页面标题、TLS 版本与证书剩余天数。
+                        只对已获授权的目标扫描。
+                    </div>
+                </div>
+
                 <div class="result-meta" v-if="hasResult() && !loading && !error">
                     <span><i class="dot ok"></i> {{ resultMetaText }}</span>
                     <span class="muted" style="font-family:var(--mono);font-size:11px">{{ current.name }}</span>
@@ -134,7 +203,7 @@
 
                 <div class="empty" v-if="loading">
                     <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
-                    <h4>{{ active === 9 || active === 10 || active === 11 ? '正在扫描…' : '正在查询…' }}</h4>
+                    <h4>{{ isScanToolBool ? '正在扫描…' : '正在查询…' }}</h4>
                     <p>{{ active === 9 ? '端口较多时可能需要几十秒，结果会自动刷新' : (active === 11 ? '正在发送 SYN 并等待 SYN-ACK/RST，结果会自动刷新' : (active === 10 ? '正在逐个地址触发 ARP 解析，通常几秒钟' : '网络请求可能需要几秒钟')) }}</p>
                     <p v-if="(active === 9 || active === 11) && scan.warning" style="margin-top:8px;font-size:12px;color:var(--warn)">{{ scan.warning }}</p>
                 </div>
@@ -148,7 +217,7 @@
 
                 <div class="empty" v-else-if="!hasResult()">
                     <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>
-                    <h4>{{ active === 9 || active === 10 || active === 11 ? '填写目标后开始扫描' : '输入内容后开始查询' }}</h4>
+                    <h4>{{ isScanToolBool ? '填写目标后开始扫描' : '输入内容后开始查询' }}</h4>
                     <p>{{ current.desc }}</p>
                     <p v-if="active === 9" style="margin-top:10px;font-size:12px;color:var(--text-2)">
                         UDP 扫描没有握手，无响应只能标记为 open|filtered；需要准确判断时请结合服务特性或改用 TCP。
@@ -627,6 +696,151 @@
                     </div>
                 </template>
 
+                <!-- ICMP 扫描结果 -->
+                <template v-if="active === 12">
+                    <div class="panel-body" v-if="result[12]">
+                        <div class="hint" v-if="result[12].warning" style="margin-bottom:10px">{{ result[12].warning }}</div>
+                        <div class="note" v-if="result[12].error" style="color:var(--danger);margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[12].error }}</span>
+                        </div>
+                        <div class="note" v-else-if="icmpAllFailedReason" style="color:var(--warn);margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ icmpAllFailedReason }}</span>
+                        </div>
+
+                        <div class="result-meta" style="padding:0 0 10px">
+                            <span><i class="dot ok"></i> {{ icmpSummary }}</span>
+                            <span class="muted">目标 <b>{{ result[12].total }}</b></span>
+                            <span class="muted">探测包 <b>{{ result[12].probes }}</b></span>
+                            <span class="muted">耗时 <b>{{ result[12].durationMs }}ms</b></span>
+                        </div>
+
+                        <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+                            <label class="stress-check"><input class="cb" type="checkbox" v-model="icmp.aliveOnly">仅看存活</label>
+                            <span class="muted" style="font-size:12px">共 {{ icmpHosts.length }} 行</span>
+                        </div>
+
+                        <div class="table-wrap" v-if="icmpHosts.length">
+                            <table class="tbl">
+                                <thead>
+                                <tr>
+                                    <th style="width:170px">IP</th>
+                                    <th style="width:80px">状态</th>
+                                    <th style="width:80px">丢包</th>
+                                    <th style="width:80px">最小</th>
+                                    <th style="width:80px">平均</th>
+                                    <th style="width:80px">最大</th>
+                                    <th style="width:60px">TTL</th>
+                                    <th>说明</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="h in icmpHosts" :key="h.ip + '-' + h.host">
+                                    <td class="num">{{ h.ip || h.host }}</td>
+                                    <td>
+                                        <span class="tag" :class="h.alive ? 'ok' : (h.error ? 'danger' : 'neutral')">
+                                            {{ h.alive ? '存活' : (h.error ? '错误' : '不可达') }}
+                                        </span>
+                                    </td>
+                                    <td class="num">{{ h.lossPct }}%</td>
+                                    <td class="num">{{ rttText(h.minMs, h.recv) }}</td>
+                                    <td class="num">{{ rttText(h.avgMs, h.recv) }}</td>
+                                    <td class="num">{{ rttText(h.maxMs, h.recv) }}</td>
+                                    <td class="num">{{ h.ttl || '—' }}</td>
+                                    <td class="muted">{{ h.error || (h.host !== h.ip ? '目标 ' + h.host : '—') }}</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="empty" v-else-if="!result[12].error">
+                            <div class="ico"><svg class="icon"><use href="#i-activity"/></svg></div>
+                            <h4>没有存活的目标</h4>
+                            <p>目标可能不在线，或 ICMP 被目标/中间设备整体拦截。可取消「仅看存活」查看全部结果。</p>
+                        </div>
+
+                        <div class="note" v-if="result[12].note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[12].note }}</span>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- WWW 服务扫描结果 -->
+                <template v-if="active === 13">
+                    <div class="panel-body" v-if="result[13]">
+                        <div class="hint" v-if="result[13].warning" style="margin-bottom:10px">{{ result[13].warning }}</div>
+                        <div class="note" v-if="result[13].error" style="color:var(--danger);margin-bottom:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[13].error }}</span>
+                        </div>
+
+                        <div class="result-meta" style="padding:0 0 10px">
+                            <span><i class="dot ok"></i> {{ wwwSummary }}</span>
+                            <span class="muted">目标 <b>{{ result[13].host }}</b></span>
+                            <span class="muted" v-if="result[13].resolvedIp">解析 <b>{{ result[13].resolvedIp }}</b></span>
+                            <span class="muted">耗时 <b>{{ result[13].durationMs }}ms</b></span>
+                        </div>
+
+                        <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+                            <label class="stress-check"><input class="cb" type="checkbox" v-model="www.openOnly">仅看有 Web 服务的端口</label>
+                            <span class="muted" style="font-size:12px">共 {{ wwwServices.length }} 行</span>
+                        </div>
+
+                        <div class="table-wrap" v-if="wwwServices.length">
+                            <table class="tbl">
+                                <thead>
+                                <tr>
+                                    <th style="width:64px">端口</th>
+                                    <th style="width:66px">协议</th>
+                                    <th style="width:90px">状态</th>
+                                    <th style="width:70px">耗时</th>
+                                    <th style="width:200px">Server / 框架</th>
+                                    <th>TLS / 证书</th>
+                                    <th>标题 / 跳转 / 说明</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="s in wwwServices" :key="s.port">
+                                    <td class="num">{{ s.port }}</td>
+                                    <td class="muted">{{ s.closed ? '—' : s.scheme }}</td>
+                                    <td>
+                                        <span class="tag" v-if="s.closed" :class="'neutral'">未开放</span>
+                                        <span class="tag" v-else-if="s.code" :class="wwwCodeClass(s.code)">{{ s.code }}</span>
+                                        <span class="tag" v-else :class="'danger'">异常</span>
+                                    </td>
+                                    <td class="num">{{ s.ms ? s.ms + 'ms' : '—' }}</td>
+                                    <td class="muted">
+                                        {{ s.server || '—' }}
+                                        <span v-if="s.poweredBy" style="display:block;font-size:11px">{{ s.poweredBy }}</span>
+                                    </td>
+                                    <td class="muted">
+                                        <span v-if="s.tlsVersion">{{ s.tlsVersion }}</span>
+                                        <span v-if="s.certDays" style="display:block;font-size:11px">{{ s.certDays }} 天</span>
+                                        <span v-if="s.certCn" style="display:block;font-size:11px" class="num">{{ s.certCn }}</span>
+                                    </td>
+                                    <td class="muted">
+                                        <span v-if="s.title">{{ s.title }}</span>
+                                        <span v-if="s.redirect" style="display:block;font-size:11px">→ {{ s.redirect }}</span>
+                                        <span v-if="s.error" style="display:block;font-size:11px;color:var(--danger)">{{ s.error }}</span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="empty" v-else-if="!result[13].error">
+                            <div class="ico"><svg class="icon"><use href="#i-globe"/></svg></div>
+                            <h4>没有识别到 Web 服务</h4>
+                            <p>目标端口都未开放，或开放的不是 HTTP/HTTPS。可换端口列表或用端口扫描进一步确认。</p>
+                        </div>
+
+                        <div class="note" v-if="result[13].note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ result[13].note }}</span>
+                        </div>
+                    </div>
+                </template>
+
                 <div class="hist">
                     <span class="hist-label">{{ historyTitle }}</span>
                     <span class="hist-chip" v-for="h in historyList.slice(0, 8)" :key="h" @click="pick(h)">{{ h }}</span>
@@ -636,6 +850,7 @@
         </div>
 
         {[ template "mail_set_modal.html" . ]}
+        {[ template "global_set_modal.html" . ]}
         {[ template "toast.html" . ]}
         {[ template "ip_loc_set_modal.html" . ]}
     </main>

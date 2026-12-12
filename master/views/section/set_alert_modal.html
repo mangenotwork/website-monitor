@@ -26,9 +26,10 @@
                             <div class="hint">单位秒。</div>
                         </div>
                         <div class="field full">
-                            <label>指定探针</label>
-                            <input type="text" class="input" v-model="editWebsiteConf.base.monitorProbes" placeholder="留空=全部探针，多个用逗号分隔">
-                            <div class="hint">填内置探针（builtin）或外部 clientName，例如 builtin,node2。</div>
+                            <div class="note" style="margin:0">
+                                <svg class="icon sm"><use href="#i-server"/></svg>
+                                <span>该站点由<b>全部探针</b>共同监测（含内置探针兜底），无需单独指定。</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -130,7 +131,9 @@
                 </div>
 
                 <div class="form-section" style="margin-bottom:0">
-                    <div class="st">正文关键词</div>
+                    <div class="st">正文关键词
+                        <span class="muted" style="font-size:11px;font-weight:400">内置词库在「全局设置」里维护</span>
+                    </div>
                     <div class="form-grid">
                         <div class="field full">
                             <label class="check-row" style="margin-top:2px">
@@ -157,6 +160,27 @@
                             <label>命中次数阈值</label>
                             <input type="number" class="input" v-model="editWebsiteConf.alarmRule.keywordMinHits" min="1" max="20">
                             <div class="hint">同一词出现 N 次才算命中，默认 1。</div>
+                        </div>
+
+                        <!-- 内置词库：展示全局启用的具体词，只读 -->
+                        <div class="field full" v-if="editWebsiteConf.alarmRule.keywordAlert">
+                            <div class="kw-group-head" style="margin-bottom:6px">
+                                <span class="kw-group-name">生效的内置词</span>
+                                <span class="muted" style="font-size:11px">共 {{ globalSet.keywordBuiltinWordsFor().length }} 词</span>
+                                <button type="button" class="btn xs ghost" @click="globalSet.keywordToggleExpand('__site__')">
+                                    {{ globalSet.keyword.expanded.__site__ ? '收起' : '查看具体词' }}
+                                </button>
+                                <button type="button" class="btn xs ghost" style="margin-left:auto"
+                                        data-bs-toggle="modal" data-bs-target="#globalSetModal" data-bs-dismiss="modal">
+                                    去全局设置修改
+                                </button>
+                            </div>
+                            <div class="kw-words" v-if="globalSet.keyword.expanded.__site__" style="margin-left:0">
+                                <span class="kw-chip" v-for="w in globalSet.keywordBuiltinWordsFor()" :key="'s-' + w">{{ w }}</span>
+                                <span v-if="globalSet.keywordBuiltinWordsFor().length === 0" class="muted">
+                                    全局没有启用任何内置分组，可在「全局设置」里勾选。
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>
