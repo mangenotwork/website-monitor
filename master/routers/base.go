@@ -68,7 +68,8 @@ func Page() {
 	pg.GET("/sites", handler.SitesPage)
 	pg.GET("/monitor", handler.MonitorPage)
 	pg.GET("/alert", handler.AlertPage)
-	pg.GET("/tool", handler.ToolPage)
+	pg.GET("/tool", handler.ToolPage)                                              // 兼容旧地址：跳转到默认工具
+	pg.GET("/tool/:tool", handler.ToolPageBySlug)                                 // 单个在线工具（独立 URL）
 	pg.GET("/test/api", handler.TestAPIPage)
 	pg.GET("/test/stress", handler.TestStressPage)
 	pg.GET("/test/penetration", handler.TestPenetrationPage)

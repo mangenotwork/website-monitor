@@ -47,21 +47,27 @@ function ipLocDefaultForm() {
 }
 
 const TOOLS = [
-    { id: 1, group: "站点分析", name: "TDK 与图标", icon: "layers", key: "url", placeholder: "https://www.example.com", desc: "获取网页的 Title、Description、Keywords 与 favicon" },
-    { id: 8, group: "站点分析", name: "站点信息", icon: "globe", key: "host", placeholder: "www.example.com", desc: "采集标题、DNS、IP 属地、证书、备案与 Whois" },
-    { id: 2, group: "网络", name: "IP 属地", icon: "zap", key: "ip", placeholder: "223.5.5.5 或 https://example.com", desc: "查询 IP 或域名的地理位置与运营商（支持带 http/https 的完整地址）" },
-    { id: 3, group: "网络", name: "DNS 查询", icon: "server", key: "host", placeholder: "www.example.com", desc: "使用本地与公共 DNS 解析域名，对比解析结果与耗时" },
-    { id: 6, group: "网络", name: "在线 Ping", icon: "activity", key: "ip", placeholder: "223.5.5.5 或 https://example.com", desc: "连续发起 4 次 ICMP 探测（支持 IP、域名与完整 URL）" },
-    { id: 9, group: "网络", name: "端口扫描", icon: "server", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP/UDP 端口扫描（connect 探测），支持指定在线探针从该节点的网络发起" },
-    { id: 10, group: "网络", name: "MAC 地址扫描", icon: "activity", key: "target", placeholder: "192.168.1.0/24 或 192.168.1.10", desc: "扫描执行节点所在局域网，读取 ARP/邻居表得到 IP → MAC；支持指定在线探针" },
-    { id: 11, group: "网络", name: "半开扫描（SYN）", icon: "shield", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP SYN 半开扫描：不完成握手，按 SYN-ACK/RST 判断端口状态；需要 Linux 执行节点与 root/CAP_NET_RAW" },
-    { id: 4, group: "域名与证书", name: "Whois", icon: "search", key: "host", placeholder: "example.com", desc: "查询域名注册信息与 IANA 根服务器响应" },
-    { id: 5, group: "域名与证书", name: "ICP备案号提取", icon: "book", key: "host", placeholder: "example.com", desc: "抓取网站页面并从页脚提取 ICP 备案号，同时提取公司信息与联系方式" },
-    { id: 7, group: "域名与证书", name: "SSL 证书", icon: "shield", key: "url", placeholder: "https://www.example.com", desc: "获取证书有效期、颁发者、算法与备用域名" },
+    { id: 1, group: "站点分析", name: "TDK 与图标", slug: "tdk", icon: "layers", key: "url", placeholder: "https://www.example.com", desc: "获取网页的 Title、Description、Keywords 与 favicon" },
+    { id: 8, group: "站点分析", name: "站点信息", slug: "site-info", icon: "globe", key: "host", placeholder: "www.example.com", desc: "采集标题、DNS、IP 属地、证书、备案与 Whois" },
+    { id: 2, group: "网络", name: "IP 属地", slug: "ip", icon: "zap", key: "ip", placeholder: "223.5.5.5 或 https://example.com", desc: "查询 IP 或域名的地理位置与运营商（支持带 http/https 的完整地址）" },
+    { id: 3, group: "网络", name: "DNS 查询", slug: "dns", icon: "server", key: "host", placeholder: "www.example.com", desc: "使用本地与公共 DNS 解析域名，对比解析结果与耗时" },
+    { id: 6, group: "网络", name: "在线 Ping", slug: "ping", icon: "activity", key: "ip", placeholder: "223.5.5.5 或 https://example.com", desc: "连续发起 4 次 ICMP 探测（支持 IP、域名与完整 URL）" },
+    { id: 9, group: "网络", name: "端口扫描", slug: "portscan", icon: "server", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP/UDP 端口扫描（connect 探测），支持指定在线探针从该节点的网络发起" },
+    { id: 10, group: "网络", name: "MAC 地址扫描", slug: "macscan", icon: "activity", key: "target", placeholder: "192.168.1.0/24 或 192.168.1.10", desc: "扫描执行节点所在局域网，读取 ARP/邻居表得到 IP → MAC；支持指定在线探针" },
+    { id: 11, group: "网络", name: "半开扫描（SYN）", slug: "syn", icon: "shield", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP SYN 半开扫描：不完成握手，按 SYN-ACK/RST 判断端口状态；需要 Linux 执行节点与 root/CAP_NET_RAW" },
+    { id: 4, group: "域名与证书", name: "Whois", slug: "whois", icon: "search", key: "host", placeholder: "example.com", desc: "查询域名注册信息与 IANA 根服务器响应" },
+    { id: 5, group: "域名与证书", name: "ICP备案号提取", slug: "icp", icon: "book", key: "host", placeholder: "example.com", desc: "抓取网站页面并从页脚提取 ICP 备案号，同时提取公司信息与联系方式" },
+    { id: 7, group: "域名与证书", name: "SSL 证书", slug: "ssl", icon: "shield", key: "url", placeholder: "https://www.example.com", desc: "获取证书有效期、颁发者、算法与备用域名" },
 ];
 
-const API = {
-    1: function (v) { return "/api/tool/website/tdki?url=" + encodeURIComponent(v); },
+// toolIdFromSlug 把 /tool/<slug> 的 slug 换成工具 ID。
+// 侧栏每个工具是独立 URL，页面不再有内部工具列表，slug 是唯一入口。
+function toolIdFromSlug(slug) {
+    const hit = TOOLS.filter(function (t) { return t.slug === (slug || "").trim(); })[0];
+    return hit ? hit.id : 1;
+}
+
+const API = {    1: function (v) { return "/api/tool/website/tdki?url=" + encodeURIComponent(v); },
     2: function (v) { return "/api/tool/ip?ip=" + encodeURIComponent(v); },
     3: function (v) { return "/api/tool/nsLookUp/all?host=" + encodeURIComponent(v); },
     4: function (v) { return "/api/tool/whois?host=" + encodeURIComponent(v); },
@@ -76,7 +82,8 @@ const app = createApp({
         return {
             mail: Mail,
             tools: TOOLS,
-            active: 1,
+            // active 由当前 URL（/tool/<slug>）决定；未知 slug 落到 TDK
+            active: toolIdFromSlug(window.__WM_TOOL__),
             params: { 1: "", 2: "", 3: "", 4: "", 5: "", 6: "", 7: "", 8: "", 9: "", 10: "", 11: "" },
             icpDeep: false,
             result: {},
@@ -141,15 +148,6 @@ const app = createApp({
     computed: {
         current() {
             return this.tools.find(function (t) { return t.id === this.active; }, this) || this.tools[0];
-        },
-        groups() {
-            const names = [];
-            const map = {};
-            this.tools.forEach(function (t) {
-                if (!map[t.group]) { map[t.group] = []; names.push(t.group); }
-                map[t.group].push(t);
-            });
-            return names.map(function (n) { return { name: n, tools: map[n] }; });
         },
         dnsSummary() {
             const r = this.result[3] || {};

@@ -180,6 +180,20 @@ input, select, textarea { font: inherit; color: inherit; }
   padding: 0 5px; border-radius: 4px; background: var(--bg-hover); color: var(--text-3);
 }
 .nav-count.danger { background: var(--danger-soft); color: var(--danger); }
+
+/* 可折叠子分组：工具按 站点分析 / 网络 / 域名与证书 三类挂在侧栏 */
+.nav-sub { margin: 2px 0 4px; }
+.nav-sub-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 24px;
+  padding: 0 10px; background: none; border: 0; border-radius: 5px; cursor: pointer;
+  color: var(--text-3); font-size: 10.5px; letter-spacing: .04em; text-align: left;
+}
+.nav-sub-head:hover { color: var(--text); background: var(--bg-subtle); }
+.nav-sub-head .chev { margin-left: auto; transition: transform .15s ease; }
+.nav-sub.collapsed .nav-sub-head .chev { transform: rotate(-90deg); }
+.nav-sub.collapsed .nav-sub-body { display: none; }
+.nav-item.sub { height: calc(var(--d-nav-h) - 3px); padding-left: 24px; font-size: 12px; }
+.nav-item.sub span { overflow: hidden; text-overflow: ellipsis; }
 .nav-soon {
   margin-left: auto; font-size: 10px; color: var(--text-3);
   border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; line-height: 15px;
@@ -754,7 +768,7 @@ a.status:hover, a.tag:hover { opacity: .82; }
    工具页
    ========================================================================== */
 
-.tool-shell { display: grid; grid-template-columns: 222px minmax(0, 1fr); gap: var(--d-gap); align-items: start; }
+.tool-shell { display: block; }
 .tool-nav { padding: 8px; }
 .tool-group-label { font-size: 10.5px; color: var(--text-3); padding: 7px 8px 4px; letter-spacing: .04em; }
 .tool-link {
@@ -1218,6 +1232,10 @@ textarea.input.code {
   .nav-label, .nav-item span, .brand-name, .brand-ver, .side-user-t, .nav-soon { display: none; }
   .nav-item { justify-content: center; padding: 0; }
   .nav-count { position: absolute; top: 2px; right: 4px; font-size: 9px; padding: 0 3px; }
+  /* 窄屏下工具子分组没有文字，直接展开成图标列，点分组标题没有意义 */
+  .nav-sub-head { display: none; }
+  .nav-sub.collapsed .nav-sub-body { display: block; }
+  .nav-item.sub { padding-left: 0; }
   .topbar, .viewport { margin-left: 64px; width: calc(100% - 64px); }
   .tool-shell, .req-shell { grid-template-columns: 1fr; height: auto; }
   .req-side { display: flex; max-height: 220px; }

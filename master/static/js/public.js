@@ -259,6 +259,49 @@ const UI = {
 
     shortHost(url) {
         return String(url || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    },
+
+    /* initNav 侧栏初始化：
+       1. 工具分组的折叠状态记在本地，刷新后保持；
+       2. 工具入口是独立 URL（/tool/xxx），按 pathname 高亮当前工具，
+          并在进入某个工具时自动展开它所在的分组。 */
+    initNav() {
+        const KEY = 'wm.nav.collapsed';
+        let collapsed = [];
+        try { collapsed = JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (e) { collapsed = []; }
+
+        const groups = document.querySelectorAll('.nav-sub');
+        if (!groups.length) return;
+
+        function save() {
+            const list = [];
+            groups.forEach(function (g) { if (g.classList.contains('collapsed')) list.push(g.getAttribute('data-sub')); });
+            try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { }
+        }
+
+        groups.forEach(function (g) {
+            const name = g.getAttribute('data-sub');
+            if (collapsed.indexOf(name) !== -1) g.classList.add('collapsed');
+            const head = g.querySelector('[data-toggle]');
+            if (!head) return;
+            head.addEventListener('click', function () {
+                g.classList.toggle('collapsed');
+                save();
+            });
+        });
+
+        // 当前工具高亮：按 pathname 精确匹配（去掉尾斜杠）
+        const path = location.pathname.replace(/\/+$/, '');
+        document.querySelectorAll('[data-nav-match]').forEach(function (a) {
+            const href = (a.getAttribute('href') || '').replace(/\/+$/, '');
+            if (href !== path) return;
+            a.classList.add('on');
+            const sub = a.closest('.nav-sub');
+            if (sub && sub.classList.contains('collapsed')) {
+                sub.classList.remove('collapsed');
+                save();
+            }
+        });
     }
 };
 
@@ -320,6 +363,7 @@ document.addEventListener('DOMContentLoaded', function () {
         b.classList.toggle('on', b.getAttribute('data-accent') === accent);
     });
     UI.setDensity(document.documentElement.getAttribute('data-density') || 'cozy');
+    UI.initNav();
 
     // 所有页面统一初始化侧栏/顶栏徽标，避免只有首页/站点页才有数字
     new Utils().AjaxGet('/api/nav/counts', function (data) {

@@ -11,17 +11,8 @@
             </div>
         </div>
 
+        <!-- 工具入口在左侧全局侧栏（/tool/<slug>），页面内不再有第二个侧栏 -->
         <div class="tool-shell">
-            <div class="panel tool-nav">
-                <div v-for="g in groups" :key="g.name">
-                    <div class="tool-group-label">{{ g.name }}</div>
-                    <div class="tool-link" v-for="t in g.tools" :key="t.id"
-                         :class="{on: active === t.id}" @click="select(t.id)">
-                        <svg class="icon"><use :href="'#i-' + t.icon"/></svg>{{ t.name }}
-                    </div>
-                </div>
-            </div>
-
             <div class="panel">
                 <div class="tool-head">
                     <div>
@@ -652,5 +643,6 @@
 </body>
 {[ template "__js__.html" . ]}
 <script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
+<script>window.__WM_TOOL__ = "{[ .tool ]}";</script>
 <script src="/static/js/tool.js?v={[ .TimeStamp ]}"></script>
 {[ template "__end__.html" . ]}

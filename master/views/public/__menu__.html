@@ -30,11 +30,70 @@
         </a>
     </div>
 
+    <!-- 工具：每个工具一个独立入口，分组可折叠（状态记在本地） -->
     <div class="nav-group">
         <div class="nav-label">工具</div>
-        <a class="nav-item {[ if eq .nav "tool" ]}on{[ end ]}" href="/tool" title="在线工具">
-            <svg class="icon"><use href="#i-zap"/></svg><span>在线工具</span>
-        </a>
+
+        <div class="nav-sub" data-sub="analysis">
+            <button type="button" class="nav-sub-head" data-toggle="analysis">
+                <span>站点分析</span>
+                <svg class="icon sm chev"><use href="#i-chevron-d"/></svg>
+            </button>
+            <div class="nav-sub-body">
+                <a class="nav-item sub" href="/tool/tdk" data-nav-match title="TDK 与图标">
+                    <svg class="icon"><use href="#i-layers"/></svg><span>TDK 与图标</span>
+                </a>
+                <a class="nav-item sub" href="/tool/site-info" data-nav-match title="站点信息">
+                    <svg class="icon"><use href="#i-globe"/></svg><span>站点信息</span>
+                </a>
+            </div>
+        </div>
+
+        <div class="nav-sub" data-sub="network">
+            <button type="button" class="nav-sub-head" data-toggle="network">
+                <span>网络</span>
+                <svg class="icon sm chev"><use href="#i-chevron-d"/></svg>
+            </button>
+            <div class="nav-sub-body">
+                <a class="nav-item sub" href="/tool/ip" data-nav-match title="IP 属地">
+                    <svg class="icon"><use href="#i-zap"/></svg><span>IP 属地</span>
+                </a>
+                <a class="nav-item sub" href="/tool/dns" data-nav-match title="DNS 查询">
+                    <svg class="icon"><use href="#i-server"/></svg><span>DNS 查询</span>
+                </a>
+                <a class="nav-item sub" href="/tool/ping" data-nav-match title="在线 Ping">
+                    <svg class="icon"><use href="#i-activity"/></svg><span>在线 Ping</span>
+                </a>
+                <a class="nav-item sub" href="/tool/portscan" data-nav-match title="端口扫描">
+                    <svg class="icon"><use href="#i-server"/></svg><span>端口扫描</span>
+                </a>
+                <a class="nav-item sub" href="/tool/macscan" data-nav-match title="MAC 地址扫描">
+                    <svg class="icon"><use href="#i-activity"/></svg><span>MAC 地址扫描</span>
+                </a>
+                <a class="nav-item sub" href="/tool/syn" data-nav-match title="半开扫描（TCP SYN）">
+                    <svg class="icon"><use href="#i-shield"/></svg><span>半开扫描（SYN）</span>
+                </a>
+            </div>
+        </div>
+
+        <div class="nav-sub" data-sub="domain">
+            <button type="button" class="nav-sub-head" data-toggle="domain">
+                <span>域名与证书</span>
+                <svg class="icon sm chev"><use href="#i-chevron-d"/></svg>
+            </button>
+            <div class="nav-sub-body">
+                <a class="nav-item sub" href="/tool/whois" data-nav-match title="Whois">
+                    <svg class="icon"><use href="#i-search"/></svg><span>Whois</span>
+                </a>
+                <a class="nav-item sub" href="/tool/icp" data-nav-match title="ICP备案号提取">
+                    <svg class="icon"><use href="#i-book"/></svg><span>ICP备案号提取</span>
+                </a>
+                <a class="nav-item sub" href="/tool/ssl" data-nav-match title="SSL 证书">
+                    <svg class="icon"><use href="#i-shield"/></svg><span>SSL 证书</span>
+                </a>
+            </div>
+        </div>
+
         <a class="nav-item {[ if eq .nav "monitor" ]}on{[ end ]}" href="/monitor" title="探针">
             <svg class="icon"><use href="#i-server"/></svg><span>探针</span>
         </a>
