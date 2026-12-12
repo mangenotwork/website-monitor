@@ -364,6 +364,8 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     UI.setDensity(document.documentElement.getAttribute('data-density') || 'cozy');
     UI.initNav();
+    // 全局关键词配置体积很小，首屏就拉一次，打开「邮件与通知」时直接可用
+    Mail.keywordGet();
 
     // 所有页面统一初始化侧栏/顶栏徽标，避免只有首页/站点页才有数字
     new Utils().AjaxGet('/api/nav/counts', function (data) {
@@ -1209,6 +1211,7 @@ function newAlertDetail() {
             if (!this.data) return 'neutral';
             if (this.data.alertType === 'recovery') return 'ok';
             if (this.data.alertType === 'probe') return 'warn';
+            if (this.data.alertType === 'keyword') return 'warn';
             if (this.data.alertType === 'timeout' || this.data.alertType === 'code' || this.data.alertType === 'err') return 'danger';
             return 'warn';
         },
@@ -1217,7 +1220,8 @@ function newAlertDetail() {
             if (!this.data) return '';
             const m = {
                 timeout: '超时', code: '状态码', err: '请求失败',
-                ssl: '证书', slow: '慢响应', probe: '探针', recovery: '恢复'
+                ssl: '证书', slow: '慢响应', probe: '探针', recovery: '恢复',
+                keyword: '正文关键词',
             };
             return m[this.data.alertType] || (this.data.alertType || '异常');
         },
@@ -1228,6 +1232,7 @@ function newAlertDetail() {
 
             if (this.data.alertType === 'recovery') return 'ok-text';
             if (this.data.alertType === 'probe') return 'warn-text';
+            if (this.data.alertType === 'keyword') return 'warn-text';
 
             const msg = this.data.msg || '';
             if (msg.indexOf('证书') !== -1) return 'warn-text';
@@ -1310,6 +1315,17 @@ let Mail = Vue.reactive({
     webhookTestResult: null,
     webhookTesting: false,
     webhookSaving: false,
+
+    // 全局正文关键词：内置词库分组 + 全局追加词 + 新站点默认开关
+    keyword: {
+        confApi: "/api/keyword/conf",
+        groups: [],
+        enabledGroups: [],
+        extraWordsText: "",
+        defaultOnNewSite: true,
+        saving: false,
+        loaded: false,
+    },
 
     toListJoin: function (toList) {
         return Array.isArray(toList) ? toList.join(";") : toList;
@@ -1460,6 +1476,58 @@ let Mail = Vue.reactive({
         new Utils().AjaxPost(this.sendApi, this.param, function (data) {
             UI.toast(data.msg || '');
             if (data.code === 0) self.getInfo();
+        });
+    },
+
+    /* ---------- 全局正文关键词 ---------- */
+
+    // keywordGet 拉取全局关键词配置与内置词库目录（只拉一次，弹窗复用）
+    keywordGet: function (force) {
+        const self = this;
+        if (self.keyword.loaded && !force) return;
+        new Utils().AjaxGet(self.keyword.confApi, function (data) {
+            if (data.code !== 0 || !data.data) return;
+            const conf = data.data.conf || {};
+            self.keyword.groups = data.data.groups || [];
+            self.keyword.enabledGroups = conf.enabledGroups || [];
+            self.keyword.extraWordsText = (conf.extraWords || []).join("\n");
+            self.keyword.defaultOnNewSite = conf.defaultOnNewSite !== false;
+            self.keyword.loaded = true;
+        });
+    },
+
+    // keywordToggleGroup 勾选/取消一个内置分组
+    keywordToggleGroup: function (id) {
+        const list = this.keyword.enabledGroups || [];
+        const idx = list.indexOf(id);
+        if (idx >= 0) list.splice(idx, 1);
+        else list.push(id);
+        this.keyword.enabledGroups = list;
+    },
+
+    // keywordSave 保存全局关键词配置
+    keywordSave: function () {
+        const self = this;
+        if (self.keyword.saving) return;
+        self.keyword.saving = true;
+
+        const words = [];
+        String(self.keyword.extraWordsText || "").split(/[\n,，、]/).forEach(function (raw) {
+            const w = raw.trim();
+            if (w) words.push(w);
+        });
+
+        new Utils().AjaxPost(self.keyword.confApi, {
+            enabledGroups: self.keyword.enabledGroups || [],
+            extraWords: words,
+            defaultOnNewSite: !!self.keyword.defaultOnNewSite,
+        }, function (data) {
+            self.keyword.saving = false;
+            UI.toast(data.msg || '');
+            if (data.code === 0) self.keywordGet(true);
+        }, function () {
+            self.keyword.saving = false;
+            UI.toast('保存失败，请稍后重试');
         });
     }
 });

@@ -1,6 +1,7 @@
 package udpServer
 
 import (
+	"encoding/json"
 	"sync/atomic"
 
 	"github.com/mangenotwork/common/conf"
@@ -9,6 +10,7 @@ import (
 	udp "github.com/mangenotwork/udp_comm"
 	"website-monitor/master/constname"
 	"website-monitor/master/dao"
+	"website-monitor/master/entity"
 )
 
 const (
@@ -146,29 +148,47 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 	// 写日志
 	mLogDao.Write(mLog.HostId, mLogStr)
 
+	// 正文关键词命中属于「内容异常」而不是「可用性异常」：
+	// 不进入 Health 状态机（站点可能完全是 200 正常响应的错误页），
+	// 改为走二级报警通道（连续 N 次确认 + 冷却 + 抖动窗口）。
+	isKeyword := mLog.AlertType == constname.AlertTypeKeyword
+	extractKeywordHit(mLog)
+
 	if mLog.UriType == constname.URIHealth {
-		// Health 决定站点当前状态；连续 N 次失败才报警、连续 M 次正常才恢复；
-		// 抖动窗口内的重复异常只写记录、不发通知。
-		_, decision := dao.UpdateHealthStatus(mLog)
-		if decision.Alert {
-			mLog.ConfirmCount = decision.Consecutive
-			mLog.RepeatCount = decision.Repeat
-			if dao.OpenHealthAlert(mLog.HostId) {
-				if decision.Quiet {
-					dao.AddAlertQuiet(mLog)
-				} else {
-					dao.AddAlert(mLog)
+		if !isKeyword {
+			// Health 决定站点当前状态；连续 N 次失败才报警、连续 M 次正常才恢复；
+			// 抖动窗口内的重复异常只写记录、不发通知。
+			_, decision := dao.UpdateHealthStatus(mLog)
+			if decision.Alert {
+				mLog.ConfirmCount = decision.Consecutive
+				mLog.RepeatCount = decision.Repeat
+				if dao.OpenHealthAlert(mLog.HostId) {
+					if decision.Quiet {
+						dao.AddAlertQuiet(mLog)
+					} else {
+						dao.AddAlert(mLog)
+					}
 				}
 			}
-		}
-		if decision.Recover && dao.CloseHealthAlertIfAllUp(mLog.HostId) {
-			dao.AddRecoveryAlert(mLog)
+			if decision.Recover && dao.CloseHealthAlertIfAllUp(mLog.HostId) {
+				dao.AddRecoveryAlert(mLog)
+			}
+			// Health 成功样本不会进入二级报警计数，但站点恢复正常时
+			// 必须把「正文关键词」通道的连续计数一起复位，否则会一直累计。
+			if mLog.LogType != constname.LogTypeAlert {
+				dao.ResetSecondaryAlert(mLog)
+			}
+		} else {
+			// 跳过状态机时仍要记录“探针确实在上报”，否则内置探针会误判外部探针失联
+			dao.TouchHealthReport(mLog)
 		}
 		dao.CheckCertificateAlert(mLog)
-		return
+		if !isKeyword {
+			return
+		}
 	}
 
-	// Random / Point / Probe：连续 N 次确认 + 冷却 + 抖动窗口。
+	// Random / Point / Probe / 关键词：连续 N 次确认 + 冷却 + 抖动窗口。
 	// 成功（passed）日志也走一遍，用于复位确认计数、记录恢复时间。
 	emit, quiet, confirm, repeat := dao.ShouldEmitSecondaryAlert(mLog)
 	if mLog.LogType == constname.LogTypeAlert && emit {
@@ -180,6 +200,26 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 			dao.AddAlert(mLog)
 		}
 	}
+}
+
+// extractKeywordHit 从 metrics JSON 里解出关键词命中信息。
+// 放在 metrics 里而不是新增日志字段：日志行字段个数不变，老探针上报仍按原格式解析。
+func extractKeywordHit(mLog *entity.MonitorLog) {
+	if mLog.AlertType != constname.AlertTypeKeyword {
+		return
+	}
+	if mLog.Metrics == "" {
+		return
+	}
+	metrics := &entity.RequestMetrics{}
+	if err := json.Unmarshal([]byte(mLog.Metrics), metrics); err != nil {
+		return
+	}
+	if metrics.Keyword == nil {
+		return
+	}
+	mLog.Keyword = metrics.Keyword.Word
+	mLog.KeywordSnippet = metrics.Keyword.Snippet
 }
 
 // StressRse 压力测试结果处理（预留）。

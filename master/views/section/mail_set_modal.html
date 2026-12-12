@@ -122,6 +122,37 @@
                         </button>
                     </div>
                 </div>
+
+                <div class="form-section" style="margin-top:14px;margin-bottom:0">
+                    <div class="st">正文关键词</div>
+                    <div class="hint" style="margin-bottom:8px">
+                        站点开启「正文关键词报警」后，页面正文出现下列词即报警（还要经过连续 N 次确认）。
+                        只启用误报风险低的分组；收录的是完整短语而非裸状态码，避免命中 JS 与数字串。
+                    </div>
+                    <div class="check-row" style="margin-top:0;gap:14px;flex-wrap:wrap">
+                        <label v-for="g in mail.keyword.groups" :key="g.id" :title="g.desc">
+                            <input class="cb" type="checkbox" :checked="(mail.keyword.enabledGroups || []).indexOf(g.id) >= 0"
+                                   @change="mail.keywordToggleGroup(g.id)">
+                            {{ g.name }}
+                            <span class="muted">（{{ g.words.length }} 词）</span>
+                        </label>
+                    </div>
+                    <div class="field full" style="margin-top:10px">
+                        <label>全局追加词 <span class="muted">每行一个，对所有开启该功能的站点生效</span></label>
+                        <textarea class="input" rows="3" v-model="mail.keyword.extraWordsText"
+                                  placeholder="例如：系统繁忙请稍后再试"></textarea>
+                    </div>
+                    <div class="field full">
+                        <label class="check-row" style="margin:0">
+                            <span><input class="cb" type="checkbox" v-model="mail.keyword.defaultOnNewSite"> 新建站点默认开启正文关键词报警</span>
+                        </label>
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
+                        <button type="button" class="btn primary sm" :disabled="mail.keyword.saving" @click="mail.keywordSave()">
+                            {{ mail.keyword.saving ? '保存中…' : '保存关键词配置' }}
+                        </button>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>

@@ -16,7 +16,7 @@ const app = createApp({
                 list: [],
                 total: 0,
                 unread: 0,
-                counts: { all: 0, unread: 0, timeout: 0, code: 0 },
+                counts: { all: 0, unread: 0, timeout: 0, code: 0, keyword: 0 },
                 hosts: [],
                 page: 1,
                 size: 100,
@@ -107,7 +107,7 @@ const app = createApp({
                 t.alerts.list = reset ? list : t.alerts.list.concat(list);
                 t.alerts.total = d.count || 0;
                 t.alerts.unread = d.unread || 0;
-                t.alerts.counts = d.counts || { all: 0, unread: 0, timeout: 0, code: 0 };
+                t.alerts.counts = d.counts || { all: 0, unread: 0, timeout: 0, code: 0, keyword: 0 };
                 t.alerts.hosts = d.hosts || [];
                 t.alerts.hasMore = !!d.hasMore;
                 if (t.alerts.hasMore) t.alerts.page += 1;

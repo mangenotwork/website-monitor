@@ -26,6 +26,10 @@ type MonitorLog struct {
 	// 降噪相关：本次报警的连续确认次数与抖动重复次数（内存态，不写进管道日志行）
 	ConfirmCount int
 	RepeatCount  int
+
+	// 正文关键词命中（由 metrics 里的 keyword 字段解出）
+	Keyword        string
+	KeywordSnippet string
 }
 
 // RequestMetrics 与探针上报的 metrics JSON 对应
@@ -41,4 +45,6 @@ type RequestMetrics struct {
 	TLSVersion string `json:"tlsVersion"`
 	Proto      string `json:"proto"`
 	ErrorKind  string `json:"errorKind,omitempty"`
+	// Keyword 正文关键词命中信息，跟着 metrics 一起上报（老探针没有该字段）
+	Keyword *KeywordHit `json:"keyword,omitempty"`
 }

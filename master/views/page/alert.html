@@ -22,6 +22,7 @@
                 <button type="button" :class="{on: seg === 'unread'}" @click="setSeg('unread')">未读<span class="count">{{ counts.unread }}</span></button>
                 <button type="button" :class="{on: seg === 'timeout'}" @click="setSeg('timeout')">超时/慢响应<span class="count">{{ counts.timeout }}</span></button>
                 <button type="button" :class="{on: seg === 'code'}" @click="setSeg('code')">状态码<span class="count">{{ counts.code }}</span></button>
+                <button type="button" :class="{on: seg === 'keyword'}" @click="setSeg('keyword')">正文关键词<span class="count">{{ counts.keyword || 0 }}</span></button>
             </div>
 
             <select class="input" style="width:180px" v-model="hostFilter" @change="onHostChange">

@@ -128,6 +128,38 @@
                         <span>响应状态码 400 / 404 / 5xx 默认触发报警；扫描类检查发现的问题也会发送通知邮件。</span>
                     </div>
                 </div>
+
+                <div class="form-section" style="margin-bottom:0">
+                    <div class="st">正文关键词</div>
+                    <div class="form-grid">
+                        <div class="field full">
+                            <label class="check-row" style="margin-top:2px">
+                                <input class="cb" type="checkbox" v-model="editWebsiteConf.alarmRule.keywordAlert">
+                                启用正文关键词报警
+                            </label>
+                            <div class="hint">
+                                页面正文出现「数据库错误 / 系统异常 / 500 Internal Server Error」等词时报警。
+                                只匹配可见文本（不含 JS、样式、标签），并经过连续 N 次确认。
+                            </div>
+                        </div>
+                        <div class="field full" v-if="editWebsiteConf.alarmRule.keywordAlert">
+                            <label>自定义敏感词 <span class="muted">每行一个，与内置词库取并集</span></label>
+                            <textarea class="input" rows="3" v-model="editWebsiteConf.keywordText"
+                                      placeholder="例如：库存不足&#10;当前排队人数过多"></textarea>
+                        </div>
+                        <div class="field full" v-if="editWebsiteConf.alarmRule.keywordAlert">
+                            <label>例外词 <span class="muted">页面同时包含这些词就不报警</span></label>
+                            <textarea class="input" rows="2" v-model="editWebsiteConf.keywordExceptText"
+                                      placeholder="例如：错误码说明&#10;什么是系统异常"></textarea>
+                            <div class="hint">用于错误码文档、帮助中心、监控类页面，避免把「介绍异常」当成「发生异常」。</div>
+                        </div>
+                        <div class="field" v-if="editWebsiteConf.alarmRule.keywordAlert">
+                            <label>命中次数阈值</label>
+                            <input type="number" class="input" v-model="editWebsiteConf.alarmRule.keywordMinHits" min="1" max="20">
+                            <div class="hint">同一词出现 N 次才算命中，默认 1。</div>
+                        </div>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn secondary" data-bs-dismiss="modal">取消</button>

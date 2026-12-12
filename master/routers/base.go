@@ -68,8 +68,8 @@ func Page() {
 	pg.GET("/sites", handler.SitesPage)
 	pg.GET("/monitor", handler.MonitorPage)
 	pg.GET("/alert", handler.AlertPage)
-	pg.GET("/tool", handler.ToolPage)                                              // 兼容旧地址：跳转到默认工具
-	pg.GET("/tool/:tool", handler.ToolPageBySlug)                                 // 单个在线工具（独立 URL）
+	pg.GET("/tool", handler.ToolPage)             // 兼容旧地址：跳转到默认工具
+	pg.GET("/tool/:tool", handler.ToolPageBySlug) // 单个在线工具（独立 URL）
 	pg.GET("/test/api", handler.TestAPIPage)
 	pg.GET("/test/stress", handler.TestStressPage)
 	pg.GET("/test/penetration", handler.TestPenetrationPage)
@@ -146,6 +146,8 @@ func API() {
 	api.GET("/iploc/preset", ginHelper.Handle(handler.IPLocPreset))                    // 厂商预设
 	api.POST("/iploc/test", ginHelper.Handle(handler.IPLocTest))                       // 联调测试
 	api.GET("/iploc/meta", ginHelper.Handle(handler.IPLocMeta))                        // 来源与内置库信息
+	api.GET("/keyword/conf", ginHelper.Handle(handler.KeywordConfGet))                 // 全局正文关键词配置 + 内置词库目录
+	api.POST("/keyword/conf", ginHelper.Handle(handler.KeywordConfSave))               // 保存全局正文关键词配置
 	api.POST("/iploc/cache/clear", ginHelper.Handle(handler.IPLocCacheClear))          // 清空缓存
 	api.GET("/tool/website/tdki", ginHelper.Handle(handler.GetWebSiteTDKI))            // 获取网站的T, D, K, 图标
 	api.GET("/tool/website/collectInfo", ginHelper.Handle(handler.CollectWebSite))     // 采集网站信息

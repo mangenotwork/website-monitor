@@ -32,6 +32,14 @@ var (
 	DefaultRecoverN      int64 = 2   // 连续恢复确认次数
 	DefaultWarmupSec     int64 = 60  // 启动宽限（秒）
 	DefaultFlapWindowSec int64 = 600 // 抖动窗口（秒）
+
+	// 正文关键词相关默认值
+	DefaultKeywordMinHits  int64 = 1              // 同一词命中次数阈值
+	DefaultKeywordSampleKB int64 = 256            // 只读响应体前 N KB 做匹配
+	KeywordSampleMaxKB     int64 = 1024           // 采样上限，超过则截断为上限
+	KeywordSnippetRunes          = 40             // 命中片段前后各取多少字
+	KeywordMaxWords              = 200            // 单站点最多生效词数，防止暴力匹配
+	KeywordConfKeyName           = "keyword_conf" // 全局关键词配置的存储键
 )
 
 // notice 通知相关
@@ -65,6 +73,7 @@ const (
 	AlertTypeProbe    = "probe"
 	AlertTypeRecovery = "recovery"
 	AlertTypeSSL      = "ssl"
+	AlertTypeKeyword  = "keyword" // 正文命中敏感词（内容异常，不改变站点可用性状态）
 )
 
 // mail

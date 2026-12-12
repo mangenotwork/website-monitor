@@ -220,6 +220,8 @@ func alertTypeOf(v *entity.AlertData) string {
 	case strings.Contains(v.Msg, "响应时间超过"):
 		// 慢响应在探针侧也归为 timeout 类型
 		return constname.AlertTypeTimeout
+	case strings.Contains(v.Msg, "正文命中敏感词"):
+		return constname.AlertTypeKeyword
 	case strings.Contains(v.Msg, "状态码"):
 		return constname.AlertTypeCode
 	case strings.Contains(v.Msg, "请求失败"):
@@ -236,7 +238,7 @@ func alertTypeOf(v *entity.AlertData) string {
 func (a *alertDao) Page(page, size int, filter AlertFilter) (*AlertPageData, error) {
 	out := &AlertPageData{
 		List:   make([]*entity.AlertData, 0),
-		Counts: map[string]int{"all": 0, "unread": 0, "timeout": 0, "code": 0},
+		Counts: map[string]int{"all": 0, "unread": 0, "timeout": 0, "code": 0, "keyword": 0},
 		Hosts:  make([]AlertHost, 0),
 	}
 
@@ -266,6 +268,8 @@ func (a *alertDao) Page(page, size int, filter AlertFilter) (*AlertPageData, err
 				out.Counts["timeout"]++
 			case constname.AlertTypeCode:
 				out.Counts["code"]++
+			case constname.AlertTypeKeyword:
+				out.Counts["keyword"]++
 			}
 			hostMap[v.HostId] = v.Host
 
@@ -319,6 +323,10 @@ func matchAlert(v *entity.AlertData, filter AlertFilter, kw string) bool {
 }
 
 func matchAlertSeg(v *entity.AlertData, seg string) bool {
+	// 老数据 alertType 可能为空，先按消息内容兜底识别
+	if v.AlertType == "" {
+		v.AlertType = alertTypeOf(v)
+	}
 	switch seg {
 	case "unread":
 		return v.Read == 0
@@ -326,6 +334,8 @@ func matchAlertSeg(v *entity.AlertData, seg string) bool {
 		return v.AlertType == constname.AlertTypeTimeout
 	case "code":
 		return v.AlertType == constname.AlertTypeCode
+	case "keyword":
+		return v.AlertType == constname.AlertTypeKeyword
 	}
 	return true
 }
@@ -764,6 +774,8 @@ func addAlert(mLog *entity.MonitorLog, notify bool) {
 		Read:            0,
 		ConfirmCount:    mLog.ConfirmCount,
 		RepeatCount:     mLog.RepeatCount,
+		Keyword:         mLog.Keyword,
+		KeywordSnippet:  mLog.KeywordSnippet,
 	}
 
 	if err := new(alertDao).set(alert); err != nil {
@@ -781,7 +793,8 @@ func addAlert(mLog *entity.MonitorLog, notify bool) {
 
 	// 达到阈值才调用本函数；这里只发一次邮件，去重/冷却由状态与二级报警逻辑控制
 	switch mLog.AlertType {
-	case constname.AlertTypeErr, constname.AlertTypeCode, constname.AlertTypeTimeout, constname.AlertTypeSSL:
+	case constname.AlertTypeErr, constname.AlertTypeCode, constname.AlertTypeTimeout,
+		constname.AlertTypeSSL, constname.AlertTypeKeyword:
 		log.Info("发送报警邮件...")
 		NewMail().Send("监测报警通知!", NewAlertBody(mLog))
 	}

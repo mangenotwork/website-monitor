@@ -26,4 +26,8 @@ type AlertData struct {
 	// 降噪相关：连续确认次数与抖动窗口内的重复次数（老数据为 0）
 	ConfirmCount int `json:"confirmCount"`
 	RepeatCount  int `json:"repeatCount"`
+
+	// 正文关键词命中信息（alertType=keyword 时有值）
+	Keyword        string `json:"keyword,omitempty"`        // 命中的敏感词
+	KeywordSnippet string `json:"keywordSnippet,omitempty"` // 命中位置片段
 }

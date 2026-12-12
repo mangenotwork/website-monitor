@@ -133,6 +133,15 @@ func statusKey(hostID, probe string) string {
 	return hostID + "|" + probe
 }
 
+// TouchHealthReport 只记录探针上报时间，不参与状态判定。
+// 用于「跳过 Health 状态机但仍要证明探针在工作」的日志（如正文关键词命中）。
+func TouchHealthReport(mLog *entity.MonitorLog) {
+	if mLog == nil {
+		return
+	}
+	RecordHealthReport(mLog.HostId, probeName(mLog))
+}
+
 // RecordHealthReport 记录探针上报站点 Health 的时间。由 UDP 上报入口调用。
 func RecordHealthReport(hostID, probe string) {
 	if hostID == "" || probe == "" {
@@ -312,11 +321,17 @@ func ShouldEmitSecondaryAlert(mLog *entity.MonitorLog) (emit bool, quiet bool, c
 
 	// 同一 URI / 探针的确认状态跨报警类型共用：同一条链接换一种错误类型也算“同一个问题”，
 	// 这样恢复信号（passed 日志）能把计数与已开单状态一起复位。
-	key := mLog.HostId + "|" + mLog.UriType
+	baseKey := mLog.HostId + "|" + mLog.UriType
 	if mLog.UriType == constname.URIProbe {
-		key += "|" + probeName(mLog)
+		baseKey += "|" + probeName(mLog)
 	} else {
-		key += "|" + mLog.Uri
+		baseKey += "|" + mLog.Uri
+	}
+	// 关键词命中的确认计数单独一份：同一页面的「状态码报警」与「正文关键词」是两类问题，
+	// 各自累计、互不重置。恢复日志没有 alertType，所以下面会同时复位两条键。
+	key := baseKey
+	if mLog.AlertType == constname.AlertTypeKeyword {
+		key = constname.AlertTypeKeyword + "|" + baseKey
 	}
 
 	now := time.Now().Unix()
@@ -351,16 +366,49 @@ func ShouldEmitSecondaryAlert(mLog *entity.MonitorLog) (emit bool, quiet bool, c
 				st.NotifyAt = now
 			}
 		}
-	} else {
-		st.Count = 0
-		if st.Issued {
-			st.Issued = false
-			st.ClosedAt = now
-		}
+		_ = DB.Set(AlertConfirmTable, key, st)
+		return emit, quiet, st.Count, st.Repeat
 	}
 
-	_ = DB.Set(AlertConfirmTable, key, st)
-	return emit, quiet, st.Count, st.Repeat
+	// 非报警样本（passed 等）：复位本通道与另一通道的计数。
+	// 页面恢复正常时，无论之前开的是哪种单，都应该重新开始累计。
+	ResetSecondaryAlert(mLog)
+	return false, false, 0, 0
+}
+
+// ResetSecondaryAlert 只复位二级报警的连续确认计数（不复位通知冷却）。
+// 供「Health 阶段的成功样本」使用：这些样本不进二级计数，但必须让关键词通道重新累计。
+func ResetSecondaryAlert(mLog *entity.MonitorLog) {
+	if mLog == nil {
+		return
+	}
+
+	baseKey := mLog.HostId + "|" + mLog.UriType
+	if mLog.UriType == constname.URIProbe {
+		baseKey += "|" + probeName(mLog)
+	} else {
+		baseKey += "|" + mLog.Uri
+	}
+
+	now := time.Now().Unix()
+	for _, k := range []string{baseKey, constname.AlertTypeKeyword + "|" + baseKey} {
+		s := secondaryState{}
+		if err := DB.Get(AlertConfirmTable, k, &s); err != nil {
+			if !errors.Is(err, ISNULL) {
+				log.Error("读取报警确认状态失败: ", err)
+			}
+			continue
+		}
+		if s.Count == 0 && !s.Issued {
+			continue
+		}
+		s.Count = 0
+		if s.Issued {
+			s.Issued = false
+			s.ClosedAt = now
+		}
+		_ = DB.Set(AlertConfirmTable, k, s)
+	}
 }
 
 // OpenHealthAlert 同一站点只开一个 Health 报警，多探针同时失败时避免重复报警。

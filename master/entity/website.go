@@ -52,6 +52,12 @@ type WebsiteAlarmRule struct {
 	RecoverN      int64 `json:"recoverN"`      // 连续恢复确认次数，默认 2
 	WarmupSec     int64 `json:"warmupSec"`     // 启动宽限秒数，默认 60
 	FlapWindowSec int64 `json:"flapWindowSec"` // 抖动窗口秒数，默认 600
+
+	// 正文关键词报警（内容异常检测）
+	KeywordAlert   bool     `json:"keywordAlert"`   // 是否启用；老站点为 false，新站点由全局配置决定
+	Keywords       []string `json:"keywords"`       // 站点自定义词（与全局内置词库取并集）
+	KeywordExcepts []string `json:"keywordExcepts"` // 例外词：页面同时包含这些词就不报警
+	KeywordMinHits int64    `json:"keywordMinHits"` // 同一词命中次数阈值，默认 1
 }
 
 // WebsiteScanCheckUp 网站扫描检查内容

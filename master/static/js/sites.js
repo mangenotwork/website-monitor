@@ -1,6 +1,19 @@
 const { createApp } = Vue;
 const common = new Utils;
 
+// siteWordList 把多行/逗号文本拆成词表：去空白、去空项、去重。
+function siteWordList(text) {
+    const out = [];
+    const seen = {};
+    String(text || "").split(/[\n,，、]/).forEach(function (raw) {
+        const w = raw.trim();
+        if (!w || seen[w]) return;
+        seen[w] = true;
+        out.push(w);
+    });
+    return out;
+}
+
 const app = createApp({
     data() {
         const params = new URLSearchParams(location.search);
@@ -22,6 +35,9 @@ const app = createApp({
                 base: {},
                 alarmRule: {},
                 scanCheckUp: {},
+                // 词表在弹窗里用多行文本编辑，保存时再拆成数组
+                keywordText: "",
+                keywordExceptText: "",
             },
         }
     },
@@ -184,7 +200,10 @@ const app = createApp({
                 if (!rule.recoverN) rule.recoverN = 2;
                 if (!rule.warmupSec) rule.warmupSec = 60;
                 if (!rule.flapWindowSec) rule.flapWindowSec = 600;
+                if (!rule.keywordMinHits) rule.keywordMinHits = 1;
                 t.editWebsiteConf.alarmRule = rule;
+                t.editWebsiteConf.keywordText = (rule.keywords || []).join("\n");
+                t.editWebsiteConf.keywordExceptText = (rule.keywordExcepts || []).join("\n");
                 t.editWebsiteConf.scanCheckUp = data.data.scanCheckUp;
                 bootstrap.Modal.getOrCreateInstance(document.getElementById("setAlertModal")).show();
             }, function () {
@@ -218,6 +237,10 @@ const app = createApp({
                 recoverN: Number(t.editWebsiteConf.alarmRule.recoverN),
                 warmupSec: Number(t.editWebsiteConf.alarmRule.warmupSec),
                 flapWindowSec: Number(t.editWebsiteConf.alarmRule.flapWindowSec),
+                keywordAlert: !!t.editWebsiteConf.alarmRule.keywordAlert,
+                keywords: siteWordList(t.editWebsiteConf.keywordText),
+                keywordExcepts: siteWordList(t.editWebsiteConf.keywordExceptText),
+                keywordMinHits: Number(t.editWebsiteConf.alarmRule.keywordMinHits) || 1,
             };
             t.editWebsiteConf.busy = true;
             common.AjaxPost(t.editWebsiteConf.editApi(), param, function (data) {

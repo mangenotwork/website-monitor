@@ -50,6 +50,25 @@ type Website struct {
 	MonitorProbes           string `json:"monitorProbes"`
 	Created                 int64  `json:"created"`
 	WebsiteSlowResponseTime int    `json:"websiteSlowResponseTime"`
+
+	// 正文关键词报警（master 已把内置词库与站点自定义词合并后下发）
+	KeywordAlert   bool     `json:"keywordAlert"`
+	Keywords       []string `json:"keywords"`
+	KeywordExcepts []string `json:"keywordExcepts"`
+	KeywordMinHits int64    `json:"keywordMinHits"`
+}
+
+// keywordRule 把站点配置转成匹配规则。
+func (w *Website) keywordRule() *KeywordRule {
+	if !w.KeywordAlert {
+		return nil
+	}
+	return &KeywordRule{
+		Enabled: true,
+		Words:   w.Keywords,
+		Excepts: w.KeywordExcepts,
+		MinHits: int(w.KeywordMinHits),
+	}
 }
 
 // Assigned 判断当前探针是否负责该站点；为空表示全部探针。
@@ -358,7 +377,8 @@ func (item *WebsiteItem) MonitorPointUri(mLog *MonitorLog, pointUrl string) {
 func (item *WebsiteItem) checkUri(mLog *MonitorLog, uri, logPrefix string) {
 	log.Info(logPrefix, uri)
 
-	code, ms, metrics, err := request(uri)
+	rule := item.keywordRule()
+	code, ms, metrics, err := requestWithCapture(uri, rule.enabled())
 	mLog.Metrics = metrics
 
 	if err != nil {
@@ -409,8 +429,36 @@ func (item *WebsiteItem) checkUri(mLog *MonitorLog, uri, logPrefix string) {
 		return
 	}
 
+	// 正文关键词：页面能访问但内容显示"数据库错误/系统异常"时也要报警。
+	// 放在状态码与慢响应之后：状态码异常已经报警时不再重复。
+	if rule.enabled() && metrics != nil {
+		if hit := matchKeyword(metrics.ContentType, []byte(metrics.BodySample), rule); hit != nil {
+			metrics.Keyword = hit
+			// 采样内容用完即丢，不落日志、不进上报 JSON
+			metrics.BodySample = ""
+
+			mLog.LogType = LogTypeAlert
+			mLog.AlertType = AlertTypeKeyword
+			mLog.Msg = keywordAlertMsg(hit)
+			item.Put(item.mLogSerialize(mLog))
+			return
+		}
+	}
+
 	mLog.Msg = "passed"
 	item.Put(item.mLogSerialize(mLog))
+}
+
+// keywordAlertMsg 生成报警文案：命中词 + 片段，便于人工复核。
+func keywordAlertMsg(hit *KeywordHit) string {
+	msg := fmt.Sprintf("页面正文命中敏感词「%s」", hit.Word)
+	if hit.Count > 1 {
+		msg += fmt.Sprintf("（共 %d 处）", hit.Count)
+	}
+	if hit.Snippet != "" {
+		msg += "，片段：" + hit.Snippet
+	}
+	return msg
 }
 
 var WebsiteAllUrlData sync.Map

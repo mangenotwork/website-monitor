@@ -42,10 +42,18 @@ type WebsiteAddParam struct {
 	RecoverN      int64 `json:"recoverN"`
 	WarmupSec     int64 `json:"warmupSec"`
 	FlapWindowSec int64 `json:"flapWindowSec"`
+
+	// 正文关键词报警
+	KeywordAlert   bool     `json:"keywordAlert"`
+	Keywords       []string `json:"keywords"`
+	KeywordExcepts []string `json:"keywordExcepts"`
+	KeywordMinHits int64    `json:"keywordMinHits"`
 }
 
 func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
-	param := &WebsiteAddParam{}
+	// 先按「新站点默认值」初始化，再绑定请求体：
+	// 请求里没带 keywordAlert 时保留默认值，显式传 false 时会被覆盖（老带新=应用开关）。
+	param := &WebsiteAddParam{KeywordAlert: dao.KeywordConf().DefaultOnNewSite}
 	if err := c.GetPostArgs(param); err != nil {
 		return param, err
 	}
@@ -148,6 +156,16 @@ func analysisWebsiteAddParam(c *ginHelper.GinCtx) (*WebsiteAddParam, error) {
 	if param.FlapWindowSec == 0 {
 		param.FlapWindowSec = constname.DefaultFlapWindowSec
 	}
+
+	// 正文关键词：词表清洗；阈值范围校验
+	if err := checkRange("关键词命中次数阈值", param.KeywordMinHits, 1, 20); err != nil {
+		return param, err
+	}
+	if param.KeywordMinHits == 0 {
+		param.KeywordMinHits = constname.DefaultKeywordMinHits
+	}
+	param.Keywords = dao.NormalizeKeywordWords(param.Keywords)
+	param.KeywordExcepts = dao.NormalizeKeywordWords(param.KeywordExcepts)
 
 	return param, nil
 }
@@ -517,16 +535,46 @@ func AllWebsite(c *ginHelper.GinCtx) {
 			continue
 		}
 
-		data = append(data, &WebsiteDataOut{v, rule.WebsiteSlowResponseTime})
+		data = append(data, newWebsiteDataOut(v, rule))
 	}
 
 	c.APIOutPut(data, "")
 	return
 }
 
+// WebsiteDataOut 下发给探针的站点配置：站点基础信息 + 探针侧判定需要的规则字段。
 type WebsiteDataOut struct {
 	*entity.Website
 	WebsiteSlowResponseTime int64 `json:"websiteSlowResponseTime"`
+
+	// 正文关键词：内置词库与站点自定义词在这里合并好，探针不需要再关心词库来源
+	KeywordAlert   bool     `json:"keywordAlert"`
+	Keywords       []string `json:"keywords"`
+	KeywordExcepts []string `json:"keywordExcepts"`
+	KeywordMinHits int64    `json:"keywordMinHits"`
+}
+
+// newWebsiteDataOut 把站点与报警规则合并成下发结构。
+func newWebsiteDataOut(site *entity.Website, rule *entity.WebsiteAlarmRule) *WebsiteDataOut {
+	out := &WebsiteDataOut{
+		Website:        site,
+		KeywordMinHits: constname.DefaultKeywordMinHits,
+		KeywordExcepts: []string{},
+		Keywords:       []string{},
+	}
+	if rule != nil {
+		out.WebsiteSlowResponseTime = rule.WebsiteSlowResponseTime
+		out.KeywordAlert = rule.KeywordAlert
+		out.KeywordExcepts = rule.KeywordExcepts
+		if rule.KeywordMinHits > 0 {
+			out.KeywordMinHits = rule.KeywordMinHits
+		}
+		if rule.KeywordAlert {
+			builtin := dao.KeywordConf().EffectiveWords()
+			out.Keywords = dao.MergeKeywordWords(builtin, rule.Keywords)
+		}
+	}
+	return out
 }
 
 // GetWebsiteData 供探针拉取单个站点配置。
@@ -546,10 +594,7 @@ func GetWebsiteData(c *ginHelper.GinCtx) {
 		return
 	}
 
-	data := &WebsiteDataOut{
-		Website:                 website,
-		WebsiteSlowResponseTime: rule.WebsiteSlowResponseTime,
-	}
+	data := newWebsiteDataOut(website, rule)
 
 	c.APIOutPut(data, "")
 	return
@@ -586,6 +631,10 @@ func buildAlarmRule(hostID string, param *WebsiteAddParam) *entity.WebsiteAlarmR
 		RecoverN:                 param.RecoverN,
 		WarmupSec:                param.WarmupSec,
 		FlapWindowSec:            param.FlapWindowSec,
+		KeywordAlert:             param.KeywordAlert,
+		Keywords:                 param.Keywords,
+		KeywordExcepts:           param.KeywordExcepts,
+		KeywordMinHits:           param.KeywordMinHits,
 	}
 }
 

@@ -38,6 +38,7 @@ const (
 	AlertTypeCode    = "code"
 	AlertTypeTimeout = "timeout"
 	AlertTypeProbe   = "probe"
+	AlertTypeKeyword = "keyword" // 正文命中敏感词
 )
 
 var GlobalName = "监视器"
@@ -504,6 +505,17 @@ type RequestMetrics struct {
 	TLSVersion string `json:"tlsVersion"`
 	Proto      string `json:"proto"`
 	ErrorKind  string `json:"errorKind,omitempty"`
+
+	// 正文关键词：命中信息随 metrics 一起上报，避免改动日志行的字段个数。
+	Keyword *KeywordHit `json:"keyword,omitempty"`
+
+	// ContentType 响应内容类型，用于判断正文能否做关键词匹配。
+	ContentType string `json:"contentType,omitempty"`
+
+	// BodySample 是响应体前 keywordSampleBytes 的原始内容，只在内存里用于匹配，
+	// 序列化时不导出。
+	BodySample    string `json:"-"`
+	BodyTruncated bool   `json:"-"`
 }
 
 // MonitorLog 一条待上报的监测日志。
@@ -561,13 +573,19 @@ var monitorHTTPClient = &http.Client{
 
 // request 对超时/连接错误/5xx 做一次短退避重试，4xx 不重试。
 func request(url string) (int, int64, *RequestMetrics, error) {
+	return requestWithCapture(url, false)
+}
+
+// requestWithCapture 同 request，但 captureBody=true 时额外保留响应体前
+// keywordSampleBytes 字节，供正文关键词匹配使用（关闭关键词时不采样，零额外开销）。
+func requestWithCapture(url string, captureBody bool) (int, int64, *RequestMetrics, error) {
 	var code int
 	var ms int64
 	var metrics *RequestMetrics
 	var err error
 
 	for attempt := 0; attempt < 2; attempt++ {
-		code, ms, metrics, err = requestOnce(url)
+		code, ms, metrics, err = requestOnceCapture(url, captureBody)
 		if err == nil && code > 0 && code < 500 {
 			return code, ms, metrics, nil
 		}
@@ -643,6 +661,11 @@ func fillTLSCert(m *RequestMetrics, resp *http.Response) {
 // 不用 gathertool：它在读 Body 时会忽略 io.ErrUnexpectedEOF，
 // 服务端 Content-Length 未写满就断开时会被误判为正常（老 bug）。
 func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
+	return requestOnceCapture(rawUrl, false)
+}
+
+// requestOnceCapture 是 requestOnce 的实现；captureBody 时保留响应体前 N 字节。
+func requestOnceCapture(rawUrl string, captureBody bool) (int, int64, *RequestMetrics, error) {
 	timing := &traceTimings{}
 	ctx := httptrace.WithClientTrace(context.Background(), timing.trace())
 
@@ -685,14 +708,15 @@ func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
 
 	ttfb := timing.ttfb(start, cost)
 	m := &RequestMetrics{
-		TTFBMs:    ttfb,
-		Redirects: redirects,
-		Proto:     resp.Proto,
+		TTFBMs:      ttfb,
+		Redirects:   redirects,
+		Proto:       resp.Proto,
+		ContentType: resp.Header.Get("Content-Type"),
 	}
 	timing.fill(m)
 	fillTLSCert(m, resp)
 
-	written, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, monitorMaxBodyBytes))
+	written, readErr := copyResponseBody(resp.Body, m, captureBody)
 	m.Size = written
 	m.TotalMs = time.Since(start).Milliseconds()
 
@@ -702,6 +726,41 @@ func requestOnce(rawUrl string) (int, int64, *RequestMetrics, error) {
 	}
 
 	return resp.StatusCode, ttfb, m, nil
+}
+
+// copyResponseBody 读完响应体并统计长度。
+// captureBody=true 时把前 keywordSampleBytes 字节留在 metrics 里，供关键词匹配；
+// 无论是否采样都要读完（不读完会妨碍连接复用与错误判定）。
+func copyResponseBody(body io.Reader, m *RequestMetrics, captureBody bool) (int64, error) {
+	if !captureBody {
+		return io.Copy(io.Discard, io.LimitReader(body, monitorMaxBodyBytes))
+	}
+
+	buf := bytes.NewBuffer(make([]byte, 0, keywordSampleBytes))
+	written, err := io.Copy(io.MultiWriter(io.Discard, &limitedWriter{buf: buf, max: keywordSampleBytes}),
+		io.LimitReader(body, monitorMaxBodyBytes))
+	if buf.Len() > 0 {
+		m.BodySample = buf.String()
+		m.BodyTruncated = written > int64(buf.Len())
+	}
+	return written, err
+}
+
+// limitedWriter 最多写入 max 字节，超出部分静默丢弃（不返回错误，避免中断 Copy）。
+type limitedWriter struct {
+	buf *bytes.Buffer
+	max int
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	if remain := w.max - w.buf.Len(); remain > 0 {
+		if len(p) > remain {
+			_, _ = w.buf.Write(p[:remain])
+		} else {
+			_, _ = w.buf.Write(p)
+		}
+	}
+	return len(p), nil
 }
 
 func tlsVersionName(v uint16) string {
