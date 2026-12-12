@@ -1280,3 +1280,57 @@ textarea.input.code {
 @media (hover: none) {
   .req-item .del { opacity: 1; }
 }
+
+/* ==========================================================================
+   巡检报表（/report）
+   ========================================================================== */
+
+.report-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.report-dates { display: flex; align-items: center; gap: 5px; }
+.report-dates .input { width: 136px; height: 30px; padding: 0 7px; font-size: 12px; }
+.report-host { width: 200px; height: 30px; }
+
+.report-grid {
+  display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  gap: var(--d-gap); align-items: start;
+}
+
+.report-day-panel { min-width: 0; }
+.report-day-wrap { max-height: calc(100vh - 330px); }
+.report-day-table .report-date-cell { display: flex; flex-direction: column; gap: 1px; }
+.report-date { font-family: var(--mono); font-size: 12.5px; }
+
+.report-avail { display: flex; align-items: center; gap: 7px; min-width: 100px; }
+.report-bar { flex: 1; min-width: 36px; height: 6px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; }
+.report-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--ok); }
+.report-bar.ok > i { background: var(--ok); }
+.report-bar.warn > i { background: var(--warn); }
+.report-bar.danger > i { background: var(--danger); }
+.report-avail-text {
+  width: 54px; text-align: right; font-family: var(--mono); font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-site-wrap { max-height: calc(100vh - 430px); min-height: 180px; }
+.report-alert-wrap { max-height: 280px; }
+.report-site-wrap .tbl, .report-alert-wrap .tbl { table-layout: fixed; }
+.report-alert-detail { max-width: 0; }
+.report-alert-uri {
+  font-family: var(--mono); font-size: 11.5px; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.report-host-link { color: inherit; }
+.report-host-link:hover { color: var(--accent); }
+.report-probes em { font-style: normal; color: var(--text-3); font-size: 10.5px; margin-left: 2px; }
+
+@media (max-width: 1180px) {
+  .report-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .report-grid { grid-template-columns: 1fr; }
+  .report-day-wrap, .report-site-wrap, .report-alert-wrap { max-height: none; }
+}
+
+@media (max-width: 720px) {
+  .report-stats { grid-template-columns: 1fr; }
+  .report-dates .input { width: 120px; }
+  .report-host { width: 100%; }
+}

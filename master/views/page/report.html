@@ -1,0 +1,276 @@
+{[ template "__start__.html" . ]}
+<body>
+<div id="app">
+    {[ template "__header__.html" . ]}
+
+    <main class="viewport">
+        <div class="page-head">
+            <div>
+                <h1>巡检报表</h1>
+                <p>按天汇总监测样本：<b>{{ kpi.sitesWithData }}</b> / {{ kpi.sites }} 个站点有数据 · 覆盖 <b>{{ kpi.daysCount }}</b> 天 · 可用率 = 可达样本/样本总数（状态码 1~499 视为可达）</p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn icon ghost" @click="refresh" title="刷新" :disabled="summaryLoading">
+                    <svg class="icon" :class="{spin: summaryLoading}"><use href="#i-refresh"/></svg>
+                </button>
+                <button type="button" class="btn secondary" @click="exportReport('xlsx')" :disabled="!summary">
+                    <svg class="icon sm"><use href="#i-download"/></svg>导出 Excel
+                </button>
+                <button type="button" class="btn ghost" @click="exportReport('csv')" :disabled="!summary">导出 CSV</button>
+            </div>
+        </div>
+
+        <div class="stats report-stats">
+            <div class="stat">
+                <div class="stat-label">覆盖站点</div>
+                <div class="stat-value">{{ kpi.sites }}</div>
+                <div class="stat-sub">{{ kpi.sitesWithData }} 个站点有数据 · {{ kpi.probes }} 个探针上报</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">可用率</div>
+                <div class="stat-value" :class="kpi.availability < 99 ? 'danger-text' : ''">{{ kpi.availability.toFixed(2) }}<span class="unit">%</span></div>
+                <div class="stat-sub">{{ kpi.up }} / {{ kpi.total }} 个样本可达</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">平均响应</div>
+                <div class="stat-value">{{ kpi.avgMs }}<span class="unit">ms</span></div>
+                <div class="stat-sub">P95 {{ kpi.p95Ms }}ms · 峰值 {{ kpi.maxMs }}ms</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">报警</div>
+                <div class="stat-value" :class="kpi.alerts > 0 ? 'danger-text' : ''">{{ kpi.alerts }}</div>
+                <div class="stat-sub">{{ kpi.alertSites }} 个站点有报警记录</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">证书临期</div>
+                <div class="stat-value" :class="kpi.certWarn > 0 ? 'warn-text' : ''">{{ kpi.certWarn }}</div>
+                <div class="stat-sub">剩余天数低于站点阈值</div>
+            </div>
+        </div>
+
+        <div class="toolbar">
+            <div class="segmented">
+                <button type="button" :class="{on: preset === 'today'}" @click="setPreset('today')">今天</button>
+                <button type="button" :class="{on: preset === 'yesterday'}" @click="setPreset('yesterday')">昨天</button>
+                <button type="button" :class="{on: preset === '7d'}" @click="setPreset('7d')">近 7 天</button>
+                <button type="button" :class="{on: preset === '30d'}" @click="setPreset('30d')">近 30 天</button>
+                <button type="button" :class="{on: preset === 'custom'}" @click="preset = 'custom'">自定义</button>
+            </div>
+            <div class="report-dates">
+                <input type="date" class="input" v-model="start" :max="end" @change="onStartChange" aria-label="开始日期">
+                <span class="muted">至</span>
+                <input type="date" class="input" v-model="end" :min="start" @change="onEndChange" aria-label="结束日期">
+            </div>
+            <select class="input report-host" v-model="host" @change="onHostChange" aria-label="站点筛选">
+                <option value="">全部站点</option>
+                <option v-for="item in sites" :key="item.hostID" :value="item.hostID">{{ shortHost(item.host) }}</option>
+            </select>
+            <div class="spacer"></div>
+            <span class="hint">最多 {{ maxDays }} 天 · 选中左侧日期查看当天站点与报警明细</span>
+        </div>
+
+        <div class="report-grid">
+            <div class="panel report-day-panel">
+                <div class="panel-head">
+                    <div class="panel-title">每日汇总<span class="count">{{ days.length }} 天</span></div>
+                    <span class="panel-link" v-if="dayReport" style="cursor:default">{{ dayPanelText }}</span>
+                </div>
+                <div class="table-wrap scroll-y report-day-wrap">
+                    <table class="tbl report-day-table">
+                        <thead>
+                        <tr>
+                            <th>日期</th>
+                            <th style="width:132px">可用率</th>
+                            <th style="width:64px">样本</th>
+                            <th style="width:58px">报警</th>
+                            <th style="width:58px">异常</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr v-for="d in daysDesc" :key="d.date"
+                            :class="{selected: d.date === date}"
+                            @click="selectDay(d.date)">
+                            <td>
+                                <div class="report-date-cell">
+                                    <span class="report-date">{{ d.date }}</span>
+                                    <span class="sub">{{ weekday(d.date) }}</span>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="report-avail" v-if="d.total > 0">
+                                    <span class="report-bar" :class="availClass(d)"><i :style="{width: barWidth(d)}"></i></span>
+                                    <span class="report-avail-text" :class="availTextClass(d)">{{ d.availability.toFixed(2) }}%</span>
+                                </div>
+                                <span v-else class="muted">无数据</span>
+                            </td>
+                            <td class="num muted">{{ d.total }}</td>
+                            <td>
+                                <span v-if="d.alerts > 0" class="tag danger">{{ d.alerts }}</span>
+                                <span v-else class="muted">—</span>
+                            </td>
+                            <td class="num muted">{{ d.alertSites }}</td>
+                        </tr>
+                        <tr v-if="summaryLoading && !summary">
+                            <td colspan="5" style="cursor:default">
+                                <div class="empty">
+                                    <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                    <h4>正在汇总日志…</h4>
+                                    <p>按站点和日期读取监测日志，站点多时需要几秒</p>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr v-else-if="!summaryLoading && !summary">
+                            <td colspan="5" style="cursor:default">
+                                <div class="empty">
+                                    <div class="ico"><svg class="icon"><use href="#i-alert"/></svg></div>
+                                    <h4>报表加载失败</h4>
+                                    <p>{{ loadError || '请稍后重试' }}</p>
+                                </div>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="side-stack">
+                <div class="panel">
+                    <div class="panel-head">
+                        <div class="panel-title">{{ date }} 站点明细<span class="count">{{ daySites.length }} 个</span></div>
+                        <span class="hint" v-if="dayReport">样本 {{ dayReport.summary.total }} · 报警 {{ dayReport.summary.alerts }} 条</span>
+                    </div>
+                    <div class="table-wrap scroll-y report-site-wrap">
+                        <table class="tbl">
+                            <thead>
+                            <tr>
+                                <th>站点</th>
+                                <th style="width:86px">当日状态</th>
+                                <th style="width:138px">可用率</th>
+                                <th style="width:112px">平均 / P95</th>
+                                <th style="width:62px">报警</th>
+                                <th style="width:72px">证书</th>
+                                <th style="width:112px">探针</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr v-for="s in daySites" :key="s.hostID">
+                                <td>
+                                    <div class="host-cell">
+                                        <div class="host-line">
+                                            <a class="host report-host-link" :href="'/sites?kw=' + encodeURIComponent(s.host)"
+                                               :title="'到站点页查看 ' + s.host">{{ shortHost(s.host) }}</a>
+                                        </div>
+                                        <div class="sub">{{ s.notes || '未填写备注' }}</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="status" :class="siteStatusClass(s)"><i class="dot"></i>{{ siteStatusText(s) }}</span>
+                                </td>
+                                <td>
+                                    <div class="report-avail" v-if="s.total > 0">
+                                        <span class="report-bar" :class="availClass(s)"><i :style="{width: barWidth(s)}"></i></span>
+                                        <span class="report-avail-text" :class="availTextClass(s)">{{ s.availability.toFixed(2) }}%</span>
+                                    </div>
+                                    <span v-else class="muted">—</span>
+                                </td>
+                                <td class="num muted">
+                                    <span v-if="s.total > 0">{{ s.avgMs }} / {{ s.p95Ms }}</span>
+                                    <span v-else>—</span>
+                                </td>
+                                <td>
+                                    <a v-if="s.alerts > 0" class="tag danger" :href="'/alert?host=' + s.hostID"
+                                       title="到报警页查看该站点报警">{{ s.alerts }}</a>
+                                    <span v-else class="muted">—</span>
+                                </td>
+                                <td class="num" :class="certClass(s)">{{ certText(s) }}</td>
+                                <td class="muted report-probes" :title="probeTitle(s)">
+                                    <span v-if="s.probes && s.probes.length">{{ s.probes[0] }}<em v-if="s.probes.length > 1">+{{ s.probes.length - 1 }}</em></span>
+                                    <span v-else>—</span>
+                                </td>
+                            </tr>
+                            <tr v-if="dayLoading">
+                                <td colspan="7" style="cursor:default">
+                                    <div class="empty" style="padding:22px 14px">
+                                        <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                        <h4>正在加载当天明细…</h4>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr v-else-if="daySites.length === 0">
+                                <td colspan="7" style="cursor:default">
+                                    <div class="empty" style="padding:22px 14px">
+                                        <div class="ico"><svg class="icon"><use href="#i-list"/></svg></div>
+                                        <h4>该日期没有站点数据</h4>
+                                        <p>可能是探针未上报，或当天还没有日志</p>
+                                    </div>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-head">
+                        <div class="panel-title">报警明细<span class="count">{{ dayAlerts.length }} 条</span></div>
+                        <span class="hint" v-if="dayReport && dayReport.alertsTruncated">已截断，仅展示前 {{ dayAlerts.length }} 条</span>
+                    </div>
+                    <div class="table-wrap scroll-y report-alert-wrap">
+                        <table class="tbl">
+                            <thead>
+                            <tr>
+                                <th style="width:58px">时间</th>
+                                <th>站点</th>
+                                <th style="width:92px">类型</th>
+                                <th>详情</th>
+                                <th style="width:116px">探针</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr v-for="(a, idx) in alertsDesc" :key="idx">
+                                <td class="num muted">{{ hm(a.time) }}</td>
+                                <td>
+                                    <div class="host-cell">
+                                        <div class="host-line"><span class="host">{{ shortHost(a.host) }}</span></div>
+                                        <div class="sub">{{ uriTypeText(a.uriType) }}</div>
+                                    </div>
+                                </td>
+                                <td><span class="tag" :class="alertTagClass(a)">{{ alertTypeText(a.alertType) }}</span></td>
+                                <td class="report-alert-detail">
+                                    <div class="report-alert-uri" :title="a.uri">{{ a.uri || '—' }}</div>
+                                    <div class="sub" :title="a.msg">{{ a.msg || '—' }}</div>
+                                </td>
+                                <td class="muted">{{ a.monitor || '—' }}</td>
+                            </tr>
+                            <tr v-if="dayLoading">
+                                <td colspan="5" style="cursor:default">
+                                    <div class="empty" style="padding:22px 14px">
+                                        <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                        <h4>正在加载…</h4>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr v-else-if="dayAlerts.length === 0">
+                                <td colspan="5" style="cursor:default">
+                                    <div class="empty" style="padding:22px 14px">
+                                        <div class="ico"><svg class="icon"><use href="#i-bell"/></svg></div>
+                                        <h4>该日期没有报警记录</h4>
+                                        <p>日志中未发现 LogType=Alert 的记录</p>
+                                    </div>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {[ template "toast.html" . ]}
+    </main>
+</div>
+</body>
+{[ template "__js__.html" . ]}
+<script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
+<script src="/static/js/report.js?v={[ .TimeStamp ]}"></script>
+{[ template "__end__.html" . ]}

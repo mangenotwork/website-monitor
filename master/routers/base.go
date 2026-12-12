@@ -68,6 +68,7 @@ func Page() {
 	pg.GET("/sites", handler.SitesPage)
 	pg.GET("/monitor", handler.MonitorPage)
 	pg.GET("/alert", handler.AlertPage)
+	pg.GET("/report", handler.ReportPage) // 巡检报表：每日汇总与导出
 	pg.GET("/tool", handler.ToolPage)             // 兼容旧地址：跳转到默认工具
 	pg.GET("/tool/:tool", handler.ToolPageBySlug) // 单个在线工具（独立 URL）
 	pg.GET("/test/api", handler.TestAPIPage)
@@ -130,6 +131,11 @@ func API() {
 	api.POST("/alert/batch/del", ginHelper.Handle(handler.AlertBatchDel))     // 批量删除
 	api.POST("/alert/clear/:hostId", ginHelper.Handle(handler.AlertClear))    // 指定网站的报警信息清空
 	api.POST("/alert/all/clear", ginHelper.Handle(handler.AlertAllClear))     // 指定网站的报警信息清空
+
+	// report（巡检报表：每日汇总 + 导出）
+	api.GET("/report/summary", ginHelper.Handle(handler.ReportSummary)) // 区间总览/每日汇总/站点汇总
+	api.GET("/report/day", ginHelper.Handle(handler.ReportDay))         // 某天的站点明细与报警明细
+	api.GET("/report/export", ginHelper.Handle(handler.ReportExport))   // 导出 xlsx/csv
 
 	// tool
 	api.POST("/tool/history", ginHelper.Handle(handler.ToolHistorySet))                // 记录历史记录

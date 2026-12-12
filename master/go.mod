@@ -10,6 +10,7 @@ require (
 	github.com/mangenotwork/common v0.1.3
 	github.com/mangenotwork/gathertool v0.4.7
 	github.com/mangenotwork/udp_comm v0.0.1
+	github.com/xuri/excelize/v2 v2.7.0
 	golang.org/x/net v0.10.0
 	website-monitor/monitor v0.0.0
 )
@@ -74,7 +75,6 @@ require (
 	github.com/xdg-go/scram v1.1.2 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect
 	github.com/xuri/efp v0.0.0-20220603152613-6918739fd470 // indirect
-	github.com/xuri/excelize/v2 v2.7.0 // indirect
 	github.com/xuri/nfp v0.0.0-20220409054826-5e722a1d9e22 // indirect
 	github.com/youmark/pkcs8 v0.0.0-20181117223130-1be2e3e5546d // indirect
 	go.mongodb.org/mongo-driver v1.5.2 // indirect

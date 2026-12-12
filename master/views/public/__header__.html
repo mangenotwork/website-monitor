@@ -65,9 +65,9 @@
 
 <header class="topbar">
     <div class="crumb">
-        <span>{[ if or (eq .nav "home") (eq .nav "sites") (eq .nav "alert") ]}监测{[ else if or (eq .nav "requester") (eq .nav "api-test") (eq .nav "stress-test") (eq .nav "penetration-test") ]}调试{[ else if or (eq .nav "tool") (eq .nav "monitor") ]}工具{[ else ]}系统{[ end ]}</span>
+        <span>{[ if or (eq .nav "home") (eq .nav "sites") (eq .nav "alert") (eq .nav "report") ]}监测{[ else if or (eq .nav "requester") (eq .nav "api-test") (eq .nav "stress-test") (eq .nav "penetration-test") ]}调试{[ else if or (eq .nav "tool") (eq .nav "monitor") ]}工具{[ else ]}系统{[ end ]}</span>
         <svg class="icon"><use href="#i-chevron-r"/></svg>
-        <strong>{[ if eq .nav "home" ]}面板{[ else if eq .nav "sites" ]}站点{[ else if eq .nav "monitor" ]}探针{[ else if eq .nav "alert" ]}报警{[ else if eq .nav "requester" ]}请求器{[ else if eq .nav "tool" ]}在线工具{[ else if eq .nav "api-test" ]}接口测试{[ else if eq .nav "stress-test" ]}压力测试{[ else if eq .nav "penetration-test" ]}渗透测试{[ else if eq .nav "operation" ]}运维{[ else if eq .nav "instructions" ]}使用说明{[ else ]}页面{[ end ]}</strong>
+        <strong>{[ if eq .nav "home" ]}面板{[ else if eq .nav "sites" ]}站点{[ else if eq .nav "monitor" ]}探针{[ else if eq .nav "alert" ]}报警{[ else if eq .nav "report" ]}巡检报表{[ else if eq .nav "requester" ]}请求器{[ else if eq .nav "tool" ]}在线工具{[ else if eq .nav "api-test" ]}接口测试{[ else if eq .nav "stress-test" ]}压力测试{[ else if eq .nav "penetration-test" ]}渗透测试{[ else if eq .nav "operation" ]}运维{[ else if eq .nav "instructions" ]}使用说明{[ else ]}页面{[ end ]}</strong>
     </div>
 
     <form class="top-search" action="/sites" method="get" role="search">

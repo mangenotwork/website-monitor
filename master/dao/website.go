@@ -35,6 +35,10 @@ type WebsiteEr interface {
 	// GetAlarmRule 获取监测报警规则
 	GetAlarmRule(hostID string) (*entity.WebsiteAlarmRule, error)
 
+	// GetAllAlarmRules 一次读取全部站点报警规则，供巡检报表等批量场景使用，
+	// 避免逐站点触发 N 次 Bolt 读事务。
+	GetAllAlarmRules() (map[string]*entity.WebsiteAlarmRule, error)
+
 	// GetScanCheckUp 获取扫描规则
 	GetScanCheckUp(hostID string) (*entity.WebsiteScanCheckUp, error)
 
@@ -158,6 +162,30 @@ func (w *websiteDao) GetScanCheckUp(hostID string) (*entity.WebsiteScanCheckUp, 
 	value := &entity.WebsiteScanCheckUp{}
 	err := DB.Get(WebsiteScanCheckUpTable, hostID, &value)
 	return value, err
+}
+
+// GetAllAlarmRules 一次读取全部站点报警规则。
+// 巡检报表需要按站点取证书到期阈值；逐站点 GetAlarmRule 会触发 N 次 Bolt 读事务，
+// 站点多时明显拖慢报表，因此在同一个 View 事务里读全表。
+func (w *websiteDao) GetAllAlarmRules() (map[string]*entity.WebsiteAlarmRule, error) {
+	out := make(map[string]*entity.WebsiteAlarmRule)
+
+	err := DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(WebsiteAlarmRuleTable))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			rule := &entity.WebsiteAlarmRule{}
+			if err := json.Unmarshal(v, rule); err != nil {
+				// 单条脏数据只跳过该站点，不影响整份报表
+				return nil
+			}
+			out[string(k)] = rule
+			return nil
+		})
+	})
+	return out, err
 }
 
 func (w *websiteDao) addWebsite(data *entity.Website) error {

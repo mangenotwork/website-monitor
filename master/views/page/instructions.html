@@ -141,6 +141,10 @@
                                     <td>全部/未读/超时慢响应/状态码筛选，按站点过滤与搜索，全部已读，查看报警详情</td>
                                 </tr>
                                 <tr>
+                                    <td>巡检报表</td><td class="num muted">/report</td>
+                                    <td>按天汇总监测样本（可用率、平均/P95/峰值响应、报警数、证书临期）；点日期看当天站点明细与报警明细，可筛选站点并导出 Excel（多 sheet）或 CSV，单次最多 31 天</td>
+                                </tr>
+                                <tr>
                                     <td>探针</td><td class="num muted">/monitor</td>
                                     <td>节点在线状态、公网 IP 与属地、系统信息、最近心跳；页面下方有接入配置模板可复制</td>
                                 </tr>
@@ -311,7 +315,35 @@
                     </div>
                 </div>
 
-                <!-- 8. 工具与请求器 -->
+                <!-- 8. 巡检报表 -->
+                <div class="panel" id="report">
+                    <div class="panel-head"><div class="panel-title">巡检报表与每日汇总</div></div>
+                    <div class="panel-body">
+                        <div class="section-title" style="margin-top:0">怎么看</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            左侧「巡检报表」→ <span class="num">/report</span>：默认展示近 7 天的每日汇总，右侧是选中日期（默认最近有数据的一天）的
+                            站点明细与报警明细；点左侧任意日期即可切换当天明细。<br>
+                            顶部可切换「今天 / 昨天 / 近 7 天 / 近 30 天」或自定义起止日期，并按站点筛选（点站点名可跳到站点页查看该站点）。
+                            日报/区间报表都来自监测日志，所以<b>报警被清理、告警被降噪也不影响历史统计</b>。
+                        </div>
+
+                        <div class="section-title">统计口径</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            · <b>可用率</b> = 可达样本 / 样本总数；状态码 1~499 视为可达，0（超时/连接失败）与 5xx 视为不可达。<br>
+                            · <b>样本数</b>是当天该站点收到的监测请求总数（含失败请求）；平均/P95/峰值只统计拿到耗时的响应。<br>
+                            · <b>P95</b> 由 10ms 一档的响应时间直方图近似；某天没有日志时该行显示 0，表示没有采样，不等于站点不可用。<br>
+                            · 系统日志（对照组/Ping 基线异常）属于探针网络问题，<b>不计入</b>站点可用率；证书临期按站点「证书到期阈值」判断。
+                        </div>
+
+                        <div class="section-title">导出</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            「导出 Excel」生成 4 个 sheet：巡检总览、每日汇总、站点汇总、报警明细；「导出 CSV」是同样内容的分节纯文本（带 BOM，Excel 直接打开不乱码）。
+                            导出的范围与当前页面选择的日期范围、站点筛选一致，单次最多 31 天；报警明细超过 5000 条时只截断明细，数量统计不受影响。
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 9. 工具与请求器 -->
                 <div class="panel" id="tools">
                     <div class="panel-head"><div class="panel-title">在线工具、请求器、接口测试、压力测试与渗透测试</div></div>                    <div class="table-wrap">
                         <table class="tbl">
