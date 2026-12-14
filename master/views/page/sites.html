@@ -7,7 +7,7 @@
         <div class="page-head">
             <div>
                 <h1>站点</h1>
-                <p>共 <b>{{ counts.all }}</b> 个站点 · {{ counts.monitoring }} 个正常 · {{ counts.alert }} 个报警 · {{ counts.waiting }} 个等待探针</p>
+                <p>共 <b>{{ counts.all }}</b> 个站点 · {{ counts.monitoring }} 个正常 · {{ counts.alert }} 个报警 · {{ counts.waiting }} 个等待探针 · {{ counts.cert }} 个证书临期/过期</p>
             </div>
             <div class="page-actions">
                 <button type="button" class="btn secondary" @click="exportCsv">
@@ -29,6 +29,7 @@
                 <button type="button" :class="{on: seg === 'all'}" @click="setSeg('all')">全部<span class="count">{{ counts.all }}</span></button>
                 <button type="button" :class="{on: seg === 'monitoring'}" @click="setSeg('monitoring')">正常<span class="count">{{ counts.monitoring }}</span></button>
                 <button type="button" :class="{on: seg === 'alert'}" @click="setSeg('alert')">报警<span class="count">{{ counts.alert }}</span></button>
+                <button type="button" :class="{on: seg === 'cert'}" @click="setSeg('cert')">证书<span class="count">{{ counts.cert }}</span></button>
                 <button type="button" :class="{on: seg === 'waiting'}" @click="setSeg('waiting')">等待<span class="count">{{ counts.waiting }}</span></button>
             </div>
             <div class="spacer"></div>
@@ -55,6 +56,7 @@
                         <th style="width:72px">频率</th>
                         <th style="width:200px">对照组</th>
                         <th style="width:120px">Ping</th>
+                        <th style="width:96px">证书</th>
                         <th style="width:90px">报警</th>
                         <th style="width:70px"></th>
                     </tr>
@@ -87,6 +89,12 @@
                         <td class="num muted">{{ item.monitorRate }}s</td>
                         <td class="num muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis">{{ item.contrastUrl }}</td>
                         <td class="num muted">{{ item.ping }}</td>
+                        <td @click.stop>
+                            <a class="cert-cell" :class="certClass(item)" :href="'/cert?host=' + item.hostID"
+                               :title="certTitle(item)" @click.stop="goCert(item)">
+                                {{ certText(item) }}
+                            </a>
+                        </td>
                         <td>
                             <span v-if="item.alertCount > 0" class="tag danger">{{ item.alertCount }} 条</span>
                             <span v-else class="muted">—</span>
@@ -98,7 +106,7 @@
                         </td>
                     </tr>
                     <tr v-if="webSite.listLoading && webSite.list.length === 0">
-                        <td colspan="8" style="cursor:default">
+                        <td colspan="9" style="cursor:default">
                             <div class="empty">
                                 <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
                                 <h4>正在加载站点…</h4>
@@ -107,7 +115,7 @@
                         </td>
                     </tr>
                     <tr v-else-if="filtered.length === 0">
-                        <td colspan="8" style="cursor:default">
+                        <td colspan="9" style="cursor:default">
                             <div class="empty">
                                 <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>
                                 <h4>{{ counts.all === 0 ? '还没有监测站点' : '没有符合条件的站点' }}</h4>

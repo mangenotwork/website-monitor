@@ -72,10 +72,20 @@ type WebsiteScanCheckUp struct {
 	// TODO... 安全扫描， Sql注入, XSS等等...
 }
 
+// WebsiteCertSummary 站点信息里的证书摘要。
+// 站点列表/首页每 30 秒刷新一次，只需要证书到期与采集时间，
+// 用这个轻量结构避免把 Whois/ICP/DNS 等大字段整条反序列化。
+type WebsiteCertSummary struct {
+	HostID             string              `json:"hostID"`
+	CollectedAt        int64               `json:"collectedAt"`
+	SSLCertificateInfo *SSLCertificateInfo `json:"SSLCertificateInfo"`
+}
+
 // WebsiteInfo 网站基本信息
 type WebsiteInfo struct {
 	Host               string              `json:"host"`               // 主键与website Host对应
 	HostID             string              `json:"hostID"`             // key 键
+	CollectedAt        int64               `json:"collectedAt"`        // 最近一次采集/证书检测时间（unix 秒）
 	Title              string              `json:"title"`              // Title
 	Description        string              `json:"description"`        // Description
 	Keywords           string              `json:"keywords"`           // Keywords

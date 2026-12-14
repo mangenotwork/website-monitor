@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"website-monitor/master/entity"
 
@@ -59,6 +60,16 @@ type WebsiteEr interface {
 
 	// GetInfo 获取网站信息
 	GetInfo(hostID string) (*entity.WebsiteInfo, error)
+
+	// GetAllInfo 一次读取全部站点信息（含证书详情），供证书监测页等批量场景使用
+	GetAllInfo() (map[string]*entity.WebsiteInfo, error)
+
+	// GetAllCertSummaries 一次读取全部站点的证书摘要（到期时间/采集时间），
+	// 供站点列表这类高频刷新场景使用，避免加载 Whois/ICP 等大字段。
+	GetAllCertSummaries() (map[string]*entity.WebsiteCertSummary, error)
+
+	// SaveCertificateInfo 只更新站点信息里的证书部分，用于「立即检测」证书
+	SaveCertificateInfo(hostID string, cert *entity.SSLCertificateInfo) error
 
 	// CollectTDK 采集网站页面基础信息 - 刷新功能
 	CollectTDK(host string) *entity.TDKI
@@ -394,6 +405,7 @@ func (w *websiteDao) SaveCollectInfo(host, hostID string) error {
 	log.Info("data = ", host)
 	info := w.Collect(host)
 	info.HostID = hostID
+	info.CollectedAt = time.Now().Unix()
 	return DB.Set(WebSiteInfoTable, hostID, info)
 }
 
@@ -402,6 +414,72 @@ func (w *websiteDao) GetInfo(hostID string) (*entity.WebsiteInfo, error) {
 	info := &entity.WebsiteInfo{}
 	err := DB.Get(WebSiteInfoTable, hostID, info)
 	return info, err
+}
+
+// GetAllInfo 一次读取全部站点信息，避免证书页逐站点 N 次 Bolt 读。
+func (w *websiteDao) GetAllInfo() (map[string]*entity.WebsiteInfo, error) {
+	out := make(map[string]*entity.WebsiteInfo)
+
+	err := DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(WebSiteInfoTable))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			info := &entity.WebsiteInfo{}
+			if err := json.Unmarshal(v, info); err != nil {
+				// 单条脏数据只跳过该站点，不影响证书页其它数据
+				return nil
+			}
+			out[string(k)] = info
+			return nil
+		})
+	})
+	return out, err
+}
+
+// GetAllCertSummaries 一次读取全部站点信息的证书摘要。
+// 只反序列化 HostID/CollectedAt/SSLCertificateInfo，避免首页站点列表刷新时加载大字段。
+func (w *websiteDao) GetAllCertSummaries() (map[string]*entity.WebsiteCertSummary, error) {
+	out := make(map[string]*entity.WebsiteCertSummary)
+
+	err := DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(WebSiteInfoTable))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			info := &entity.WebsiteCertSummary{}
+			if err := json.Unmarshal(v, info); err != nil {
+				return nil
+			}
+			if info.HostID == "" {
+				info.HostID = string(k)
+			}
+			out[string(k)] = info
+			return nil
+		})
+	})
+	return out, err
+}
+
+// SaveCertificateInfo 只更新证书字段与采集时间，保留 TDK/DNS/IP/Whois 等其它采集结果。
+// 「立即检测」只重新握手读证书，没必要再跑一遍完整的站点信息采集。
+func (w *websiteDao) SaveCertificateInfo(hostID string, cert *entity.SSLCertificateInfo) error {
+	if hostID == "" || cert == nil {
+		return fmt.Errorf("证书参数为空")
+	}
+
+	info := &entity.WebsiteInfo{}
+	if err := DB.Get(WebSiteInfoTable, hostID, info); err != nil && !errors.Is(err, ISNULL) {
+		return err
+	}
+	if info.HostID == "" {
+		info.HostID = hostID
+	}
+	info.SSLCertificateInfo = cert
+	info.CollectedAt = time.Now().Unix()
+	return DB.Set(WebSiteInfoTable, hostID, info)
 }
 
 // responseHeaders 读取页面响应头；请求失败时返回空 Header。

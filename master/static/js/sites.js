@@ -18,7 +18,7 @@ const app = createApp({
     data() {
         const params = new URLSearchParams(location.search);
         const segParam = params.get("seg");
-        const segs = ["all", "monitoring", "alert", "waiting"];
+        const segs = ["all", "monitoring", "alert", "cert", "waiting"];
         return {
             mail: Mail,
             globalSet: GlobalSet,
@@ -57,6 +57,7 @@ const app = createApp({
                 all: list.length,
                 monitoring: list.filter(function (i) { return i.state === 1; }).length,
                 alert: list.filter(function (i) { return i.state === 2; }).length,
+                cert: list.filter(function (i) { return i.certStatus === 'warn' || i.certStatus === 'expired'; }).length,
                 waiting: list.filter(function (i) { return i.state === 0; }).length,
             };
         },
@@ -66,6 +67,7 @@ const app = createApp({
             return this.webSite.list.filter(function (i) {
                 if (seg === "monitoring" && i.state !== 1) return false;
                 if (seg === "alert" && i.state !== 2) return false;
+                if (seg === "cert" && i.certStatus !== 'warn' && i.certStatus !== 'expired') return false;
                 if (seg === "waiting" && i.state !== 0) return false;
                 if (kw) {
                     const text = ((i.host || "") + " " + (i.notes || "")).toLowerCase();
@@ -113,6 +115,34 @@ const app = createApp({
             if (item.state === 2) return "danger";
             if (item.state === 1) return "ok";
             return "wait";
+        },
+
+        certText: function (item) {
+            const st = item.certStatus;
+            if (st === 'expired') return '已过期';
+            if (st === 'warn') return '临期 ' + item.certDays + ' 天';
+            if (st === 'ok') return item.certDays + ' 天';
+            if (st === 'nohttps') return '无 HTTPS';
+            return '未检测';
+        },
+
+        certClass: function (item) {
+            const st = item.certStatus;
+            if (st === 'expired') return 'tag danger';
+            if (st === 'warn') return 'tag warn';
+            if (st === 'ok') return 'tag ok';
+            return 'tag neutral';
+        },
+
+        certTitle: function (item) {
+            if (item.certStatus === 'nohttps') return 'HTTP 站点没有 SSL 证书';
+            if (item.certStatus === 'unchecked') return '还没有证书数据，点开证书监测页可立即检测';
+            return '证书剩余 ' + item.certDays + ' 天（阈值 ' + item.certLimit + ' 天）· 点击查看证书监测';
+        },
+
+        goCert: function (item) {
+            if (!item || !item.hostID) return;
+            location.href = '/cert?host=' + encodeURIComponent(item.hostID);
         },
 
         openSite: function (item) {
@@ -169,11 +199,11 @@ const app = createApp({
         },
 
         exportCsv: function () {
-            const rows = [["站点", "备注", "状态", "频率(s)", "对照组", "Ping", "报警数"]];
+            const rows = [["站点", "备注", "状态", "证书", "频率(s)", "对照组", "Ping", "报警数"]];
             this.filtered.forEach(function (i) {
                 rows.push([i.host, i.notes || "", i.state === 2 ? "报警" : (i.state === 1 ? "正常" : "等待探针"),
-                    i.monitorRate, i.contrastUrl, i.ping, i.alertCount]);
-            });
+                    this.certText(i), i.monitorRate, i.contrastUrl, i.ping, i.alertCount]);
+            }, this);
             const csv = rows.map(function (r) {
                 return r.map(function (v) {
                     const s = String(v == null ? "" : v);

@@ -127,6 +127,12 @@ type MonitorStatus struct {
 	ClosedAt      int64 `json:"closedAt"`      // 最近一次恢复时间（抖动窗口用）
 	Repeat        int   `json:"repeat"`        // 抖动窗口内重复开报次数
 	LastNotify    int64 `json:"lastNotify"`    // 最近一次实际发通知时间
+
+	// 证书状态：跟着 Health 样本一起更新，供站点列表/证书监测页直接读取，
+	// 避免每次都去扫描日志。CertAt 是最近一次拿到证书样本的时间。
+	CertDays       int64  `json:"certDays"`
+	CertTLSVersion string `json:"certTLSVersion"`
+	CertAt         int64  `json:"certAt"`
 }
 
 func statusKey(hostID, probe string) string {
@@ -195,6 +201,55 @@ func probeName(mLog *entity.MonitorLog) string {
 	return "unknown"
 }
 
+// parseCertMetrics 从 Health 样本的 metrics 里解出证书信息；没有 TLS 信息返回 nil。
+func parseCertMetrics(mLog *entity.MonitorLog) *entity.RequestMetrics {
+	if mLog == nil || mLog.Metrics == "" {
+		return nil
+	}
+	var metrics entity.RequestMetrics
+	if err := json.Unmarshal([]byte(mLog.Metrics), &metrics); err != nil {
+		return nil
+	}
+	if metrics.TLSVersion == "" {
+		return nil
+	}
+	return &metrics
+}
+
+// applyCertMetrics 把证书样本写进探针状态，供站点列表与「证书监测」页直接读取。
+func applyCertMetrics(st *MonitorStatus, metrics *entity.RequestMetrics, now int64) {
+	if st == nil || metrics == nil || metrics.TLSVersion == "" {
+		return
+	}
+	st.CertDays = int64(metrics.CertDays)
+	st.CertTLSVersion = metrics.TLSVersion
+	st.CertAt = now
+}
+
+// RecordCertStatus 只更新证书状态、不参与 Health 状态机。
+// 正文关键词等跳过 UpdateHealthStatus 的 Health 样本仍携带证书指标，需要单独落库，
+// 否则这类站点的证书状态会一直显示为未检测。
+func RecordCertStatus(mLog *entity.MonitorLog) {
+	if mLog == nil || mLog.UriType != constname.URIHealth {
+		return
+	}
+	metrics := parseCertMetrics(mLog)
+	if metrics == nil {
+		return
+	}
+
+	probe := probeName(mLog)
+	status := &MonitorStatus{HostID: mLog.HostId, Probe: probe}
+	if err := DB.Get(WebsiteStatusTable, statusKey(mLog.HostId, probe), &status); err != nil && !errors.Is(err, ISNULL) {
+		log.Error("读取站点状态失败: ", err)
+	}
+
+	applyCertMetrics(status, metrics, time.Now().Unix())
+	if err := DB.Set(WebsiteStatusTable, statusKey(mLog.HostId, probe), status); err != nil {
+		log.Error("保存证书状态失败: ", err)
+	}
+}
+
 // UpdateHealthStatus 更新站点健康状态，并判断本次是否应生成报警/恢复。
 // 连续 N 次失败才报警、连续 M 次正常才恢复；启动宽限与抖动窗口只抑制通知。
 func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, decision HealthDecision) {
@@ -216,6 +271,9 @@ func UpdateHealthStatus(mLog *entity.MonitorLog) (status *MonitorStatus, decisio
 	if status.FirstCheck == 0 {
 		status.FirstCheck = now
 	}
+
+	// 证书指标跟着 Health 样本更新；它不影响状态机，只是让列表/证书页有新鲜数据。
+	applyCertMetrics(status, parseCertMetrics(mLog), now)
 
 	params := loadAlarmParams(mLog.HostId)
 	decision.Consecutive = status.Consecutive

@@ -34,6 +34,30 @@
         <span>证书阈值<b>{{ site.info.alarmRule.SSLCertificateExpire }} 天</b></span>
     </div>
 
+    <!-- 证书状态条：放到抽屉顶部，打开任意标签页都能一眼看到 -->
+    <div class="cert-strip" :class="'cert-' + site.certState()" v-if="site.info && site.info.base">
+        <div class="cert-strip-ico"><svg class="icon"><use href="#i-shield"/></svg></div>
+        <div class="cert-strip-main">
+            <div class="cert-strip-head">
+                <span class="cert-strip-title">SSL 证书</span>
+                <span class="tag" :class="site.certBadgeClass()">{{ site.certStateText() }}</span>
+                <span class="cert-strip-days">{{ site.certDaysText() }}</span>
+            </div>
+            <div class="cert-strip-sub">
+                <span v-if="site.certNotAfterText() !== '—'">到期 {{ site.certNotAfterText() }}</span>
+                <span v-if="site.certIssuerText() !== '—'" :title="site.certIssuerText()">{{ site.certIssuerText() }}</span>
+                <span v-if="site.certTLSText() !== '—'">{{ site.certTLSText() }}</span>
+            </div>
+            <div class="cert-strip-bar"><i :style="{width: site.certPercent() + '%'}"></i></div>
+        </div>
+        <button type="button" class="btn secondary xs cert-strip-btn" @click="site.checkCert()"
+                :disabled="site.certChecking || site.certState() === 'nohttps'"
+                :title="'最近检测：' + site.certCheckedText()">
+            <svg class="icon sm" :class="{spin: site.certChecking}"><use href="#i-refresh"/></svg>
+            {{ site.certChecking ? '检测中…' : '立即检测' }}
+        </button>
+    </div>
+
     <div class="drawer-tabs">
         <div class="tab" :class="{on: site.tab === 'overview'}" @click="site.switchTab('overview')">概览</div>
         <div class="tab" :class="{on: site.tab === 'points'}" @click="site.switchTab('points')">监测点</div>

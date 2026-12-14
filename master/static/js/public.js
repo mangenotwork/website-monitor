@@ -416,6 +416,7 @@ function newSiteDetail() {
     return {
         hostId: '', host: '', tab: 'overview',
         info: null, infoLoading: false, refreshingInfo: false,
+        certChecking: false,
         points: [], pointLoading: false, newPoint: '',
         urls: null, urlLoading: false, urlFilter: '',
         urlScanning: false, urlScanTimer: null,
@@ -458,6 +459,7 @@ function newSiteDetail() {
             this.chartHover = null;
             this.hideChartHover();
             this.refreshingInfo = false;
+            this.certChecking = false;
             UI.openDrawer('siteDrawer');
 
             const body = document.querySelector('#siteDrawer .drawer-body');
@@ -515,6 +517,135 @@ function newSiteDetail() {
             }, function () {
                 self.refreshingInfo = false;
                 UI.toast('采集失败，请检查网络后重试');
+            });
+        },
+
+        /* ---------------- SSL 证书卡 ---------------- */
+
+        // 证书阈值（站点「监测设置」里的证书到期阈值）
+        certLimit: function () {
+            return this.info && this.info.alarmRule && this.info.alarmRule.SSLCertificateExpire
+                ? Number(this.info.alarmRule.SSLCertificateExpire) : 14;
+        },
+
+        // 证书状态对象（后端 /api/website/info 已把探针样本与采集详情合并好）
+        certData: function () {
+            return this.info && this.info.cert ? this.info.cert : null;
+        },
+
+        // 证书剩余天数：优先用接口合并后的证书状态（探针或采集），再退回图表最新样本
+        certDays: function () {
+            const c = this.certData();
+            if (c && c.source === 'probe' && c.status !== 'unchecked' && typeof c.days === 'number') {
+                return Number(c.days);
+            }
+            if (c && c.notAfter) return Math.floor((Number(c.notAfter) - Date.now() / 1000) / 86400);
+            if (this.chartMetrics && this.chartMetrics.tlsVersion) {
+                return Number(this.chartMetrics.certDays);
+            }
+            const s = this.info && this.info.info ? this.info.info.SSLCertificateInfo : null;
+            if (s && s.notAfter) return Math.floor((Number(s.notAfter) - Date.now() / 1000) / 86400);
+            return null;
+        },
+
+        certState: function () {
+            if (!/^https:/i.test(this.host || '')) return 'nohttps';
+            const days = this.certDays();
+            if (days === null) return 'unchecked';
+            if (days < 0) return 'expired';
+            if (days <= this.certLimit()) return 'warn';
+            return 'ok';
+        },
+
+        certStateText: function () {
+            const st = this.certState();
+            if (st === 'nohttps') return '无 HTTPS';
+            if (st === 'unchecked') return '未检测';
+            if (st === 'expired') return '已过期';
+            if (st === 'warn') return '临期';
+            return '正常';
+        },
+
+        certBadgeClass: function () {
+            const st = this.certState();
+            if (st === 'expired') return 'danger';
+            if (st === 'warn') return 'warn';
+            if (st === 'ok') return 'ok';
+            return 'neutral';
+        },
+
+        certDaysText: function () {
+            const d = this.certDays();
+            if (d === null) return '—';
+            if (d < 0) return '已过期 ' + Math.abs(d) + ' 天';
+            return d + ' 天';
+        },
+
+        certNotAfterText: function () {
+            const c = this.certData();
+            if (c && c.notAfter) return UI.fmtTime(c.notAfter).slice(0, 10);
+            const s = this.info && this.info.info ? this.info.info.SSLCertificateInfo : null;
+            if (!s || !s.notAfter) return '—';
+            return UI.fmtTime(s.notAfter).slice(0, 10);
+        },
+
+        certIssuerText: function () {
+            const c = this.certData();
+            if (c && c.issuer) return c.issuer;
+            const s = this.info && this.info.info ? this.info.info.SSLCertificateInfo : null;
+            return s && s.issuer ? s.issuer : '—';
+        },
+
+        certTLSText: function () {
+            const c = this.certData();
+            if (c && c.tlsVersion) return c.tlsVersion;
+            if (this.chartMetrics && this.chartMetrics.tlsVersion) return this.chartMetrics.tlsVersion;
+            return '—';
+        },
+
+        certCheckedText: function () {
+            const c = this.certData();
+            if (c && c.checkedAt) return UI.fmtTime(c.checkedAt) + (c.source === 'probe' ? '（探针）' : '（采集）');
+            if (this.chartMetrics && this.chartMetrics.tlsVersion) return '探针最近上报';
+            const s = this.info && this.info.info ? this.info.info.SSLCertificateInfo : null;
+            if (s && this.info.info.collectedAt) return UI.fmtTime(this.info.info.collectedAt);
+            return '—';
+        },
+
+        // 进度条：有完整有效期时按「剩余/总有效期」画，否则按剩余天数/90 天估算
+        certPercent: function () {
+            const c = this.certData();
+            if (c && typeof c.days === 'number' && c.status !== 'unchecked') {
+                return Math.max(0, Math.min(100, c.days / 90 * 100));
+            }
+            const s = this.info && this.info.info ? this.info.info.SSLCertificateInfo : null;
+            if (s && s.notBefore && s.notAfter && s.notAfter > s.notBefore) {
+                const ratio = (Number(s.notAfter) - Date.now() / 1000) / (Number(s.notAfter) - Number(s.notBefore));
+                return Math.max(0, Math.min(100, ratio * 100));
+            }
+            const days = this.certDays();
+            if (days === null) return 0;
+            return Math.max(0, Math.min(100, days / 90 * 100));
+        },
+
+        // 立即检测：只重新 TLS 握手读证书并回写采集详情，不跑完整站点采集
+        checkCert: function () {
+            const self = this;
+            if (!this.hostId || this.certChecking) return;
+
+            this.certChecking = true;
+            new Utils().AjaxPost('/api/cert/check/' + this.hostId, {}, function (data) {
+                self.certChecking = false;
+                if (data.code === 0) {
+                    UI.toast('证书检测完成');
+                    self.loadInfo();
+                    self.loadChart();
+                } else {
+                    UI.toast(data.msg || '证书检测失败');
+                }
+            }, function () {
+                self.certChecking = false;
+                UI.toast('证书检测失败，请检查网络后重试');
             });
         },
 

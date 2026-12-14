@@ -1,0 +1,165 @@
+{[ template "__start__.html" . ]}
+<body>
+<div id="app">
+    {[ template "__header__.html" . ]}
+
+    <main class="viewport">
+        <div class="page-head">
+            <div>
+                <h1>证书监测</h1>
+                <p>集中查看全部站点的 SSL 证书：<b>{{ summary.https }}</b> 个 HTTPS 站点 · <b>{{ summary.warn + summary.expired }}</b> 个临期/过期 · 支持按站点立即检测与一键检测全部</p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn icon ghost" @click="loadList" title="刷新" :disabled="loading">
+                    <svg class="icon" :class="{spin: loading}"><use href="#i-refresh"/></svg>
+                </button>
+                <button type="button" class="btn primary" @click="checkAll" :disabled="batchRunning || loading || summary.https === 0">
+                    <svg class="icon sm" :class="{spin: batchRunning}"><use href="#i-shield"/></svg>
+                    {{ batchRunning ? '检测中…' : '一键检测全部' }}
+                </button>
+            </div>
+        </div>
+
+        <div class="stats cert-stats">
+            <div class="stat">
+                <div class="stat-label">证书站点</div>
+                <div class="stat-value">{{ summary.https }}</div>
+                <div class="stat-sub">共 {{ summary.total }} 个站点 · {{ summary.noHTTPS }} 个无 HTTPS</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">正常</div>
+                <div class="stat-value ok-text">{{ summary.ok }}</div>
+                <div class="stat-sub">剩余天数大于站点阈值</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">临期</div>
+                <div class="stat-value" :class="summary.warn > 0 ? 'warn-text' : ''">{{ summary.warn }}</div>
+                <div class="stat-sub">剩余天数低于站点阈值</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">已过期</div>
+                <div class="stat-value" :class="summary.expired > 0 ? 'danger-text' : ''">{{ summary.expired }}</div>
+                <div class="stat-sub">需要立即续期</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">未检测</div>
+                <div class="stat-value">{{ summary.unchecked }}</div>
+                <div class="stat-sub">{{ summary.noHTTPS }} 个 HTTP 站点无证书</div>
+            </div>
+        </div>
+
+        <div class="cert-batch-banner" v-if="batchTask">
+            <svg class="icon sm spin" v-if="batchRunning"><use href="#i-refresh"/></svg>
+            <span>批量检测：<b>{{ batchDone }}</b> / {{ batchTotal }}</span>
+            <div class="cert-batch-bar"><i :style="{width: batchPercent + '%'}"></i></div>
+            <span class="hint" style="margin:0">{{ batchStatusText }}</span>
+            <button type="button" class="btn xs ghost" @click="stopBatchView" v-if="!batchRunning">关闭</button>
+        </div>
+
+        <div class="toolbar">
+            <div class="segmented">
+                <button type="button" :class="{on: filter === 'all'}" @click="setFilter('all')">全部<span class="count">{{ list.length }}</span></button>
+                <button type="button" :class="{on: filter === 'warn'}" @click="setFilter('warn')">临期<span class="count">{{ summary.warn }}</span></button>
+                <button type="button" :class="{on: filter === 'expired'}" @click="setFilter('expired')">已过期<span class="count">{{ summary.expired }}</span></button>
+                <button type="button" :class="{on: filter === 'unchecked'}" @click="setFilter('unchecked')">未检测<span class="count">{{ summary.unchecked }}</span></button>
+                <button type="button" :class="{on: filter === 'ok'}" @click="setFilter('ok')">正常<span class="count">{{ summary.ok }}</span></button>
+                <button type="button" :class="{on: filter === 'nohttps'}" @click="setFilter('nohttps')">无 HTTPS<span class="count">{{ summary.noHTTPS }}</span></button>
+            </div>
+            <div class="search-box">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <input v-model="kw" placeholder="搜索站点、备注或颁发者">
+            </div>
+            <div class="spacer"></div>
+            <span class="filter-chip" v-if="hostFilter">
+                <span>站点：</span><span class="chip-host">{{ hostFilter }}</span>
+                <button type="button" class="chip-x" @click="clearHostFilter" title="清除站点筛选">✕</button>
+            </span>
+            <span class="hint" v-else>证书数据来自探针 Health 上报与站点采集；点「立即检测」用 master 出口重新读取证书</span>
+        </div>
+
+        <div class="panel">
+            <div class="table-wrap scroll-y">
+                <table class="tbl cert-page-table">
+                    <thead>
+                    <tr>
+                        <th>站点</th>
+                        <th style="width:88px">状态</th>
+                        <th style="width:92px">剩余</th>
+                        <th style="width:104px">到期时间</th>
+                        <th>颁发者</th>
+                        <th style="width:82px">TLS</th>
+                        <th style="width:170px">最近检测</th>
+                        <th style="width:92px"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="item in filtered" :key="item.hostID">
+                        <td>
+                            <div class="host-cell">
+                                <div class="host-line">
+                                    <a class="host" :href="'/sites?kw=' + encodeURIComponent(item.host)" :title="'到站点页查看 ' + item.host">{{ shortHost(item.host) }}</a>
+                                </div>
+                                <div class="sub">{{ item.notes || '未填写备注' }}</div>
+                            </div>
+                        </td>
+                        <td class="cert-status-cell">
+                            <span class="tag" :class="statusClass(item)">{{ statusText(item) }}</span>
+                        </td>
+                        <td class="num">
+                            <span v-if="item.https">{{ daysText(item) }}</span>
+                            <span v-else class="muted">—</span>
+                        </td>
+                        <td class="num muted">
+                            <span v-if="item.notAfter">{{ expireText(item.notAfter) }}</span>
+                            <span v-else>—</span>
+                            <div class="cert-stale" v-if="item.detailStale && item.https">详情待刷新</div>
+                        </td>
+                        <td class="muted" :title="item.issuer">
+                            <span v-if="item.issuer">{{ item.issuer }}</span>
+                            <span v-else>—</span>
+                        </td>
+                        <td class="num muted">{{ item.tlsVersion || '—' }}</td>
+                        <td class="muted">
+                            <span>{{ checkedText(item) }}</span>
+                            <div class="sub">{{ sourceText(item) }}<span v-if="item.probe"> · {{ item.probe }}</span></div>
+                        </td>
+                        <td>
+                            <div class="cert-actions">
+                                <button type="button" class="btn xs secondary" @click="checkOne(item)"
+                                        :disabled="checkingId === item.hostID || !item.https">
+                                    {{ checkingId === item.hostID ? '检测中…' : '立即检测' }}
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr v-if="loading && list.length === 0">
+                        <td colspan="8" style="cursor:default">
+                            <div class="empty">
+                                <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                <h4>正在加载证书状态…</h4>
+                                <p>汇总探针上报与站点采集的证书信息</p>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr v-else-if="!loading && filtered.length === 0">
+                        <td colspan="8" style="cursor:default">
+                            <div class="empty">
+                                <div class="ico"><svg class="icon"><use href="#i-shield"/></svg></div>
+                                <h4>{{ list.length === 0 ? '还没有站点' : '没有符合条件的证书' }}</h4>
+                                <p>{{ list.length === 0 ? '先到「站点」页创建监测' : '试试切换筛选或清空搜索' }}</p>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        {[ template "toast.html" . ]}
+    </main>
+</div>
+</body>
+{[ template "__js__.html" . ]}
+<script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
+<script src="/static/js/cert.js?v={[ .TimeStamp ]}"></script>
+{[ template "__end__.html" . ]}

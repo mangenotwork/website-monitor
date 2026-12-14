@@ -1334,3 +1334,68 @@ textarea.input.code {
   .report-dates .input { width: 120px; }
   .report-host { width: 100%; }
 }
+
+/* ==========================================================================
+   证书监测（站点列表证书列 / 抽屉证书条 / /cert）
+   ========================================================================== */
+
+.cert-cell { font-size: 11.5px; text-decoration: none; }
+.cert-cell:hover { text-decoration: none; opacity: .85; }
+
+.cert-strip {
+  display: flex; align-items: center; gap: 10px;
+  margin: 10px var(--d-drawer-x) 10px; padding: 9px 11px;
+  border: 1px solid var(--border); border-left: 3px solid var(--ok);
+  border-radius: var(--radius-lg); background: var(--bg-surface);
+}
+.cert-strip.cert-warn { border-left-color: var(--warn); }
+.cert-strip.cert-expired { border-left-color: var(--danger); }
+.cert-strip.cert-unchecked, .cert-strip.cert-nohttps { border-left-color: var(--border-strong); }
+.cert-strip-ico {
+  width: 30px; height: 30px; flex: 0 0 auto; border-radius: 50%;
+  display: grid; place-items: center; color: var(--ok); background: var(--ok-soft);
+}
+.cert-strip.cert-warn .cert-strip-ico { color: var(--warn); background: var(--warn-soft); }
+.cert-strip.cert-expired .cert-strip-ico { color: var(--danger); background: var(--danger-soft); }
+.cert-strip.cert-unchecked .cert-strip-ico,
+.cert-strip.cert-nohttps .cert-strip-ico { color: var(--text-3); background: var(--bg-hover); }
+.cert-strip-main { flex: 1; min-width: 0; }
+.cert-strip-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cert-strip-title { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.cert-strip-days { font-family: var(--mono); font-size: 12px; color: var(--text); white-space: nowrap; }
+.cert-strip-sub {
+  display: flex; gap: 8px; margin-top: 2px; min-width: 0;
+  font-size: 11px; color: var(--text-3);
+}
+.cert-strip-sub span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cert-strip-bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--bg-hover); overflow: hidden; }
+.cert-strip-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--ok); }
+.cert-strip.cert-warn .cert-strip-bar > i { background: var(--warn); }
+.cert-strip.cert-expired .cert-strip-bar > i { background: var(--danger); }
+.cert-strip.cert-unchecked .cert-strip-bar > i,
+.cert-strip.cert-nohttps .cert-strip-bar > i { background: var(--border-strong); }
+.cert-strip-btn { flex: 0 0 auto; }
+
+/* 证书监测页 */
+.cert-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cert-grid { display: grid; gap: var(--d-gap); }
+.cert-page-table .cert-stale { font-size: 10.5px; color: var(--warn); margin-top: 1px; }
+.cert-page-table .cert-status-cell { white-space: nowrap; }
+.cert-page-table .cert-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.cert-batch-banner {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 9px 12px;
+  border: 1px solid var(--accent-border); border-radius: 8px; background: var(--accent-soft);
+  font-size: 12.5px; color: var(--text-2);
+}
+.cert-batch-banner b { font-family: var(--mono); color: var(--text); }
+.cert-batch-bar { width: 160px; height: 6px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; }
+.cert-batch-bar > i { display: block; height: 100%; background: var(--accent); }
+
+@media (max-width: 1180px) {
+  .cert-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .cert-stats { grid-template-columns: 1fr; }
+  .cert-strip { flex-wrap: wrap; }
+  .cert-strip-btn { margin-left: 40px; }
+}

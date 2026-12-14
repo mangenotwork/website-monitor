@@ -68,7 +68,8 @@ func Page() {
 	pg.GET("/sites", handler.SitesPage)
 	pg.GET("/monitor", handler.MonitorPage)
 	pg.GET("/alert", handler.AlertPage)
-	pg.GET("/report", handler.ReportPage) // 巡检报表：每日汇总与导出
+	pg.GET("/report", handler.ReportPage)         // 巡检报表：每日汇总与导出
+	pg.GET("/cert", handler.CertPage)             // 证书监测：全站证书状态与批量检测
 	pg.GET("/tool", handler.ToolPage)             // 兼容旧地址：跳转到默认工具
 	pg.GET("/tool/:tool", handler.ToolPageBySlug) // 单个在线工具（独立 URL）
 	pg.GET("/test/api", handler.TestAPIPage)
@@ -136,6 +137,12 @@ func API() {
 	api.GET("/report/summary", ginHelper.Handle(handler.ReportSummary)) // 区间总览/每日汇总/站点汇总
 	api.GET("/report/day", ginHelper.Handle(handler.ReportDay))         // 某天的站点明细与报警明细
 	api.GET("/report/export", ginHelper.Handle(handler.ReportExport))   // 导出 xlsx/csv
+
+	// cert（证书监测）
+	api.GET("/cert/list", ginHelper.Handle(handler.CertList))               // 全部站点证书状态
+	api.POST("/cert/check/:hostId", ginHelper.Handle(handler.CertCheck))    // 立即检测单个站点证书
+	api.POST("/cert/checkAll", ginHelper.Handle(handler.CertCheckAll))      // 批量检测全部 HTTPS 站点
+	api.GET("/cert/task/:taskId", ginHelper.Handle(handler.CertTaskStatus)) // 批量检测任务进度
 
 	// tool
 	api.POST("/tool/history", ginHelper.Handle(handler.ToolHistorySet))                // 记录历史记录

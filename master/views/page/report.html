@@ -41,11 +41,12 @@
                 <div class="stat-value" :class="kpi.alerts > 0 ? 'danger-text' : ''">{{ kpi.alerts }}</div>
                 <div class="stat-sub">{{ kpi.alertSites }} 个站点有报警记录</div>
             </div>
-            <div class="stat">
+            <a class="stat" href="/cert" title="查看全部站点证书">
                 <div class="stat-label">证书临期</div>
                 <div class="stat-value" :class="kpi.certWarn > 0 ? 'warn-text' : ''">{{ kpi.certWarn }}</div>
                 <div class="stat-sub">剩余天数低于站点阈值</div>
-            </div>
+                <svg class="icon sm stat-go"><use href="#i-chevron-r"/></svg>
+            </a>
         </div>
 
         <div class="toolbar">

@@ -176,17 +176,27 @@ func WebsiteAdd(c *ginHelper.GinCtx) {
 	return
 }
 
-// WebsiteListOutItem 站点列表项：站点配置 + 当前状态与报警数。
+// WebsiteListOutItem 站点列表项：站点配置 + 当前状态、报警数与证书状态。
 type WebsiteListOutItem struct {
 	*entity.Website
 	AlertCount int `json:"alertCount"`
 	State      int `json:"state"` // 0:未执行(没有监测器连接)  1:监测中  2:有报警
+
+	// 证书状态：来自最近一次 Health 样本的 certDays/tlsVersion，列表直接展示，
+	// 不再需要点开站点抽屉或去在线工具查证书。
+	CertStatus string `json:"certStatus"` // ok/warn/expired/unchecked/nohttps
+	CertDays   int64  `json:"certDays"`
+	CertTLS    string `json:"certTLS"`
+	CertAt     int64  `json:"certAt"`
+	CertLimit  int64  `json:"certLimit"`
 }
 
 // WebsiteList 返回站点列表，状态来自最近一次 Health 采样。
 func WebsiteList(c *ginHelper.GinCtx) {
 	data := make([]*WebsiteListOutItem, 0)
-	websiteList, _, err := dao.NewWebsite().SelectList()
+	websiteDao := dao.NewWebsite()
+
+	websiteList, _, err := websiteDao.SelectList()
 	if err != nil {
 		c.APIOutPutError(err, err.Error())
 		return
@@ -209,16 +219,45 @@ func WebsiteList(c *ginHelper.GinCtx) {
 		statusByHost[st.HostID] = append(statusByHost[st.HostID], st)
 	}
 
+	// 证书阈值一次读全表；站点多时避免每站点一次 Bolt 读
+	rules, ruleErr := websiteDao.GetAllAlarmRules()
+	if ruleErr != nil {
+		log.Error("获取站点证书阈值失败: ", ruleErr)
+		rules = nil
+	}
+	// 只取证书摘要：首页站点列表 30 秒刷新一次，不能把 Whois/ICP 等大字段全读进来
+	certInfos, infoErr := websiteDao.GetAllCertSummaries()
+	if infoErr != nil {
+		log.Error("获取站点证书摘要失败: ", infoErr)
+		certInfos = nil
+	}
+
 	now := time.Now().Unix()
 	for _, v := range websiteList {
 		alertLen := alertCounts[v.HostID]
 
 		state := dao.SiteState(statusByHost[v.HostID], v.MonitorRate, now)
 
+		// 证书状态同时参考探针样本与站点采集详情，与「证书监测」页保持一致
+		var certInfo *entity.WebsiteInfo
+		if c := certInfos[v.HostID]; c != nil {
+			certInfo = &entity.WebsiteInfo{
+				HostID:             c.HostID,
+				CollectedAt:        c.CollectedAt,
+				SSLCertificateInfo: c.SSLCertificateInfo,
+			}
+		}
+		cert := buildCertItem(v, rules[v.HostID], latestCertProbe(statusByHost[v.HostID]), certInfo, now)
+
 		data = append(data, &WebsiteListOutItem{
 			Website:    v,
 			AlertCount: alertLen,
 			State:      state,
+			CertStatus: cert.Status,
+			CertDays:   cert.Days,
+			CertTLS:    cert.TLSVersion,
+			CertAt:     cert.CheckedAt,
+			CertLimit:  cert.Limit,
 		})
 	}
 
@@ -322,6 +361,7 @@ type WebsiteInfoOutPut struct {
 	Info        *entity.WebsiteInfo        `json:"info"`
 	AlarmRule   *entity.WebsiteAlarmRule   `json:"alarmRule"`
 	ScanCheckUp *entity.WebsiteScanCheckUp `json:"scanCheckUp"`
+	Cert        *CertItemOut               `json:"cert"` // 证书状态：探针最近样本 + 采集详情
 }
 
 type WebsiteOutPut struct {
@@ -353,6 +393,17 @@ func WebsiteInfo(c *ginHelper.GinCtx) {
 		c.APIOutPutError(err, err.Error())
 		return
 	}
+
+	// 证书状态：把探针最近样本与采集详情合并好，站点抽屉不用再单独请求。
+	now := time.Now().Unix()
+	var statuses []*dao.MonitorStatus
+	all, _ := dao.GetMonitorStatuses()
+	for _, st := range all {
+		if st != nil && st.HostID == hostId {
+			statuses = append(statuses, st)
+		}
+	}
+	output.Cert = buildCertItem(base, output.AlarmRule, latestCertProbe(statuses), output.Info, now)
 
 	c.APIOutPut(output, "")
 	return

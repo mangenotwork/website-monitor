@@ -186,6 +186,8 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 		} else {
 			// 跳过状态机时仍要记录“探针确实在上报”，否则内置探针会误判外部探针失联
 			dao.TouchHealthReport(mLog)
+			// 关键词报警不改变站点可用状态，但证书状态仍要更新，否则证书页一直显示未检测
+			dao.RecordCertStatus(mLog)
 		}
 		dao.CheckCertificateAlert(mLog)
 		if !isKeyword {
