@@ -7,7 +7,7 @@
         <div class="page-head">
             <div>
                 <h1>探针</h1>
-                <p><b>{{ online }}</b> 个在线 · 共 {{ total }} 个 · 心跳间隔 5s</p>
+                <p><b>{{ online }}</b> 个在线 · 共 {{ total }} 个 · 心跳间隔 5s · <b>{{ synced }}</b> 个配置一致 · <b>{{ drift }}</b> 个待对账</p>
             </div>
             <div class="page-actions">
                 <button type="button" class="btn icon ghost" @click="refresh" title="刷新" :disabled="loading">
@@ -22,6 +22,9 @@
         <div class="panel">
             <div class="panel-head">
                 <div class="panel-title">节点<span class="count">{{ total }}</span></div>
+                <button type="button" class="btn xs secondary" @click="reconcileAll" :disabled="syncingAll || total === 0">
+                    <svg class="icon sm" :class="{spin: syncingAll}"><use href="#i-refresh"/></svg>{{ syncingAll ? '通知中…' : '全部对账' }}
+                </button>
             </div>
             <div class="table-wrap">
                 <table class="tbl">
@@ -32,8 +35,9 @@
                         <th style="width:140px">公网 IP</th>
                         <th style="width:170px">属地</th>
                         <th>系统</th>
+                        <th style="width:170px">配置同步</th>
                         <th style="width:120px">最近心跳</th>
-                        <th style="width:56px"></th>
+                        <th style="width:80px"></th>
                     </tr>
                     </thead>
                     <tbody>
@@ -56,9 +60,20 @@
                                 {{ item.osInfo.interfaceInfo.split('\n')[0] }}
                             </div>
                         </td>
+                        <td>
+                            <div class="probe-sync">
+                                <span class="tag" :class="syncTagClass(item)" :title="syncTip(item)">{{ syncStatusText(item) }}</span>
+                                <span class="probe-sync-count">{{ syncCount(item) }}</span>
+                            </div>
+                            <div class="sub" :title="syncTip(item)">{{ syncDetail(item) }}</div>
+                        </td>
                         <td class="num muted">{{ lastSeen(item) }}</td>
                         <td>
                             <div class="cell-actions">
+                                <button type="button" class="mini always" title="立即对账（通知探针重拉全部配置）"
+                                        @click="reconcile(item)" :disabled="syncingProbe === item.name">
+                                    <svg class="icon sm" :class="{spin: syncingProbe === item.name}"><use href="#i-refresh"/></svg>
+                                </button>
                                 <button type="button" class="mini always" title="复制 IP"
                                         @click="copy(item.publicIP || item.IP)">
                                     <svg class="icon sm"><use href="#i-copy"/></svg>
@@ -67,7 +82,7 @@
                         </td>
                     </tr>
                     <tr v-if="loading && monitor.list.length === 0">
-                        <td colspan="7" style="cursor:default">
+                        <td colspan="8" style="cursor:default">
                             <div class="empty">
                                 <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
                                 <h4>正在加载探针…</h4>
@@ -76,7 +91,7 @@
                         </td>
                     </tr>
                     <tr v-else-if="monitor.list.length === 0">
-                        <td colspan="7" style="cursor:default">
+                        <td colspan="8" style="cursor:default">
                             <div class="empty">
                                 <div class="ico"><svg class="icon"><use href="#i-server"/></svg></div>
                                 <h4>还没有探针接入</h4>

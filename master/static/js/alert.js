@@ -258,9 +258,11 @@ const app = createApp({
             return map[item.alertType] || "异常";
         },
 
-        timeText: function (date) {
-            if (!date) return "—";
-            const s = String(date);
+        timeText: function (item) {
+            if (!item) return "—";
+            const ts = Number(item.timeUnix || 0);
+            if (ts > 0) return UI.fmtTime(ts).slice(5, 16); // 浏览器本地时区
+            const s = String(item.date || "");
             return s.length >= 19 ? s.slice(5, 19) : s;
         },
 

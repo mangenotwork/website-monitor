@@ -23,6 +23,11 @@ type MonitorLog struct {
 	Metrics         string // 请求耗时分解 JSON（DNS/TCP/TLS/TTFB/总耗时/证书等）
 	ClientIP        string //
 
+	// 探针上报的规范化时间：TimeUnix 是 UTC Unix 秒，TZOffset 是探针本地时区相对 UTC 的分钟数。
+	// 老探针/老日志没有这两个字段时为 0；Time 字段始终保留（master 归一化后的本地时间字符串）。
+	TimeUnix int64 `json:"timeUnix,omitempty"`
+	TZOffset int   `json:"tzOffset,omitempty"`
+
 	// 降噪相关：本次报警的连续确认次数与抖动重复次数（内存态，不写进管道日志行）
 	ConfirmCount int
 	RepeatCount  int

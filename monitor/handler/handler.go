@@ -114,11 +114,13 @@ func NoticeUpdateWebsiteAllUrl(c *udp.Client, data []byte) {
 }
 
 // NoticeUpdateWebsitePoint 处理监测点刷新通知。
+// 监测点现在随站点配置一起下发，直接拉单站配置可同时更新点与 ConfigVersion，
+// 否则探针会保留旧版本号，master 对账会误判为配置漂移。
 func NoticeUpdateWebsitePoint(c *udp.Client, data []byte) {
 	log.Info("更新监测网站监测点")
 	log.Info("获取参数: ", string(data))
 	hostID := string(data)
-	business.GetWebsitePoint(hostID)
+	business.GetWebsite(hostID)
 }
 
 // GetIPAddr 响应 master 的探针 IP 查询。

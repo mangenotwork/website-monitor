@@ -1399,3 +1399,7 @@ textarea.input.code {
   .cert-strip { flex-wrap: wrap; }
   .cert-strip-btn { margin-left: 40px; }
 }
+
+/* 探针页：配置对账 */
+.probe-sync { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.probe-sync-count { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); white-space: nowrap; }

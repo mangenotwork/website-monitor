@@ -178,6 +178,8 @@ func API() {
 
 	// monitor
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
+	api.POST("/monitor/reconcile/:name", ginHelper.Handle(handler.MonitorReconcile))
+	api.POST("/monitor/reconcileAll", ginHelper.Handle(handler.MonitorReconcileAll))
 
 	// requester
 	api.POST("/requester/create/tab", ginHelper.Handle(handler.RequesterCreateTab))                   // 新建标签页
@@ -268,6 +270,9 @@ func Data() {
 	data.POST("/stress/result", ginHelper.Handle(handler.StressRemoteTaskResult))    // 探针回传压测结果
 	data.GET("/pentest/task/:taskId", ginHelper.Handle(handler.PenRemoteTaskData))   // 探针拉取渗透任务
 	data.POST("/pentest/result", ginHelper.Handle(handler.PenRemoteTaskResult))      // 探针回传渗透结果
+
+	// 探针配置对账上报
+	data.POST("/reconcile", ginHelper.Handle(handler.ProbeReconcileReport))
 }
 
 // DataAuth 校验探针访问 /data 的共享口令。

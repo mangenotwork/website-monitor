@@ -81,6 +81,8 @@ func main() {
 	go udpServer.RunUDPServer()
 	// 启动采集
 	go business.Collect()
+	// 探针配置对账兜底：每分钟检查探针上报，漂移/过期时补发全量配置通知
+	go business.StartProbeReconcileLoop()
 	// 启动 master 内置监测器（默认开启，无外部探针时也能监测）
 	go builtin.Start()
 	// 启动 https servers

@@ -43,13 +43,46 @@ func enterMasterDir(t *testing.T) {
 
 // buildLine 按探针真实格式拼一行：19 个业务字段 + metrics + 尾部占位
 func buildLine(logType, hostID, uriType, uri string, code int, ms int64, msg, alertType, probe, metrics string) []byte {
+	return buildLineAt("2026-12-05 10:00:00", logType, hostID, uriType, uri, code, ms, msg, alertType, probe, metrics)
+}
+
+func buildLineAt(logTime, logType, hostID, uriType, uri string, code int, ms int64, msg, alertType, probe, metrics string) []byte {
 	return []byte(fmt.Sprintf(
-		"%s|2026-12-05 10:00:00|%s|https://a.com|%s|%s|%d|%d|https://www.baidu.com|200|50|223.5.5.5|6|%s|%s|%s|1.2.3.4|中国 四川|%s|",
-		logType, hostID, uriType, uri, code, ms, msg, alertType, probe, metrics))
+		"%s|%s|%s|https://a.com|%s|%s|%d|%d|https://www.baidu.com|200|50|223.5.5.5|6|%s|%s|%s|1.2.3.4|中国 四川|%s|",
+		logType, logTime, hostID, uriType, uri, code, ms, msg, alertType, probe, metrics))
 }
 
 func client() *udp.ClientInfo {
 	return &udp.ClientInfo{Addr: &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 5555}}
+}
+
+// 探针在 UTC 上报本地时间字符串时，master 应先用 metrics 的 ts 归一化到服务器本地时区，
+// 再写日志/报警，避免多地域探针导致图表/告警时间歧义。
+func TestMonitorRseNormalizesProbeTime(t *testing.T) {
+	enterMasterDir(t)
+
+	const hostID = "ingest-tz"
+	t.Cleanup(func() {
+		_ = dao.NewMonitorLogDao().DeleteLog(hostID)
+	})
+
+	ts := time.Date(2026, 12, 15, 4, 0, 0, 0, time.UTC).Unix()
+	metrics := fmt.Sprintf(`{"ts":%d,"tzOffset":0,"dnsMs":5,"totalMs":80}`, ts)
+	MonitorRse(nil, client(), buildLineAt("2026-12-15 04:00:00", "Info", hostID, "Health",
+		"https://a.com", 200, 80, "passed", "", "p1", metrics))
+
+	localTime := time.Unix(ts, 0).In(time.Local)
+	day := localTime.Format("20060102")
+	list := dao.NewMonitorLogDao().ReadLog(hostID, day)
+	if len(list) != 1 {
+		t.Fatalf("日志行数=%d want 1（文件日期 %s）", len(list), day)
+	}
+	if list[0].Time != localTime.Format("2006-01-02 15:04:05") {
+		t.Fatalf("日志时间未归一化: %q want %q", list[0].Time, localTime.Format("2006-01-02 15:04:05"))
+	}
+	if list[0].TimeUnix != ts {
+		t.Fatalf("日志 TimeUnix=%d want %d", list[0].TimeUnix, ts)
+	}
 }
 
 func TestMonitorRseHealthyPipeline(t *testing.T) {

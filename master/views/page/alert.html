@@ -88,7 +88,7 @@
                             <i class="dot" v-if="item.read === 0" :class="typeClass(item)"></i>
                             <i class="dot" v-else></i>
                         </td>
-                        <td class="num muted" style="font-size:11.5px">{{ timeText(item.date) }}</td>
+                        <td class="num muted" style="font-size:11.5px">{{ timeText(item) }}</td>
                         <td>
                             <div class="host-cell">
                                 <div class="host-line"><span class="host">{{ shortHost(item.host) }}</span></div>

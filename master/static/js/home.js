@@ -39,6 +39,8 @@ const app = createApp({
         unreadAlerts() { return this.alertList.unread; },
         recentAlerts() {
             return this.alertList.list.slice().sort(function (a, b) {
+                const ta = Number(a.timeUnix || 0), tb = Number(b.timeUnix || 0);
+                if (ta > 0 && tb > 0 && ta !== tb) return tb - ta;
                 return String(b.date).localeCompare(String(a.date));
             });
         },
@@ -46,7 +48,7 @@ const app = createApp({
         probeTotal() { return this.monitor.list.length; },
         lastAlertTime() {
             if (this.alertList.list.length === 0) return "—";
-            return this.hm(this.alertList.list[0].date || "");
+            return this.alertHM(this.alertList.list[0]);
         },
         monitorRate() {
             if (this.siteTotal === 0) return 0;
@@ -216,6 +218,13 @@ const app = createApp({
         hm: function (date) {
             if (!date) return "—";
             return String(date).length >= 16 ? String(date).slice(11, 16) : String(date);
+        },
+
+        // 告警时间优先按 timeUnix 渲染为浏览器本地时区；老数据回退原字符串
+        alertHM: function (item) {
+            const ts = item ? Number(item.timeUnix || 0) : 0;
+            if (ts > 0) return UI.fmtTime(ts).slice(11, 16);
+            return this.hm(item ? item.date : '');
         },
 
         sevClass: function (item) {

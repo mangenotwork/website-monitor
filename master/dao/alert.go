@@ -8,6 +8,7 @@ import (
 	"html"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/boltdb/bolt"
 	"github.com/mangenotwork/common/log"
@@ -288,10 +289,40 @@ func (a *alertDao) Page(page, size int, filter AlertFilter) (*AlertPageData, err
 	}
 	sort.Slice(out.Hosts, func(i, j int) bool { return out.Hosts[i].Host < out.Hosts[j].Host })
 
-	sort.Slice(list, func(i, j int) bool { return list[i].Date > list[j].Date })
+	sort.Slice(list, func(i, j int) bool { return alertNewer(list[i], list[j]) })
 	out.Total = len(list)
 	out.List = paginateAlerts(list, page, size)
 	return out, nil
+}
+
+// alertNewer 按规范化时间戳排序；老数据没有 TimeUnix 时把 Date 解析成 Unix 再比，
+// 避免「新报警有 timeUnix、老报警没有」时排序退化成字符串比较。
+func alertNewer(a, b *entity.AlertData) bool {
+	if a == nil {
+		return false
+	}
+	if b == nil {
+		return true
+	}
+	ua, ub := alertUnixTime(a), alertUnixTime(b)
+	if ua > 0 && ub > 0 && ua != ub {
+		return ua > ub
+	}
+	return a.Date > b.Date
+}
+
+// alertUnixTime 返回报警的排序用 Unix 秒；优先 TimeUnix，老数据回退 Date。
+func alertUnixTime(a *entity.AlertData) int64 {
+	if a == nil {
+		return 0
+	}
+	if a.TimeUnix > 0 {
+		return a.TimeUnix
+	}
+	if t, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(a.Date), time.Local); err == nil {
+		return t.Unix()
+	}
+	return 0
 }
 
 // matchAlert 判断单条报警是否命中筛选条件；关键字同时匹配站点、URI 与内容。
@@ -757,6 +788,7 @@ func addAlert(mLog *entity.MonitorLog, notify bool) {
 		Host:            mLog.Host,
 		AlertType:       mLog.AlertType,
 		Date:            mLog.Time,
+		TimeUnix:        mLog.TimeUnix,
 		Uri:             mLog.Uri,
 		UriCode:         mLog.UriCode,
 		UriMs:           mLog.UriMs,
@@ -812,6 +844,7 @@ func AddRecoveryAlert(mLog *entity.MonitorLog) {
 		Host:            mLog.Host,
 		AlertType:       constname.AlertTypeRecovery,
 		Date:            mLog.Time,
+		TimeUnix:        mLog.TimeUnix,
 		Uri:             mLog.Uri,
 		UriCode:         mLog.UriCode,
 		UriMs:           mLog.UriMs,

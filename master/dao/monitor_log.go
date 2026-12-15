@@ -19,6 +19,7 @@ import (
 // MonitorLogEr 监测日志的读写与聚合接口。
 type MonitorLogEr interface {
 	Write(hostId, mLog string)
+	WriteAt(hostId, day, mLog string)
 	ReadLog(hostId, day string) []*entity.MonitorLog
 	ToMonitorLogObj(str string) *entity.MonitorLog
 	DataFormat(mLog *entity.MonitorLog) string
@@ -40,12 +41,22 @@ type monitorLogDao struct {
 
 // Write 追加一行日志到 hostId_YYYYMMDD.log。
 func (m *monitorLogDao) Write(hostId, mLog string) {
+	m.WriteAt(hostId, utils.NowDateLayout(constname.DayLayout), mLog)
+}
+
+// WriteAt 按指定日期文件名写日志。
+// udpServer 归一化探针时间后用它按「归一化后的 master 本地日期」落盘，
+// 避免探针跨时区/延迟上报时，日志行时间与文件名日期对不上。
+func (m *monitorLogDao) WriteAt(hostId, day, mLog string) {
 	logPath, err := conf.YamlGetString("logPath")
 	if err != nil {
 		logPath = "./log/"
 	}
+	if strings.TrimSpace(day) == "" {
+		day = utils.NowDateLayout(constname.DayLayout)
+	}
 
-	fileName := logPath + hostId + "_" + utils.NowDateLayout(constname.DayLayout) + ".log"
+	fileName := logPath + hostId + "_" + day + ".log"
 	var file *os.File
 
 	if !utils.Exists(fileName) {
@@ -64,7 +75,6 @@ func (m *monitorLogDao) Write(hostId, mLog string) {
 		log.Error("写入日志错误：", err)
 		return
 	}
-
 }
 
 // DataFormat 把日志结构序列化成一行文本（含 metrics 占位）。
@@ -230,7 +240,7 @@ func (m *monitorLogDao) ToMonitorLogObj(str string) *entity.MonitorLog {
 		clientIP = strList[19]
 	}
 
-	return &entity.MonitorLog{
+	mLog := &entity.MonitorLog{
 		LogType:         unescapeLogField(strList[0]),
 		Time:            unescapeLogField(strList[1]),
 		HostId:          unescapeLogField(strList[2]),
@@ -252,6 +262,13 @@ func (m *monitorLogDao) ToMonitorLogObj(str string) *entity.MonitorLog {
 		Metrics:         metrics,
 		ClientIP:        unescapeLogField(clientIP),
 	}
+
+	// 带 ts 的新日志：还原规范化时间戳，供前端按浏览器时区展示。
+	if meta := parseLogTimeMeta(metrics); meta != nil {
+		mLog.TimeUnix = meta.Timestamp
+		mLog.TZOffset = meta.TZOffset
+	}
+	return mLog
 }
 
 // DeleteLog 删除指定站点的全部日志文件。

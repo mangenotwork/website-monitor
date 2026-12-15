@@ -6,7 +6,7 @@
                     <span class="tag" :class="alertDetail.severity()">{{ alertDetail.severityText() }}</span>
                     <h2>{{ alertDetail.shortHost() }}</h2>
                 </div>
-                <div class="drawer-sub">{{ alertDetail.data.date }} · {{ alertDetail.data.uriType || '监测' }} · {{ alertDetail.data.read == 0 ? '未读' : '已读' }}</div>
+                <div class="drawer-sub">{{ alertDetail.timeText() }} · {{ alertDetail.data.uriType || '监测' }} · {{ alertDetail.data.read == 0 ? '未读' : '已读' }}</div>
             </div>
             <div class="drawer-actions">
                 <button type="button" class="btn xs secondary" v-if="alertDetail.data.read == 0" @click="alertDetail.read()">

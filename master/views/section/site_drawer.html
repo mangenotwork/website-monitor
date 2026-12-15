@@ -345,7 +345,7 @@
             </div>
             <div class="log" v-if="site.logs.length">
                 <div v-for="(l, i) in site.logs" :key="i" class="log-line">
-                    <span class="t">{{ l.Time }}</span>
+                    <span class="t">{{ site.logTime(l) }}</span>
                     <span :class="l.LogType === 'Alert' ? 'a' : (l.LogType === 'Error' ? 'w' : 'i')">{{ l.LogType }}</span>
                     <span class="log-type">{{ l.UriType || '—' }}</span>
                     <span class="muted">· {{ l.UriCode || '—' }} · {{ l.UriMs }}ms</span>
@@ -386,7 +386,7 @@
                     </thead>
                     <tbody>
                     <tr v-for="(l, i) in site.systemLogs" :key="'sys-' + i">
-                        <td class="num">{{ l.time }}</td>
+                        <td class="num">{{ site.sysLogTime(l) }}</td>
                         <td>
                             <span class="tag" :class="site.sysLogClass(l)">{{ site.sysLogText(l) }}</span>
                         </td>

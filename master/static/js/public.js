@@ -861,6 +861,13 @@ function newSiteDetail() {
             return item.streak > 0 ? ('连续 ' + item.streak + ' 次') : '异常';
         },
 
+        sysLogTime: function (item) {
+            if (!item) return '';
+            const ts = Number(item.timeUnix || 0);
+            if (ts > 0) return UI.fmtTime(ts);
+            return item.time || '';
+        },
+
         dnsText: function () {
             const d = this.info && this.info.info ? this.info.info.DNS : null;
             return d && d.ips && d.ips.length ? d.ips.join(', ') : '—';
@@ -898,6 +905,13 @@ function newSiteDetail() {
             const kw = (this.urlFilter || '').toLowerCase();
             const list = kw ? this.urls.allUri.filter(function (u) { return u.toLowerCase().indexOf(kw) !== -1; }) : this.urls.allUri;
             return list.slice(0, 200);
+        },
+
+        // logTime 日志时间：新日志带 timeUnix，按浏览器本地时区渲染；老日志回退 Time 字符串
+        logTime: function (l) {
+            const ts = l ? Number(l.timeUnix || 0) : 0;
+            if (ts > 0) return UI.fmtTime(ts);
+            return l ? (l.Time || '') : '';
         },
 
         // logUri 日志里的监测地址：Health 阶段显示“站点首页/路径”，
@@ -1393,6 +1407,14 @@ function newAlertDetail() {
 
         shortHost: function () {
             return this.data ? UI.shortHost(this.data.host) : '';
+        },
+
+        // 规范化时间戳按浏览器本地时区显示；老报警没有 timeUnix 时回退 date 字符串
+        timeText: function () {
+            if (!this.data) return '—';
+            const ts = Number(this.data.timeUnix || 0);
+            if (ts > 0) return UI.fmtTime(ts);
+            return this.data.date || '—';
         },
 
         severity: function () {

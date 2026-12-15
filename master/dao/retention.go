@@ -75,7 +75,8 @@ func PurgeOldAlerts(days int) (int, error) {
 		return 0, nil
 	}
 
-	cutoff := time.Now().AddDate(0, 0, -days).Format("2006-01-02 15:04:05")
+	cutoff := time.Now().AddDate(0, 0, -days)
+	cutoffUnix := cutoff.Unix()
 	removed := 0
 
 	err := DB.Update(func(tx *bolt.Tx) error {
@@ -92,8 +93,16 @@ func PurgeOldAlerts(days int) (int, error) {
 			if json.Unmarshal(v, item) != nil {
 				return nil
 			}
-			if item.Date == "" || item.Date >= cutoff {
-				return nil
+			// 有规范化时间戳时按秒比较；老数据回退到 Date 字符串
+			if item.TimeUnix > 0 {
+				if item.TimeUnix >= cutoffUnix {
+					return nil
+				}
+			} else {
+				cutoffStr := cutoff.Format("2006-01-02 15:04:05")
+				if item.Date == "" || item.Date >= cutoffStr {
+					return nil
+				}
 			}
 
 			expired = append(expired, string(k))

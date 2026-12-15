@@ -20,7 +20,6 @@ import (
 	"github.com/mangenotwork/common/conf"
 	"github.com/mangenotwork/common/ginHelper"
 	"github.com/mangenotwork/common/log"
-	"github.com/mangenotwork/common/utils"
 	gt "github.com/mangenotwork/gathertool"
 	udp "github.com/mangenotwork/udp_comm"
 )
@@ -43,6 +42,10 @@ const (
 	AlertTypeProbe   = "probe"
 	AlertTypeKeyword = "keyword" // 正文命中敏感词
 )
+
+// ProbeVersion 探针版本号，随 master 的 v0.0.x 一起发布。
+// 对账上报里带上版本，便于 master 区分「旧探针未上报」和「新探针配置不一致」。
+const ProbeVersion = "v0.0.8"
 
 var GlobalName = "监视器"
 
@@ -80,6 +83,24 @@ func Initialize(client *udp.Client) {
 
 	go monitorLoop()
 	go urlRefreshLoop()
+	// 定时全量对账：即使 UDP 变更通知丢失，也能在 5 分钟内把本地配置纠回 master 状态
+	go reconcileLoop()
+}
+
+// websiteReconcileInterval 探针定时全量对账周期。
+// UDP 通知可能因队列满/网络抖动丢失；定时对账是最后一道一致性保障。
+const websiteReconcileInterval = 5 * time.Minute
+
+// reconcileLoop 定时触发全量配置对账。
+func reconcileLoop() {
+	timer := time.NewTimer(websiteReconcileInterval)
+	defer timer.Stop()
+
+	for range timer.C {
+		timer.Reset(websiteReconcileInterval)
+		log.Info("执行探针配置定时对账")
+		StartWebsiteAllLoader("定时对账")
+	}
 }
 
 // monitorLoop 每秒调度一轮监测：先看全局开关，再看站点级开关，
@@ -172,10 +193,17 @@ func (item *WebsiteItem) applyDefaults() {
 
 // newMonitorLog 构造本轮共享的日志对象，各阶段只覆盖自己负责的字段。
 func newMonitorLog(item *WebsiteItem) *MonitorLog {
+	now := time.Now()
+	offset := 0
+	if _, sec := now.Zone(); sec != 0 {
+		offset = sec / 60
+	}
 	return &MonitorLog{
 		MonitorName: GlobalName,
 		LogType:     LogTypeInfo,
-		Time:        utils.NowDate(),
+		Time:        now.Format("2006-01-02 15:04:05"),
+		TimeUnix:    now.Unix(),
+		TZOffset:    offset,
 		HostId:      item.HostID,
 		Host:        item.Host,
 		ContrastUri: item.ContrastUrl,
@@ -337,44 +365,276 @@ func masterGet(url string) (*gt.Context, error) {
 	return ctx, err
 }
 
-// GetWebsiteAll 从 master 拉取全部站点配置并写入内存。
+// ReconcileStats 一次全量对账的增量统计。
+type ReconcileStats struct {
+	HostIDs    []string
+	Versions   map[string]string
+	Added      int
+	Updated    int
+	Removed    int
+	Unchanged  int
+	At         int64
+	DurationMs int64
+}
+
+// GetWebsiteAll 从 master 拉取全部站点配置并做「增量对账」：
+//   - 配置未变的站点保留原 WebsiteItem（不重置监测频率与基线连续计数）；
+//   - 新增/配置变化的站点重建 item；
+//   - master 已删除的站点从内存与 URL/监测点缓存中移除。
+//
+// 以前的实现是 EmptyAll + 全量重建：每次收到通知所有站点都立即到期，容易形成
+// 监测请求突刺；通知丢失时也无从纠正。现在用配置版本做 diff，并把结果上报 master。
 func GetWebsiteAll() error {
+	stats, err := reconcileWebsiteAll()
+	if err != nil {
+		reportReconcile(stats, err)
+		return err
+	}
+	reportReconcile(stats, nil)
+	return nil
+}
+
+// reconcileWebsiteAll 拉取全量配置并与内存做 diff（调用方不需要持有 websiteDataMu）。
+func reconcileWebsiteAll() (*ReconcileStats, error) {
 	websiteDataMu.Lock()
 	defer websiteDataMu.Unlock()
 
-	log.Info("启动获取 website ")
+	start := time.Now()
 	ctx, err := masterGet(MasterHTTP + GetAllWebsiteAPI)
 	if err != nil {
 		log.Error(err)
-		return err
+		return nil, err
 	}
 
 	list := make([]*Website, 0)
-	err = AnalysisData(ctx.Json, &list)
-	if err != nil {
+	if err = AnalysisData(ctx.Json, &list); err != nil {
 		log.Error(err)
+		return nil, err
+	}
+
+	cfgByHost := make(map[string]*Website, len(list))
+	for _, v := range list {
+		if v == nil || v.HostID == "" {
+			continue
+		}
+		cfgByHost[v.HostID] = v
+	}
+
+	stats := &ReconcileStats{
+		HostIDs:  make([]string, 0, len(cfgByHost)),
+		Versions: make(map[string]string, len(cfgByHost)),
+		At:       time.Now().Unix(),
+	}
+
+	for hostID, cfg := range cfgByHost {
+		stats.HostIDs = append(stats.HostIDs, hostID)
+		stats.Versions[hostID] = cfg.ConfigVersion
+
+		oldAny, exists := AllWebsiteData.Load(hostID)
+		if exists {
+			old, _ := oldAny.(*WebsiteItem)
+			if old != nil && sameWebsiteConfig(old.Website, cfg) {
+				stats.Unchanged++
+				// 配置未变也要把监测点刷新（点变更可能被通知丢失）
+				storeProbePoint(hostID, cfg.Point)
+				continue
+			}
+			stats.Updated++
+		} else {
+			stats.Added++
+		}
+
+		item := &WebsiteItem{Website: cfg, RateItem: 0, Conn: nil, LoopPoint: 0}
+		item.Add()
+
+		if cfg.Point != nil {
+			storeProbePoint(hostID, cfg.Point)
+		} else {
+			// 兼容未下发 point 的旧 master
+			GetWebsitePoint(hostID)
+		}
+		// 新站或配置变化时重新拉 URL 池；未变站点保留已有池，避免每次对账打 master
+		SetWebsiteUrlData(hostID)
+	}
+
+	// 删除 master 已不存在的站点；顺带清理 URL/监测点缓存，避免旧站点残留占用
+	AllWebsiteData.Range(func(key, _ any) bool {
+		hostID, ok := key.(string)
+		if !ok {
+			return true
+		}
+		if _, exists := cfgByHost[hostID]; exists {
+			return true
+		}
+		AllWebsiteData.Delete(hostID)
+		WebsitePointDataMap.Delete(hostID)
+		WebsiteUrlDataMap.Delete(hostID)
+		stats.Removed++
+		return true
+	})
+
+	stats.DurationMs = time.Since(start).Milliseconds()
+	log.InfoF("配置对账完成: 新增 %d, 更新 %d, 删除 %d, 未变 %d, 耗时 %dms",
+		stats.Added, stats.Updated, stats.Removed, stats.Unchanged, stats.DurationMs)
+	return stats, nil
+}
+
+// sameWebsiteConfig 判断探针内存里的配置与 master 最新配置是否等价。
+// 优先用 master 下发的 ConfigVersion；旧 master 没版本号时退回 JSON 指纹。
+func sameWebsiteConfig(old, next *Website) bool {
+	if old == nil || next == nil {
+		return false
+	}
+	if old.ConfigVersion != "" && next.ConfigVersion != "" {
+		return old.ConfigVersion == next.ConfigVersion
+	}
+	oldBody, oldErr := json.Marshal(old)
+	nextBody, nextErr := json.Marshal(next)
+	return oldErr == nil && nextErr == nil && string(oldBody) == string(nextBody)
+}
+
+// storeProbePoint 把下发配置里的监测点写入内存表。
+func storeProbePoint(hostID string, points []string) {
+	if points == nil {
+		return
+	}
+	cp := append([]string(nil), points...)
+	WebsitePointDataMap.Store(hostID, &WebSitePoint{HostID: hostID, URL: cp})
+}
+
+// ReconcileReport 探针上报给 master 的对账结果（HTTP /data/reconcile）。
+type ReconcileReport struct {
+	Probe       string            `json:"probe"`
+	Version     string            `json:"version"`
+	HostIDs     []string          `json:"hostIDs"`
+	Versions    map[string]string `json:"versions"`
+	Count       int               `json:"count"`
+	At          int64             `json:"at"`
+	IntervalSec int64             `json:"intervalSec"`
+	Added       int               `json:"added"`
+	Updated     int               `json:"updated"`
+	Removed     int               `json:"removed"`
+	Unchanged   int               `json:"unchanged"`
+	DurationMs  int64             `json:"durationMs"`
+	Error       string            `json:"error,omitempty"`
+}
+
+// reportReconcile 把对账结果（或拉取失败原因）上报 master；失败只记日志，不影响监测。
+// 失败上报做 30s 节流：探针拉取 master 失败时会快速重试，避免把 master 日志刷爆。
+func reportReconcile(stats *ReconcileStats, loadErr error) {
+	now := time.Now().Unix()
+	if loadErr != nil && !allowReconcileErrorReport(now) {
+		return
+	}
+
+	payload := &ReconcileReport{
+		Probe:       probeClientName(),
+		Version:     ProbeVersion,
+		IntervalSec: int64(websiteReconcileInterval / time.Second),
+		At:          now,
+	}
+
+	if stats != nil {
+		payload.HostIDs = stats.HostIDs
+		payload.Versions = stats.Versions
+		payload.Count = len(stats.HostIDs)
+		payload.At = stats.At
+		payload.Added, payload.Updated, payload.Removed, payload.Unchanged =
+			stats.Added, stats.Updated, stats.Removed, stats.Unchanged
+		payload.DurationMs = stats.DurationMs
+	} else {
+		// 拉取失败时把当前内存里的站点一起报上去，master 能看到「最后成功加载的状态」
+		ids, versions := snapshotLoadedConfig()
+		payload.HostIDs = ids
+		payload.Versions = versions
+		payload.Count = len(ids)
+	}
+
+	if loadErr != nil {
+		payload.Error = loadErr.Error()
+	}
+
+	if err := masterPostJSON("/data/reconcile", payload); err != nil {
+		log.Warn("上报配置对账失败: ", err)
+	}
+}
+
+var lastReconcileErrorReport int64
+
+// allowReconcileErrorReport 限制对账失败上报频率。
+func allowReconcileErrorReport(now int64) bool {
+	prev := atomic.LoadInt64(&lastReconcileErrorReport)
+	if prev > 0 && now-prev < 30 {
+		return false
+	}
+	atomic.StoreInt64(&lastReconcileErrorReport, now)
+	return true
+}
+
+// snapshotLoadedConfig 读取当前内存站点与配置版本（用于失败上报/排障）。
+func snapshotLoadedConfig() ([]string, map[string]string) {
+	ids := make([]string, 0)
+	versions := make(map[string]string)
+	AllWebsiteData.Range(func(_, value any) bool {
+		item, ok := value.(*WebsiteItem)
+		if !ok || item == nil || item.Website == nil {
+			return true
+		}
+		ids = append(ids, item.HostID)
+		versions[item.HostID] = item.ConfigVersion
+		return true
+	})
+	return ids, versions
+}
+
+// probeClientName 对账上报使用的探针名称：必须与 master 在线表里的 clientName 一致。
+func probeClientName() string {
+	if defaultClient != nil {
+		if name := strings.TrimSpace(defaultClient.GetName()); name != "" {
+			return name
+		}
+	}
+	return strings.TrimSpace(GlobalName)
+}
+
+// masterPostJSON 向 master 的 /data 接口 POST JSON（带探针共享口令）。
+func masterPostJSON(path string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
 		return err
 	}
 
-	// 清空 websiteItem
-	EmptyAllWebsiteData()
-	for _, v := range list {
-		log.Info("v = ", v)
-		item := &WebsiteItem{Website: v, RateItem: 0, Conn: nil, LoopPoint: 0}
-		item.Add()
+	req, err := http.NewRequest(http.MethodPost, MasterHTTP+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if DataToken != "" {
+		req.Header.Set("X-Monitor-Token", DataToken)
+	}
 
-		// 获取监测点
-		GetWebsitePoint(v.HostID)
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
-		// 获取所有url
-		SetWebsiteUrlData(v.HostID)
-
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		// 最多读少量响应体用于排障
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		return fmt.Errorf("master 返回 %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
 	return nil
 }
 
 // GetWebsite 拉取单个站点配置并更新内存。
 func GetWebsite(hostID string) {
+	websiteDataMu.Lock()
+	defer websiteDataMu.Unlock()
+
 	ctx, err := masterGet(MasterHTTP + GetWebsiteAPI(hostID))
 	if err != nil {
 		log.Error(err)
@@ -394,13 +654,24 @@ func GetWebsite(hostID string) {
 	item := &WebsiteItem{Website: data, RateItem: 0, Conn: nil, LoopPoint: 0}
 	item.Add()
 
-	// 获取监测点
-	GetWebsitePoint(data.HostID)
+	if data.Point != nil {
+		storeProbePoint(data.HostID, data.Point)
+	} else {
+		// 兼容旧 master：单独拉监测点
+		GetWebsitePoint(data.HostID)
+	}
+	// 单站配置变化后重新拉 URL 池，保证随机监测覆盖最新页面
+	SetWebsiteUrlData(data.HostID)
 }
 
 // DelWebsite 从内存移除站点。
 func DelWebsite(hostID string) {
+	websiteDataMu.Lock()
+	defer websiteDataMu.Unlock()
+
 	AllWebsiteData.Delete(hostID)
+	WebsitePointDataMap.Delete(hostID)
+	WebsiteUrlDataMap.Delete(hostID)
 }
 
 // GetWebsitePoint 拉取单个站点的监测点。
@@ -538,6 +809,11 @@ type RequestMetrics struct {
 	Proto      string `json:"proto"`
 	ErrorKind  string `json:"errorKind,omitempty"`
 
+	// 跨时区时间语义：TimeUnix 是本次采样的 UTC Unix 秒，TZOffset 是探针本地时区相对 UTC 的分钟数。
+	// master 入库时优先按 TimeUnix 归一化，老探针没有这两个字段时回退到原 Time 字符串。
+	TimeUnix int64 `json:"ts,omitempty"`
+	TZOffset int   `json:"tzOffset,omitempty"`
+
 	// 正文关键词：命中信息随 metrics 一起上报，避免改动日志行的字段个数。
 	Keyword *KeywordHit `json:"keyword,omitempty"`
 
@@ -571,6 +847,10 @@ type MonitorLog struct {
 	MonitorIP       string // 监测器 ip地域信息
 	MonitorAddr     string
 	Metrics         *RequestMetrics
+
+	// TimeUnix/TZOffset 是跨时区时间语义的规范化字段，序列化时写入 metrics JSON。
+	TimeUnix int64
+	TZOffset int
 }
 
 // Struct2Buf 把结构体按小端二进制序列化。

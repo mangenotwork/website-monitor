@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestMonitorAlertRuleCode(t *testing.T) {
@@ -128,6 +129,41 @@ func TestMLogSerializeNilMetrics(t *testing.T) {
 	parts := strings.Split(line, "|")
 	if len(parts) != 20 || parts[18] != "{}" {
 		t.Fatalf("空 metrics 输出异常: %q", line)
+	}
+}
+
+// 跨时区时间语义：metrics 里必须带 UTC Unix 秒与探针时区偏移。
+func TestMLogSerializeTimeMetadata(t *testing.T) {
+	item := &WebsiteItem{Website: &Website{}}
+	now := time.Now()
+	mLog := &MonitorLog{
+		Time: now.Format("2006-01-02 15:04:05"), TimeUnix: now.Unix(), TZOffset: 480,
+		Metrics: &RequestMetrics{},
+	}
+	line := string(item.mLogSerialize(mLog))
+	parts := strings.Split(line, "|")
+	if len(parts) != 20 {
+		t.Fatalf("字段数=%d: %q", len(parts), line)
+	}
+
+	var m RequestMetrics
+	if err := json.Unmarshal([]byte(parts[18]), &m); err != nil {
+		t.Fatalf("metrics JSON 非法: %v", err)
+	}
+	if m.TimeUnix != now.Unix() || m.TZOffset != 480 {
+		t.Fatalf("时间元数据未写入 metrics: %+v", m)
+	}
+
+	// 没显式设置 TimeUnix 时，按 Time 字符串兜底解析
+	fallback := &MonitorLog{Time: "2026-12-05 10:00:00", Metrics: &RequestMetrics{}}
+	line = string(item.mLogSerialize(fallback))
+	parts = strings.Split(line, "|")
+	m = RequestMetrics{}
+	if err := json.Unmarshal([]byte(parts[18]), &m); err != nil {
+		t.Fatalf("fallback metrics JSON 非法: %v", err)
+	}
+	if m.TimeUnix <= 0 {
+		t.Fatalf("Time 字符串兜底未生成 Unix 时间戳: %+v", m)
 	}
 }
 

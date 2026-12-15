@@ -149,8 +149,8 @@
 
 * \[] 优化 UDP 上报队列满即丢弃 + master 无优雅关闭
 * \[] 优化邮件/Webhook 发送失败即丢、无重试、无送达状态
-* \[] 优化探针节点与master的对账
-* \[] 优化跨时区探针的时间语义
+* \[ok] 优化探针节点与master的对账
+* \[ok] 优化跨时区探针的时间语义
 * \[] 子域名探索工具 （在线接口，暴力枚举，DNS解析， 爬虫 Scraping（抓取））
 * \[] 嵌入nmap 工具 （https://www.workbuddy.cn/space/d/v6MRCJEKgxpulZGrawWFf2?source=3）
 * \[] 增加 cc攻击压测预演功能 （此功能目的是预演，并非攻击手段）

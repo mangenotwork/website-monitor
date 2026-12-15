@@ -20,7 +20,7 @@ func TestSiteDrawerHasSystemLogTab(t *testing.T) {
 			"site.systemLogs",     // 列表数据源
 			"site.sysLogClass",    // 状态样式
 			"site.sysLogText",     // 状态文案（连续 N 次 / 恢复）
-			"l.time",              // 时间列
+			"site.sysLogTime(l)",  // 时间列（优先 timeUnix，按浏览器时区展示）
 			"l.msg",               // 说明列
 			"l.monitorName",       // 探针列
 			"连续第 N 次",             // 文案里说明连续性

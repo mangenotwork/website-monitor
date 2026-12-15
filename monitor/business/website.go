@@ -18,16 +18,6 @@ import (
 
 var AllWebsiteData sync.Map
 
-// EmptyAllWebsiteData 清空内存中的站点数据（重新加载配置前调用）。
-// 不能整体替换 sync.Map：探测循环可能正在 Range，替换只会换掉副本，
-// 旧 map 里的站点仍然会被遍历到。
-func EmptyAllWebsiteData() {
-	AllWebsiteData.Range(func(key, _ any) bool {
-		AllWebsiteData.Delete(key)
-		return true
-	})
-}
-
 // WebsiteItem 内存中的站点，附带调度与上报所需状态。
 type WebsiteItem struct {
 	*Website
@@ -55,6 +45,12 @@ type Website struct {
 	Notes                   string `json:"notes"`
 	Created                 int64  `json:"created"`
 	WebsiteSlowResponseTime int    `json:"websiteSlowResponseTime"`
+
+	// ConfigVersion master 为本站点配置计算的版本，探针只保存并在对账时回传。
+	ConfigVersion string `json:"configVersion"`
+
+	// Point 监测点随 /data/all/website 一起下发，全量对账时无需逐站点再拉一次。
+	Point []string `json:"point"`
 
 	// 正文关键词报警（master 已把内置词库与站点自定义词合并后下发）
 	KeywordAlert   bool     `json:"keywordAlert"`
@@ -169,6 +165,25 @@ func escapeField(s string) string {
 }
 
 func (item *WebsiteItem) mLogSerialize(mLog *MonitorLog) []byte {
+	// 把规范化时间写进 metrics JSON（日志行字段个数不变，老 master 会忽略这两个字段）：
+	// TimeUnix 是 UTC 秒，TZOffset 是探针本地时区相对 UTC 的分钟数。
+	if mLog.TimeUnix <= 0 && mLog.Time != "" {
+		if t, err := time.ParseInLocation("2006-01-02 15:04:05", mLog.Time, time.Local); err == nil {
+			mLog.TimeUnix = t.Unix()
+			if _, sec := t.Zone(); sec != 0 {
+				mLog.TZOffset = sec / 60
+			}
+		}
+	}
+	// 没有 metrics 时保持原来的 "{}"（老探针兼容）；只有拿到规范化时间才补出 time 字段。
+	if mLog.Metrics == nil && mLog.TimeUnix > 0 {
+		mLog.Metrics = &RequestMetrics{}
+	}
+	if mLog.Metrics != nil {
+		mLog.Metrics.TimeUnix = mLog.TimeUnix
+		mLog.Metrics.TZOffset = mLog.TZOffset
+	}
+
 	metrics := "{}"
 	if mLog.Metrics != nil {
 		if b, err := json.Marshal(mLog.Metrics); err == nil {

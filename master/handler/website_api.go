@@ -555,26 +555,44 @@ func WebsiteUrlScanStatus(c *ginHelper.GinCtx) {
 
 // AllWebsite 供探针拉取全部站点配置（/data/all/website）。
 func AllWebsite(c *ginHelper.GinCtx) {
-	data := make([]*WebsiteDataOut, 0)
-	obj := dao.NewWebsite()
-
-	websiteList, _, err := obj.SelectList()
+	data, err := buildAllWebsiteData()
 	if err != nil {
 		c.APIOutPutError(err, err.Error())
 		return
 	}
-
-	for _, v := range websiteList {
-		rule, rErr := obj.GetAlarmRule(v.HostID)
-		if rErr != nil {
-			continue
-		}
-
-		data = append(data, newWebsiteDataOut(v, rule))
-	}
-
 	c.APIOutPut(data, "")
 	return
+}
+
+// buildAllWebsiteData 组装全部站点的探针配置。
+// 一次读取站点、报警规则与监测点，避免每个站点再单独开 DB 读；
+// 对账接口也用同一份结果计算期望配置版本，保证 master 侧口径一致。
+func buildAllWebsiteData() ([]*WebsiteDataOut, error) {
+	obj := dao.NewWebsite()
+
+	websiteList, _, err := obj.SelectList()
+	if err != nil {
+		return nil, err
+	}
+
+	rules, ruleErr := obj.GetAllAlarmRules()
+	if ruleErr != nil {
+		log.Error("读取站点报警规则失败: ", ruleErr)
+		rules = nil
+	}
+
+	points, pointErr := dao.GetAllWebsitePoints()
+	if pointErr != nil {
+		log.Error("读取站点监测点失败: ", pointErr)
+		points = nil
+	}
+
+	data := make([]*WebsiteDataOut, 0, len(websiteList))
+	for _, site := range websiteList {
+		// 规则缺失时仍然下发站点（用默认规则），避免因为规则读失败导致整站不被监测
+		data = append(data, newWebsiteDataOutWithPoints(site, rules[site.HostID], points[site.HostID]))
+	}
+	return data, nil
 }
 
 // WebsiteDataOut 下发给探针的站点配置：站点基础信息 + 探针侧判定需要的规则字段。
@@ -587,18 +605,38 @@ type WebsiteDataOut struct {
 	Keywords       []string `json:"keywords"`
 	KeywordExcepts []string `json:"keywordExcepts"`
 	KeywordMinHits int64    `json:"keywordMinHits"`
+
+	// Point 监测点随配置一起下发，探针全量对账时不用再逐站点请求。
+	Point []string `json:"point"`
+
+	// ConfigVersion 站点配置版本，对账时探针原样回传。
+	// master 用 dao.WebsiteConfigVersion 按同一口径重新计算期望值。
+	ConfigVersion string `json:"configVersion"`
 }
 
 // newWebsiteDataOut 把站点与报警规则合并成下发结构。
 func newWebsiteDataOut(site *entity.Website, rule *entity.WebsiteAlarmRule) *WebsiteDataOut {
+	return newWebsiteDataOutWithPoints(site, rule, nil)
+}
+
+// newWebsiteDataOutWithPoints 在站点/规则之外带上监测点，并计算配置版本。
+func newWebsiteDataOutWithPoints(site *entity.Website, rule *entity.WebsiteAlarmRule, points []string) *WebsiteDataOut {
 	out := &WebsiteDataOut{
-		Website:        site,
-		KeywordMinHits: constname.DefaultKeywordMinHits,
-		KeywordExcepts: []string{},
-		Keywords:       []string{},
+		Website:                 site,
+		WebsiteSlowResponseTime: 3000,
+		KeywordMinHits:          constname.DefaultKeywordMinHits,
+		KeywordExcepts:          []string{},
+		Keywords:                []string{},
+		Point:                   []string{},
+	}
+	if points != nil {
+		out.Point = points
 	}
 	if rule != nil {
 		out.WebsiteSlowResponseTime = rule.WebsiteSlowResponseTime
+		if out.WebsiteSlowResponseTime <= 0 {
+			out.WebsiteSlowResponseTime = 3000
+		}
 		out.KeywordAlert = rule.KeywordAlert
 		out.KeywordExcepts = rule.KeywordExcepts
 		if rule.KeywordMinHits > 0 {
@@ -609,6 +647,7 @@ func newWebsiteDataOut(site *entity.Website, rule *entity.WebsiteAlarmRule) *Web
 			out.Keywords = dao.MergeKeywordWords(builtin, rule.Keywords)
 		}
 	}
+	out.ConfigVersion = dao.WebsiteConfigVersion(site, rule, out.Point)
 	return out
 }
 
@@ -629,7 +668,8 @@ func GetWebsiteData(c *ginHelper.GinCtx) {
 		return
 	}
 
-	data := newWebsiteDataOut(website, rule)
+	point, _ := obj.GetPoint(hostId)
+	data := newWebsiteDataOutWithPoints(website, rule, point.URL)
 
 	c.APIOutPut(data, "")
 	return
@@ -848,6 +888,7 @@ func MonitorLogList(c *ginHelper.GinCtx) {
 // SystemLogItem 一条系统日志（对照组/Ping 基线异常等，不参与报警）。
 type SystemLogItem struct {
 	Time        string `json:"time"`
+	TimeUnix    int64  `json:"timeUnix,omitempty"`
 	MonitorName string `json:"monitorName"`
 	Msg         string `json:"msg"`
 	// Streak 连续异常次数（从消息里的「连续第 N 次」解析）；恢复记录为「此前连续 N 次」。
@@ -877,6 +918,7 @@ func SystemLog(c *ginHelper.GinCtx) {
 		}
 		item := &SystemLogItem{
 			Time:        l.Time,
+			TimeUnix:    l.TimeUnix,
 			MonitorName: l.MonitorName,
 			Msg:         l.Msg,
 		}
@@ -1000,6 +1042,12 @@ func WebsitePointClear(c *ginHelper.GinCtx) {
 
 // MonitorList 返回探针列表；detail=1 时附带 IP/OS。
 func MonitorList(c *ginHelper.GinCtx) {
+	// 用当前 master 配置重算一遍对账结论：站点/监测点刚改过、探针还没上报时，
+	// 页面也能立刻显示「待同步」而不是旧的一致状态。
+	if _, err := dao.RefreshProbeSyncStatuses(time.Now().Unix()); err != nil {
+		log.Error("刷新探针对账状态失败: ", err)
+	}
+
 	if c.Query("detail") == "1" {
 		// 探针页需要公网 IP / 系统信息，串行拉取
 		c.APIOutPut(dao.GetClientListDetail(), "成功")

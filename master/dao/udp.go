@@ -89,6 +89,9 @@ type MonitorInfo struct {
 	PublicIP     string  `json:"publicIP"`     // 公网ip环境地址
 	PublicIPAddr string  `json:"publicIPAddr"` // 公网ip属地
 	OSInfo       *OSInfo `json:"osInfo"`       // TODO 获取系统信息
+
+	// Reconcile 探针配置对账结论（内存态）：探针加载了哪些站点、与 master 当前配置是否一致。
+	Reconcile *ProbeSyncStatus `json:"reconcile,omitempty"`
 }
 
 // HasOnlineMonitor 只读内存中的在线表，不发起任何 UDP 请求。
@@ -112,10 +115,11 @@ func GetClientList() []*MonitorInfo {
 		return make([]*MonitorInfo, 0)
 	}
 	table := Servers.OnLineTable()
+	statuses := GetProbeSyncStatuses()
 	data := make([]*MonitorInfo, 0, len(table))
 
 	for k, v := range table {
-		data = append(data, &MonitorInfo{
+		info := &MonitorInfo{
 			Key:         k,
 			Name:        v.Name,
 			Online:      v.Online,
@@ -123,7 +127,19 @@ func GetClientList() []*MonitorInfo {
 			Addr:        v.Addr,
 			LastTime:    v.LastTime,
 			DiscardTime: v.DiscardTime,
-		})
+		}
+
+		// 对账上报按探针 clientName 存；在线表 key 是 name@ip，兼容两种写法
+		name := strings.TrimSpace(v.Name)
+		if name == "" {
+			name = strings.SplitN(k, "@", 2)[0]
+		}
+		if st, ok := statuses[name]; ok {
+			info.Reconcile = st
+		} else {
+			info.Reconcile = &ProbeSyncStatus{Probe: name, Status: ProbeSyncUnknown}
+		}
+		data = append(data, info)
 	}
 	return data
 }

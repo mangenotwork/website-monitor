@@ -139,14 +139,23 @@ func MonitorRse(s *udp.Servers, c *udp.ClientInfo, param []byte) {
 		return
 	}
 
+	// 跨时区归一化：探针 metrics 里带 UTC 时间戳时，先把 Time 转成 master 本地时间，
+	// 再统一写日志/报警；老探针没有时间戳时保持原有行为。
+	normalized := dao.NormalizeMonitorLogTime(mLog)
 	// 压测窗口内把误报风险高的报警降级；降级后按修改内容重新序列化再落盘，
 	// 否则日志里仍是原始的 Alert 行，与报警表对不上。
-	if applyStressGuard(mLog) {
+	stressRewritten := applyStressGuard(mLog)
+	if normalized || stressRewritten {
 		mLogStr = mLogDao.DataFormat(mLog) + mLog.ClientIP + "|"
 	}
 
-	// 写日志
-	mLogDao.Write(mLog.HostId, mLogStr)
+	// 日志文件按归一化后的 master 本地日期命名，保证行内时间与文件名日期一致；
+	// 老探针没有 ts 时沿用原来的「接收日期」行为。
+	day := utils.NowDateLayout(constname.DayLayout)
+	if mLog.TimeUnix > 0 {
+		day = dao.MonitorLogDay(mLog)
+	}
+	mLogDao.WriteAt(mLog.HostId, day, mLogStr)
 
 	// 系统日志（对照组/Ping 基线异常等探针侧网络信息）只落盘展示，不参与任何报警判定。
 	if mLog.LogType == constname.LogTypeSystem {

@@ -1,6 +1,7 @@
 package business
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,115 @@ import (
 	"testing"
 	"time"
 )
+
+// clearProbeMemory 清理探针内存作用域，避免测试之间互相污染。
+func clearProbeMemory() {
+	AllWebsiteData.Range(func(key, _ any) bool { AllWebsiteData.Delete(key); return true })
+	WebsitePointDataMap.Range(func(key, _ any) bool { WebsitePointDataMap.Delete(key); return true })
+	WebsiteUrlDataMap.Range(func(key, _ any) bool { WebsiteUrlDataMap.Delete(key); return true })
+}
+
+// 全量对账应是 diff：未变站点保留调度状态，新增/变更重建，删除站点清出内存。
+func TestGetWebsiteAllReconcileDiff(t *testing.T) {
+	clearProbeMemory()
+	defer clearProbeMemory()
+
+	unchanged := &WebsiteItem{Website: &Website{HostID: "h1", Host: "https://h1.example", ConfigVersion: "v1"}, RateItem: 7, LoopPoint: 2}
+	unchanged.Add()
+	changed := &WebsiteItem{Website: &Website{HostID: "h4", Host: "https://h4.example", ConfigVersion: "old"}, RateItem: 5}
+	changed.Add()
+	removed := &WebsiteItem{Website: &Website{HostID: "h-del", Host: "https://del.example", ConfigVersion: "v1"}}
+	removed.Add()
+	WebsitePointDataMap.Store("h-del", &WebSitePoint{HostID: "h-del", URL: []string{"https://del.example/x"}})
+	WebsiteUrlDataMap.Store("h-del", []string{"https://del.example/x"})
+
+	var reportCh = make(chan ReconcileReport, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == GetAllWebsiteAPI:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code": 0, "msg": "", "data": []map[string]any{
+					{"hostID": "h1", "host": "https://h1.example", "monitorRate": 15, "configVersion": "v1", "point": []string{"https://h1.example/point"}},
+					{"hostID": "h2", "host": "https://h2.example", "monitorRate": 15, "configVersion": "v2", "point": []string{"https://h2.example/point"}},
+					{"hostID": "h4", "host": "https://h4.example", "monitorRate": 30, "configVersion": "v2", "point": []string{}},
+				},
+			})
+		case r.URL.Path == "/data/reconcile":
+			var report ReconcileReport
+			_ = json.NewDecoder(r.Body).Decode(&report)
+			select {
+			case reportCh <- report:
+			default:
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"ok": true}})
+		case len(r.URL.Path) > len("/data/allUrl/"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "", "data": []string{}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "", "data": nil})
+		}
+	}))
+	defer server.Close()
+
+	oldHTTP := MasterHTTP
+	MasterHTTP = server.URL
+	defer func() { MasterHTTP = oldHTTP }()
+
+	if err := GetWebsiteAll(); err != nil {
+		t.Fatalf("对账失败: %v", err)
+	}
+
+	// 未变站点保留原 item 与调度状态
+	gotAny, ok := AllWebsiteData.Load("h1")
+	if !ok {
+		t.Fatal("未变站点 h1 丢失")
+	}
+	got := gotAny.(*WebsiteItem)
+	if got != unchanged || got.RateItem != 7 || got.LoopPoint != 2 {
+		t.Fatalf("未变站点应保留调度状态: %+v", got)
+	}
+	points, n := GetWebSitePoint("h1")
+	if n != 1 || len(points) != 1 || points[0] != "https://h1.example/point" {
+		t.Fatalf("未变站点监测点未刷新: %v", points)
+	}
+
+	// 新站与变更站点重建
+	if _, ok := AllWebsiteData.Load("h2"); !ok {
+		t.Fatal("新增站点 h2 未加入")
+	}
+	h4Any, ok := AllWebsiteData.Load("h4")
+	if !ok {
+		t.Fatal("变更站点 h4 丢失")
+	}
+	h4 := h4Any.(*WebsiteItem)
+	if h4 == changed || h4.RateItem != 0 || h4.ConfigVersion != "v2" {
+		t.Fatalf("变更站点应重建并重置调度: %+v", h4)
+	}
+
+	// master 已删除的站点与缓存一起清掉
+	if _, ok := AllWebsiteData.Load("h-del"); ok {
+		t.Fatal("已删除站点仍在内存")
+	}
+	if _, ok := WebsitePointDataMap.Load("h-del"); ok {
+		t.Fatal("已删除站点监测点缓存未清理")
+	}
+	if _, ok := WebsiteUrlDataMap.Load("h-del"); ok {
+		t.Fatal("已删除站点 URL 缓存未清理")
+	}
+
+	// 上报统计应反映本次 diff
+	var report ReconcileReport
+	select {
+	case report = <-reportCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未向 master 上报对账结果")
+	}
+	if report.Added != 1 || report.Updated != 1 || report.Removed != 1 || report.Unchanged != 1 {
+		t.Fatalf("对账统计异常: %+v", report)
+	}
+	if report.Probe != probeClientName() || report.Version != ProbeVersion {
+		t.Fatalf("对账上报探针信息异常: %+v", report)
+	}
+}
 
 // 探针可能先于 master HTTP 启动：首次拉取失败后必须继续重试，
 // 否则探针会一直在线但没有任何站点可监测（表现为站点永远「等待探针」）。
