@@ -70,6 +70,7 @@ func Page() {
 	pg.GET("/alert", handler.AlertPage)
 	pg.GET("/report", handler.ReportPage)         // 巡检报表：每日汇总与导出
 	pg.GET("/cert", handler.CertPage)             // 证书监测：全站证书状态与批量检测
+	pg.GET("/notify", handler.NotifyPage)         // 通知记录：邮件/Webhook 投递与重试状态
 	pg.GET("/tool", handler.ToolPage)             // 兼容旧地址：跳转到默认工具
 	pg.GET("/tool/:tool", handler.ToolPageBySlug) // 单个在线工具（独立 URL）
 	pg.GET("/test/api", handler.TestAPIPage)
@@ -143,6 +144,13 @@ func API() {
 	api.POST("/cert/check/:hostId", ginHelper.Handle(handler.CertCheck))    // 立即检测单个站点证书
 	api.POST("/cert/checkAll", ginHelper.Handle(handler.CertCheckAll))      // 批量检测全部 HTTPS 站点
 	api.GET("/cert/task/:taskId", ginHelper.Handle(handler.CertTaskStatus)) // 批量检测任务进度
+
+	// notify（通知记录：邮件/Webhook 投递与重试）
+	api.GET("/notify/list", ginHelper.Handle(handler.NotifyList))        // 通知记录分页
+	api.GET("/notify/info/:id", ginHelper.Handle(handler.NotifyInfo))    // 单条记录详情
+	api.POST("/notify/retry/:id", ginHelper.Handle(handler.NotifyRetry)) // 手动重试
+	api.POST("/notify/clear", ginHelper.Handle(handler.NotifyClear))     // 清空已结束记录
+	api.GET("/notify/meta", ginHelper.Handle(handler.NotifyMeta))        // 重试参数
 
 	// tool
 	api.POST("/tool/history", ginHelper.Handle(handler.ToolHistorySet))                // 记录历史记录

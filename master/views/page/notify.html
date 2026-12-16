@@ -1,0 +1,187 @@
+{[ template "__start__.html" . ]}
+<body>
+<div id="app">
+    {[ template "__header__.html" . ]}
+
+    <main class="viewport">
+        <div class="page-head">
+            <div>
+                <h1>通知记录</h1>
+                <p>邮件与 Webhook 的每一次投递都会落库：失败自动重试 <b>{{ maxTry }}</b> 次（指数退避），状态与原因可在这里查看、重试</p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn icon ghost" @click="loadList" title="刷新" :disabled="loading">
+                    <svg class="icon" :class="{spin: loading}"><use href="#i-refresh"/></svg>
+                </button>
+                <button type="button" class="btn secondary" @click="clearFinished" :disabled="clearing || (summary.success + summary.failed) === 0">
+                    <svg class="icon sm"><use href="#i-trash"/></svg>清空已结束
+                </button>
+            </div>
+        </div>
+
+        <div class="stats notify-stats">
+            <div class="stat">
+                <div class="stat-label">投递总数</div>
+                <div class="stat-value">{{ summary.total }}</div>
+                <div class="stat-sub">邮件 {{ summary.mail }} · Webhook {{ summary.webhook }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">成功</div>
+                <div class="stat-value ok-text">{{ summary.success }}</div>
+                <div class="stat-sub">已确认送达</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">失败</div>
+                <div class="stat-value" :class="summary.failed > 0 ? 'danger-text' : ''">{{ summary.failed }}</div>
+                <div class="stat-sub">重试耗尽，可手动重试</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">待重试</div>
+                <div class="stat-value" :class="summary.pending > 0 ? 'warn-text' : ''">{{ summary.pending }}</div>
+                <div class="stat-sub">队列中或等待退避</div>
+            </div>
+        </div>
+
+        <div class="toolbar">
+            <div class="segmented">
+                <button type="button" :class="{on: channel === ''}" @click="setChannel('')">全部</button>
+                <button type="button" :class="{on: channel === 'mail'}" @click="setChannel('mail')">邮件<span class="count">{{ summary.mail }}</span></button>
+                <button type="button" :class="{on: channel === 'webhook'}" @click="setChannel('webhook')">Webhook<span class="count">{{ summary.webhook }}</span></button>
+            </div>
+            <div class="segmented">
+                <button type="button" :class="{on: status === ''}" @click="setStatus('')">全部状态</button>
+                <button type="button" :class="{on: status === 'success'}" @click="setStatus('success')">成功</button>
+                <button type="button" :class="{on: status === 'failed'}" @click="setStatus('failed')">失败</button>
+                <button type="button" :class="{on: status === 'pending'}" @click="setStatus('pending')">待重试</button>
+            </div>
+            <div class="search-box">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <input v-model="kw" placeholder="搜索站点、目标或错误原因">
+            </div>
+            <div class="spacer"></div>
+            <span class="hint">失败重试间隔按 30s / 60s 指数退避，最多 {{ maxTry }} 次</span>
+        </div>
+
+        <div class="panel">
+            <div class="table-wrap scroll-y notify-wrap">
+                <table class="tbl notify-table">
+                    <thead>
+                    <tr>
+                        <th style="width:116px">时间</th>
+                        <th style="width:88px">通知</th>
+                        <th style="width:70px">事件</th>
+                        <th>站点 / 目标</th>
+                        <th style="width:82px">状态</th>
+                        <th style="width:76px">尝试</th>
+                        <th>最近错误 / 结果</th>
+                        <th style="width:132px"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="item in list" :key="item.id" @click="openDetail(item)">
+                        <td class="num muted">{{ createdAt(item) }}</td>
+                        <td>
+                            <span class="tag" :class="item.channel === 'webhook' ? 'neutral' : 'ok'">
+                                {{ item.channel === 'webhook' ? 'Webhook' : '邮件' }}
+                            </span>
+                        </td>
+                        <td class="muted">{{ eventText(item.event) }}</td>
+                        <td>
+                            <div class="host-cell">
+                                <div class="host-line"><span class="host">{{ shortHost(item.host) }}</span></div>
+                                <div class="sub" :title="item.target">{{ item.target || '—' }}</div>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="tag" :class="statusClass(item)">{{ statusText(item) }}</span>
+                        </td>
+                        <td class="num muted">{{ item.attempt }} / {{ item.maxTry }}</td>
+                        <td class="muted notify-msg" :title="item.lastError">
+                            <span v-if="item.lastError" :class="item.status === 'failed' ? 'danger-text' : 'warn-text'">{{ item.lastError }}</span>
+                            <span v-else-if="item.status === 'success'">已送达{{ item.httpCode ? '（HTTP ' + item.httpCode + '）' : '' }}</span>
+                            <span v-else>等待投递…</span>
+                        </td>
+                        <td @click.stop>
+                            <div class="cell-actions">
+                                <button type="button" class="btn xs secondary" @click="retry(item)"
+                                        :disabled="item.status === 'success' || retrying === item.id">
+                                    {{ retrying === item.id ? '提交中…' : '重试' }}
+                                </button>
+                                <button type="button" class="btn xs ghost" @click="openDetail(item)">详情</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr v-if="loading && list.length === 0">
+                        <td colspan="8" style="cursor:default">
+                            <div class="empty">
+                                <div class="ico"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                                <h4>正在加载通知记录…</h4>
+                                <p>读取邮件与 Webhook 的投递状态</p>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr v-else-if="!loading && list.length === 0">
+                        <td colspan="8" style="cursor:default">
+                            <div class="empty">
+                                <div class="ico"><svg class="icon"><use href="#i-send"/></svg></div>
+                                <h4>还没有通知记录</h4>
+                                <p>产生报警或点击「测试发送」后会在这里留下投递记录</p>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <button type="button" class="panel-foot" v-if="hasMore" @click="loadMore" :disabled="loading">
+                {{ loading ? '加载中…' : '加载更多' }}
+                <svg class="icon sm"><use href="#i-chevron-d"/></svg>
+            </button>
+        </div>
+
+        <!-- 记录详情 -->
+        <div class="modal fade" id="notifyDetailModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="max-width:680px">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h1 class="modal-title">{{ detail ? detail.title || '通知详情' : '通知详情' }}</h1>
+                            <div class="hint" v-if="detail">{{ statusText(detail) }} · 尝试 {{ detail.attempt }} / {{ detail.maxTry }}</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body" v-if="detail">
+                        <div class="kv-grid">
+                            <div class="kv"><span class="k">通知方式</span><span class="v">{{ detail.channel === 'webhook' ? 'Webhook' : '邮件' }}</span></div>
+                            <div class="kv"><span class="k">事件</span><span class="v">{{ eventText(detail.event) }}</span></div>
+                            <div class="kv"><span class="k">站点</span><span class="v">{{ detail.host || '—' }}</span></div>
+                            <div class="kv"><span class="k">目标</span><span class="v">{{ detail.target || '—' }}</span></div>
+                            <div class="kv"><span class="k">创建时间</span><span class="v">{{ createdAt(detail) }}</span></div>
+                            <div class="kv"><span class="k">最近更新</span><span class="v">{{ fmtTime(detail.updatedAt) }}</span></div>
+                            <div class="kv" v-if="detail.nextRetryAt"><span class="k">下次重试</span><span class="v">{{ fmtTime(detail.nextRetryAt) }}</span></div>
+                            <div class="kv" v-if="detail.httpCode"><span class="k">HTTP 状态码</span><span class="v">{{ detail.httpCode }}</span></div>
+                        </div>
+                        <div v-if="detail.lastError" class="note danger-note" style="margin-top:10px">
+                            <svg class="icon sm"><use href="#i-alert"/></svg>
+                            <span>{{ detail.lastError }}</span>
+                        </div>
+                        <div class="section-title">发送内容</div>
+                        <div class="editor notify-body" v-if="detail.body">{{ detail.body }}</div>
+                        <div class="hint" v-else>（没有正文）</div>
+                        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+                            <button type="button" class="btn secondary sm" @click="retry(detail)"
+                                    :disabled="detail.status === 'success' || retrying === detail.id">重新投递</button>
+                            <button type="button" class="btn secondary sm" data-bs-dismiss="modal">关闭</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {[ template "toast.html" . ]}
+    </main>
+</div>
+</body>
+{[ template "__js__.html" . ]}
+<script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
+<script src="/static/js/notify.js?v={[ .TimeStamp ]}"></script>
+{[ template "__end__.html" . ]}

@@ -83,6 +83,8 @@ func main() {
 	go business.Collect()
 	// 探针配置对账兜底：每分钟检查探针上报，漂移/过期时补发全量配置通知
 	go business.StartProbeReconcileLoop()
+	// 恢复未完成的通知投递（邮件/Webhook 失败重试队列）
+	dao.ResumeNotifyRetries()
 	// 启动 master 内置监测器（默认开启，无外部探针时也能监测）
 	go builtin.Start()
 	// 启动 https servers
@@ -164,6 +166,13 @@ func retentionLoop(logDays, alertDays int) {
 			log.Error("清理过期报警失败: ", err)
 		} else if n > 0 {
 			log.Info("已清理过期报警: ", n)
+		}
+
+		// 通知记录跟随报警保留策略清理，pending 重试记录不删
+		if n, err := dao.PurgeOldNotifyRecords(alertDays); err != nil {
+			log.Error("清理过期通知记录失败: ", err)
+		} else if n > 0 {
+			log.Info("已清理过期通知记录: ", n)
 		}
 	}
 

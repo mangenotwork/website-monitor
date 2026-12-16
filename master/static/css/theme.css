@@ -1403,3 +1403,29 @@ textarea.input.code {
 /* 探针页：配置对账 */
 .probe-sync { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .probe-sync-count { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+
+/* ==========================================================================
+   通知记录（/notify）
+   ========================================================================== */
+
+.notify-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.notify-wrap { max-height: calc(100vh - 330px); }
+.notify-table .notify-msg {
+  max-width: 0; font-size: 11.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.notify-body {
+  height: auto; max-height: 260px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.7;
+}
+.danger-note {
+  display: flex; gap: 8px; align-items: flex-start;
+  padding: 8px 10px; border-radius: 6px;
+  background: var(--danger-soft); color: var(--danger); font-size: 12px;
+}
+
+@media (max-width: 1180px) {
+  .notify-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .notify-wrap { max-height: none; }
+}

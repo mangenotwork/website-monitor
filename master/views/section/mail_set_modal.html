@@ -10,7 +10,12 @@
             </div>
             <div class="modal-body">
                 <div class="form-section" style="margin-top:0">
-                    <div class="st">SMTP 邮件</div>
+                    <div class="st" style="display:flex;align-items:center;gap:8px">
+                        <span>SMTP 邮件</span>
+                        <a class="panel-link" href="/notify" style="margin-left:auto;font-size:11.5px" title="查看邮件与 Webhook 的投递记录与重试状态">
+                            <svg class="icon sm"><use href="#i-send"/></svg>通知记录
+                        </a>
+                    </div>
                     <div class="form-grid">
                         <div class="field">
                             <label>邮件服务器</label>

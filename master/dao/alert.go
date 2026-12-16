@@ -820,15 +820,16 @@ func addAlert(mLog *entity.MonitorLog, notify bool) {
 		return
 	}
 
-	// 报警 Webhook：站点级地址优先，否则使用全局配置；所有报警类型都推送。
-	NotifyWebhook(alert, "alert")
-
-	// 达到阈值才调用本函数；这里只发一次邮件，去重/冷却由状态与二级报警逻辑控制
+	// 报警 Webhook + 邮件统一走「落库记录 + 异步投递 + 失败重试」：
+	// 以前失败只写一条日志就丢掉，现在通知记录页能看到送达状态并手动重试。
 	switch mLog.AlertType {
 	case constname.AlertTypeErr, constname.AlertTypeCode, constname.AlertTypeTimeout,
 		constname.AlertTypeSSL, constname.AlertTypeKeyword:
-		log.Info("发送报警邮件...")
-		NewMail().Send("监测报警通知!", NewAlertBody(mLog))
+		log.Info("发送报警通知...")
+		NotifyAlertDelivery(alert, "alert", "监测报警通知!", NewAlertBody(mLog))
+	default:
+		// 其他类型（如 probe）只推 Webhook：邮件正文用空串表示不发邮件
+		NotifyAlertDelivery(alert, "alert", "监测报警通知!", "")
 	}
 }
 
@@ -866,8 +867,8 @@ func AddRecoveryAlert(mLog *entity.MonitorLog) {
 		log.Error("保存恢复记录失败: ", err)
 		return
 	}
-	NotifyWebhook(alert, "recovery")
-	NewMail().Send("监测恢复通知!", fmt.Sprintf("站点 %s 已恢复，最近一次健康检查正常。", mLog.Host))
+	NotifyAlertDelivery(alert, "recovery", "监测恢复通知!",
+		fmt.Sprintf("站点 %s 已恢复，最近一次健康检查正常。", mLog.Host))
 }
 
 // AlertBody 报警通知
