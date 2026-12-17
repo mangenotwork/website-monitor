@@ -76,6 +76,7 @@ func Page() {
 	pg.GET("/test/api", handler.TestAPIPage)
 	pg.GET("/test/stress", handler.TestStressPage)
 	pg.GET("/test/penetration", handler.TestPenetrationPage)
+	pg.GET("/test/cc", handler.CCPreflightPage)
 	pg.GET("/operation", handler.OperationPage)
 	pg.GET("/instructions", handler.InstructionsPage)
 	pg.GET("/requester", handler.RequesterPage)
@@ -203,6 +204,16 @@ func API() {
 	api.POST("/tool/subdomain/unignore", ginHelper.Handle(handler.SubdomainUnignore))         // 移出忽略
 	api.POST("/tool/subdomain/delete/:taskId", ginHelper.Handle(handler.SubdomainDelete))     // 删除历史
 	api.POST("/tool/subdomain/clear", ginHelper.Handle(handler.SubdomainClear))               // 清空历史
+
+	// CC 压测预演（低强度、自动停止）
+	api.GET("/ccpreflight/meta", ginHelper.Handle(handler.CCPreflightMetaInfo))
+	api.POST("/ccpreflight/start", ginHelper.Handle(handler.CCPreflightStart))
+	api.GET("/ccpreflight/status/:jobId", ginHelper.Handle(handler.CCPreflightStatus))
+	api.POST("/ccpreflight/stop/:jobId", ginHelper.Handle(handler.CCPreflightStop))
+	api.GET("/ccpreflight/runs", ginHelper.Handle(handler.CCPreflightRunList))
+	api.GET("/ccpreflight/run/:runId", ginHelper.Handle(handler.CCPreflightRunGet))
+	api.POST("/ccpreflight/run/del/:runId", ginHelper.Handle(handler.CCPreflightRunDelete))
+	api.POST("/ccpreflight/runs/clear", ginHelper.Handle(handler.CCPreflightRunClear))
 
 	// monitor
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况

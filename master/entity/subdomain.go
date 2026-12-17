@@ -95,22 +95,22 @@ type SubdomainIPGeo struct {
 
 // SubdomainHost 一个子域名结果。
 type SubdomainHost struct {
-	Host              string             `json:"host"`
-	Root              string             `json:"root"`
-	Sources           []string           `json:"sources"`
-	FirstSeen         int64              `json:"firstSeen"`
-	DNS               SubdomainDNSRecord `json:"dns"`
-	IPs               []string           `json:"ips,omitempty"`
-	Geo               []*SubdomainIPGeo  `json:"geo,omitempty"`
-	HTTP              *SubdomainHTTPInfo `json:"http,omitempty"`
-	Cert              *SubdomainCertInfo `json:"cert,omitempty"`
-	Takeover          *SubdomainTakeover `json:"takeover,omitempty"`
-	Wildcard          bool               `json:"wildcard"`
-	Confidence        int                `json:"confidence"`
+	Host               string             `json:"host"`
+	Root               string             `json:"root"`
+	Sources            []string           `json:"sources"`
+	FirstSeen          int64              `json:"firstSeen"`
+	DNS                SubdomainDNSRecord `json:"dns"`
+	IPs                []string           `json:"ips,omitempty"`
+	Geo                []*SubdomainIPGeo  `json:"geo,omitempty"`
+	HTTP               *SubdomainHTTPInfo `json:"http,omitempty"`
+	Cert               *SubdomainCertInfo `json:"cert,omitempty"`
+	Takeover           *SubdomainTakeover `json:"takeover,omitempty"`
+	Wildcard           bool               `json:"wildcard"`
+	Confidence         int                `json:"confidence"`
 	Attribution        string             `json:"attribution,omitempty"` // high/medium/low
 	AttributionReasons []string           `json:"attributionReasons,omitempty"`
-	Tags              []string           `json:"tags,omitempty"`
-	State             string             `json:"state"`
+	Tags               []string           `json:"tags,omitempty"`
+	State              string             `json:"state"`
 }
 
 // SubdomainTask 一次子域名探索任务，完成后会把 Hosts 一起落库。
@@ -213,4 +213,3 @@ type SubdomainIgnore struct {
 	Note      string `json:"note,omitempty"`
 	CreatedAt int64  `json:"createdAt"`
 }
-

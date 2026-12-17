@@ -1496,6 +1496,17 @@ textarea.input.code {
 .sd-dict-row .muted { font-size: 11px; }
 .sd-table th .cb { margin: 0; }
 
+/* CC 压测预演 */
+.cc-verdict {
+  display: flex; align-items: center; gap: 8px; margin-top: 12px;
+  padding: 9px 12px; border-radius: 8px; font-size: 12.5px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+}
+.cc-verdict.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.cc-verdict.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.cc-verdict.danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.cc-status-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 12px; }
+
 @media (max-width: 900px) {
   .sd-sources { grid-template-columns: 1fr; }
   .sd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }

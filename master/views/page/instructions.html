@@ -185,6 +185,10 @@
                                     <td>在常见 Web 端口上识别 HTTP/HTTPS 服务，采集状态码、Server、框架、标题、TLS 与证书；可用「执行节点」指定探针</td>
                                 </tr>
                                 <tr>
+                                    <td>CC 压测预演</td><td class="num muted">/test/cc</td>
+                                    <td>已授权目标的低强度应用层防护预演：随机 UA/Referer、_cc 缓存穿透、可选 TEST-NET XFF；观察 403/429/503 拦截、错误率与 P95；连续拦截自动停止，硬上限 20 并发 / 60s / 100 QPS；不是攻击工具</td>
+                                </tr>
+                                <tr>
                                     <td>接口测试</td><td class="num muted">/test/api</td>
                                     <td>集合/用例编排、断言、变量提取、批量执行与执行报告</td>
                                 </tr>

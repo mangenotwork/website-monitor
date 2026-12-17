@@ -228,6 +228,7 @@ var pageJSMap = map[string]string{
 	"test_api.html":         "testAPI.js",
 	"test_stress.html":      "testStress.js",
 	"test_penetration.html": "testPenetration.js",
+	"test_cc.html":          "testCC.js",
 	"tool.html":             "tool.js",
 	"subdomain.html":        "subdomain.js",
 	"instructions.html":     "instructions.js",
