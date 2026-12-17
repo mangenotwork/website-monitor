@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,12 @@ func (s *fakeDNSServer) buildResponse(query []byte) ([]byte, error) {
 			rdata = net.ParseIP(value).To16()
 		case TypeCNAME:
 			rdata = encodeName(value)
+		case TypeTXT:
+			rdata = encodeTXT(value)
+		case TypeMX:
+			rdata = encodeMX(value)
+		case TypeSRV:
+			rdata = encodeSRV(value)
 		}
 		binary.BigEndian.PutUint16(header, uint16(len(rdata)))
 		resp = append(resp, header...)
@@ -125,6 +132,47 @@ func encodeName(name string) []byte {
 		out = append(out, label...)
 	}
 	return append(out, 0)
+}
+
+func encodeTXT(value string) []byte {
+	out := make([]byte, 0, len(value)+1)
+	for len(value) > 255 {
+		out = append(out, 255)
+		out = append(out, value[:255]...)
+		value = value[255:]
+	}
+	out = append(out, byte(len(value)))
+	return append(out, value...)
+}
+
+func encodeMX(value string) []byte {
+	parts := strings.SplitN(strings.TrimSpace(value), " ", 2)
+	if len(parts) != 2 {
+		return nil
+	}
+	pref, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return nil
+	}
+	out := make([]byte, 2)
+	binary.BigEndian.PutUint16(out, uint16(pref))
+	return append(out, encodeName(parts[1])...)
+}
+
+func encodeSRV(value string) []byte {
+	parts := strings.SplitN(strings.TrimSpace(value), " ", 4)
+	if len(parts) != 4 {
+		return nil
+	}
+	out := make([]byte, 6)
+	for i := 0; i < 3; i++ {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil {
+			return nil
+		}
+		binary.BigEndian.PutUint16(out[i*2:i*2+2], uint16(n))
+	}
+	return append(out, encodeName(parts[3])...)
 }
 
 var errBadQuery = errBadQueryError{}
@@ -161,6 +209,60 @@ func TestQueryAndResolve(t *testing.T) {
 	}
 	if merged.CNAME[0] != "alias.example.com" {
 		t.Fatalf("CNAME 值异常: %+v", merged.CNAME)
+	}
+}
+
+func TestQueryTXT(t *testing.T) {
+	srv := startFakeDNS(t, map[uint16][]string{
+		TypeTXT: {"v=spf1 a:mail.example.com -all"},
+	})
+	client := NewClient(time.Second)
+	res, err := client.Query(context.Background(), srv.addr(), "example.com", TypeTXT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Answers) != 1 {
+		t.Fatalf("TXT 数量异常: %+v", res)
+	}
+	ans := res.Answers[0]
+	if ans.Value != "v=spf1 a:mail.example.com -all" || len(ans.Strings) != 1 {
+		t.Fatalf("TXT 解析异常: %+v", ans)
+	}
+}
+
+func TestQueryMX(t *testing.T) {
+	srv := startFakeDNS(t, map[uint16][]string{
+		TypeMX: {"10 mail.example.com"},
+	})
+	client := NewClient(time.Second)
+	res, err := client.Query(context.Background(), srv.addr(), "example.com", TypeMX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Answers) != 1 {
+		t.Fatalf("MX 数量异常: %+v", res)
+	}
+	ans := res.Answers[0]
+	if ans.Preference != 10 || ans.Target != "mail.example.com" {
+		t.Fatalf("MX 解析异常: %+v", ans)
+	}
+}
+
+func TestQuerySRV(t *testing.T) {
+	srv := startFakeDNS(t, map[uint16][]string{
+		TypeSRV: {"1 2 443 sip.example.com"},
+	})
+	client := NewClient(time.Second)
+	res, err := client.Query(context.Background(), srv.addr(), "_sip._tcp.example.com", TypeSRV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Answers) != 1 {
+		t.Fatalf("SRV 数量异常: %+v", res)
+	}
+	ans := res.Answers[0]
+	if ans.Priority != 1 || ans.Weight != 2 || ans.Port != 443 || ans.Target != "sip.example.com" {
+		t.Fatalf("SRV 解析异常: %+v", ans)
 	}
 }
 

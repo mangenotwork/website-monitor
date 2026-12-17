@@ -25,7 +25,10 @@ const (
 	TypeA     uint16 = 1
 	TypeNS    uint16 = 2
 	TypeCNAME uint16 = 5
+	TypeMX    uint16 = 15
+	TypeTXT   uint16 = 16
 	TypeAAAA  uint16 = 28
+	TypeSRV   uint16 = 33
 )
 
 // 查询状态。
@@ -37,10 +40,16 @@ const (
 
 // Answer 一条 DNS 回答记录。
 type Answer struct {
-	Name  string `json:"name"`
-	Type  uint16 `json:"type"`
-	TTL   uint32 `json:"ttl"`
-	Value string `json:"value"`
+	Name       string   `json:"name"`
+	Type       uint16   `json:"type"`
+	TTL        uint32   `json:"ttl"`
+	Value      string   `json:"value"`
+	Preference uint16   `json:"preference,omitempty"` // MX
+	Priority   uint16   `json:"priority,omitempty"`   // SRV
+	Weight     uint16   `json:"weight,omitempty"`     // SRV
+	Port       uint16   `json:"port,omitempty"`       // SRV
+	Target     string   `json:"target,omitempty"`     // MX/SRV 目标主机
+	Strings    []string `json:"strings,omitempty"`    // TXT 分段
 }
 
 // Result 对单个 DNS 服务器、单个域名的查询结果。

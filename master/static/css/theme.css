@@ -1429,3 +1429,76 @@ textarea.input.code {
   .notify-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notify-wrap { max-height: none; }
 }
+
+/* 子域名探索 */
+.sd-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sd-source {
+  display: flex; gap: 8px; align-items: flex-start;
+  padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-subtle); cursor: pointer; transition: border-color .15s, background .15s;
+}
+.sd-source.on { border-color: var(--accent); background: var(--accent-soft); }
+.sd-source.disabled { opacity: .65; cursor: not-allowed; }
+.sd-source-main { min-width: 0; }
+.sd-source-title { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 12px; }
+.sd-source-note {
+  margin-top: 3px; font-size: 11px; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sd-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.sd-kpi {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle);
+}
+.sd-kpi span { font-size: 11px; color: var(--text-3); }
+.sd-kpi b { font-size: 16px; font-weight: 600; }
+.sd-progress { display: flex; flex-direction: column; gap: 5px; }
+.sd-src { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.sd-src .sd-error { color: var(--danger); font-size: 11.5px; }
+.sd-table .sd-ellipsis {
+  display: block; max-width: 100%; font-size: 11.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sd-table .sd-mono { font-family: var(--mono); font-size: 11.5px; }
+.sd-host {
+  border: 0; background: transparent; padding: 0; color: var(--accent);
+  font-family: var(--mono); font-size: 12px; text-align: left; cursor: pointer;
+}
+.sd-host:hover { text-decoration: underline; }
+.sd-history { display: flex; flex-direction: column; }
+.sd-hist {
+  display: flex; gap: 10px; align-items: center;
+  padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.sd-hist:last-child { border-bottom: 0; }
+.sd-hist:hover { background: var(--bg-hover); }
+.sd-hist-main { display: flex; gap: 7px; align-items: center; min-width: 0; }
+.sd-hist-main b { font-family: var(--mono); font-size: 12px; font-weight: 500; }
+.sd-hist-sub { display: flex; gap: 12px; margin-left: auto; color: var(--text-3); font-size: 11.5px; }
+.sd-hist-del { flex: 0 0 auto; }
+
+.sd-diff-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sd-diff-col {
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg-subtle);
+  min-height: 80px; max-height: 240px; overflow: auto;
+}
+.sd-diff-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.sd-diff-title span { color: var(--text-3); font-weight: 400; margin-left: 4px; }
+.sd-diff-item { display: flex; gap: 6px; align-items: center; padding: 3px 0; font-size: 11.5px; }
+.sd-diff-item b { font-family: var(--mono); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-diff-item .muted { margin-left: auto; }
+.sd-diff-empty { color: var(--text-3); font-size: 11.5px; padding: 4px 0; }
+
+.sd-dict-list { max-height: 200px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.sd-dict-row { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.sd-dict-row:last-child { border-bottom: 0; }
+.sd-dict-row > div { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.sd-dict-row .muted { font-size: 11px; }
+.sd-table th .cb { margin: 0; }
+
+@media (max-width: 900px) {
+  .sd-sources { grid-template-columns: 1fr; }
+  .sd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sd-hist-sub { display: none; }
+  .sd-diff-grid { grid-template-columns: 1fr; }
+}

@@ -111,6 +111,45 @@ func parseAnswers(msg []byte) ([]Answer, error) {
 				return nil, err
 			}
 			answer.Value = cname
+		case TypeMX:
+			if rdlen < 3 {
+				answer.Value = fmt.Sprintf("<MX 长度异常 %d>", rdlen)
+				break
+			}
+			answer.Preference = binary.BigEndian.Uint16(msg[rdStart : rdStart+2])
+			target, _, err := readName(msg, rdStart+2)
+			if err != nil {
+				return nil, err
+			}
+			answer.Target = target
+			answer.Value = fmt.Sprintf("%d %s", answer.Preference, target)
+		case TypeTXT:
+			// TXT 由若干「长度字节 + 文本」组成，分段保留，Value 为拼接后的完整文本。
+			off := rdStart
+			for off < rdStart+rdlen {
+				l := int(msg[off])
+				off++
+				if off+l > rdStart+rdlen {
+					return nil, errors.New("DNS TXT 记录被截断")
+				}
+				answer.Strings = append(answer.Strings, string(msg[off:off+l]))
+				off += l
+			}
+			answer.Value = strings.Join(answer.Strings, "")
+		case TypeSRV:
+			if rdlen < 7 {
+				answer.Value = fmt.Sprintf("<SRV 长度异常 %d>", rdlen)
+				break
+			}
+			answer.Priority = binary.BigEndian.Uint16(msg[rdStart : rdStart+2])
+			answer.Weight = binary.BigEndian.Uint16(msg[rdStart+2 : rdStart+4])
+			answer.Port = binary.BigEndian.Uint16(msg[rdStart+4 : rdStart+6])
+			target, _, err := readName(msg, rdStart+6)
+			if err != nil {
+				return nil, err
+			}
+			answer.Target = target
+			answer.Value = fmt.Sprintf("%d %d %d %s", answer.Priority, answer.Weight, answer.Port, target)
 		default:
 			answer.Value = fmt.Sprintf("<类型 %d 未解析>", atype)
 		}

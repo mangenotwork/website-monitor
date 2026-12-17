@@ -60,6 +60,7 @@ const TOOLS = [
     { id: 4, group: "域名与证书", name: "Whois", slug: "whois", icon: "search", key: "host", placeholder: "example.com", desc: "查询域名注册信息与 IANA 根服务器响应" },
     { id: 5, group: "域名与证书", name: "ICP备案号提取", slug: "icp", icon: "book", key: "host", placeholder: "example.com", desc: "抓取网站页面并从页脚提取 ICP 备案号，同时提取公司信息与联系方式" },
     { id: 7, group: "域名与证书", name: "SSL 证书", slug: "ssl", icon: "shield", key: "url", placeholder: "https://www.example.com", desc: "获取证书有效期、颁发者、算法与备用域名" },
+    { id: 14, group: "域名与证书", name: "子域名探索", slug: "subdomain", icon: "search", key: "host", placeholder: "example.com", desc: "证书透明度、字典枚举、网页爬虫、归档与邮件/SRV 多源汇总；独立页面，结果可导出" },
 ];
 
 // toolIdFromSlug 把 /tool/<slug> 的 slug 换成工具 ID。

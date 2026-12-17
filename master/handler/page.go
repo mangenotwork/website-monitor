@@ -147,6 +147,7 @@ var toolSlugs = map[string]int{
 	"whois":     4,  // Whois
 	"icp":       5,  // ICP 备案号提取
 	"ssl":       7,  // SSL 证书
+	"subdomain": 14, // 子域名探索（独立页面 subdomain.html）
 }
 
 // defaultToolSlug 找不到或没指定工具时落到 TDK。
@@ -160,6 +161,18 @@ func ToolPage(c *gin.Context) {
 // ToolPageBySlug 按工具 slug 渲染工具页；未知 slug 回到默认工具。
 func ToolPageBySlug(c *gin.Context) {
 	slug := strings.ToLower(strings.TrimSpace(c.Param("tool")))
+	// 子域名探索有自己的页面与脚本（数据源/进度/结果表都比较重），不塞进 tool.html。
+	if slug == "subdomain" {
+		c.HTML(
+			http.StatusOK,
+			"subdomain.html",
+			ginH(gin.H{
+				"nav":  "tool",
+				"tool": slug,
+			}),
+		)
+		return
+	}
 	if _, ok := toolSlugs[slug]; !ok {
 		c.Redirect(http.StatusFound, "/tool/"+defaultToolSlug+querySuffix(c))
 		return

@@ -184,6 +184,26 @@ func API() {
 	api.POST("/tool/wwwscan/start", ginHelper.Handle(handler.WwwScanStart))            // 启动 WWW 服务扫描（本机或指定探针）
 	api.GET("/tool/wwwscan/status/:taskId", ginHelper.Handle(handler.WwwScanStatus))   // WWW 服务扫描进度/结果
 
+	// 子域名探索（在线工具）
+	api.POST("/tool/subdomain/start", ginHelper.Handle(handler.SubdomainStart))               // 启动探索
+	api.GET("/tool/subdomain/status/:taskId", ginHelper.Handle(handler.SubdomainTaskStatus))  // 进度/结果
+	api.POST("/tool/subdomain/cancel/:taskId", ginHelper.Handle(handler.SubdomainTaskCancel)) // 取消
+	api.GET("/tool/subdomain/result", ginHelper.Handle(handler.SubdomainTaskResult))          // 结果分页/筛选
+	api.GET("/tool/subdomain/history", ginHelper.Handle(handler.SubdomainHistory))            // 历史摘要
+	api.GET("/tool/subdomain/sources", ginHelper.Handle(handler.SubdomainSources))            // 数据源元信息
+	api.GET("/tool/subdomain/export", ginHelper.Handle(handler.SubdomainExport))              // CSV/XLSX 导出
+	api.POST("/tool/subdomain/add-monitor", ginHelper.Handle(handler.SubdomainAddMonitor))    // 批量加入站点监测
+	api.GET("/tool/subdomain/diff", ginHelper.Handle(handler.SubdomainDiff))                  // 与同根域历史任务对比
+	api.GET("/tool/subdomain/dicts", ginHelper.Handle(handler.SubdomainDictList))             // 自定义字典列表
+	api.GET("/tool/subdomain/dicts/:id", ginHelper.Handle(handler.SubdomainDictGet))          // 自定义字典详情
+	api.POST("/tool/subdomain/dict/save", ginHelper.Handle(handler.SubdomainDictSave))        // 保存自定义字典
+	api.POST("/tool/subdomain/dict/delete/:id", ginHelper.Handle(handler.SubdomainDictDelete)) // 删除自定义字典
+	api.GET("/tool/subdomain/ignores", ginHelper.Handle(handler.SubdomainIgnoreList))         // 忽略名单
+	api.POST("/tool/subdomain/ignore", ginHelper.Handle(handler.SubdomainIgnore))             // 加入忽略
+	api.POST("/tool/subdomain/unignore", ginHelper.Handle(handler.SubdomainUnignore))         // 移出忽略
+	api.POST("/tool/subdomain/delete/:taskId", ginHelper.Handle(handler.SubdomainDelete))     // 删除历史
+	api.POST("/tool/subdomain/clear", ginHelper.Handle(handler.SubdomainClear))               // 清空历史
+
 	// monitor
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
 	api.POST("/monitor/reconcile/:name", ginHelper.Handle(handler.MonitorReconcile))

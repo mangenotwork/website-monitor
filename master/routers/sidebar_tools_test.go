@@ -27,7 +27,7 @@ func TestSidebarListsAllToolSlugs(t *testing.T) {
 	// 与后端 slug 表同源的清单（handler 包内是小写私有表，这里按公开地址逐个校验）
 	slugs := []string{
 		"tdk", "site-info", "ip", "dns", "ping", "portscan", "macscan", "syn",
-		"icmp", "wwwscan", "whois", "icp", "ssl",
+		"icmp", "wwwscan", "subdomain", "whois", "icp", "ssl",
 	}
 	for _, slug := range slugs {
 		href := fmt.Sprintf(`href="/tool/%s"`, slug)
@@ -36,8 +36,8 @@ func TestSidebarListsAllToolSlugs(t *testing.T) {
 		}
 	}
 
-	// 新增的两个工具要有可读名称
-	for _, name := range []string{"ICMP 扫描", "WWW 服务扫描"} {
+	// 新增工具要有可读名称
+	for _, name := range []string{"ICMP 扫描", "WWW 服务扫描", "子域名探索"} {
 		if !strings.Contains(body, name) {
 			t.Errorf("侧栏缺少工具名称 %q", name)
 		}
@@ -51,7 +51,7 @@ func TestToolPageBindsCorrectSlug(t *testing.T) {
 	conf.InitConf("./conf/")
 	Router.GET("/tool/:tool", handler.ToolPageBySlug)
 
-	for _, slug := range []string{"icmp", "wwwscan", "syn", "portscan", "tdk"} {
+	for _, slug := range []string{"icmp", "wwwscan", "syn", "portscan", "tdk", "subdomain"} {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/tool/"+slug, nil)
 		Router.ServeHTTP(w, req)

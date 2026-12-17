@@ -170,7 +170,11 @@
                                 </tr>
                                 <tr>
                                     <td>在线工具</td><td class="num muted">/tool/&lt;工具&gt;</td>
-                                    <td>左侧侧栏按「站点分析 / 网络 / 域名与证书」分组列出 13 个工具，每个工具是独立地址（如 <span class="num">/tool/portscan</span>、<span class="num">/tool/icmp</span>、<span class="num">/tool/wwwscan</span>、<span class="num">/tool/ssl</span>）；<code>/tool</code> 会自动跳到默认工具 TDK。</td>
+                                    <td>左侧侧栏按「站点分析 / 网络 / 域名与证书」分组列出 14 个工具，每个工具是独立地址（如 <span class="num">/tool/portscan</span>、<span class="num">/tool/icmp</span>、<span class="num">/tool/wwwscan</span>、<span class="num">/tool/subdomain</span>、<span class="num">/tool/ssl</span>）；<code>/tool</code> 会自动跳到默认工具 TDK。</td>
+                                </tr>
+                                <tr>
+                                    <td>子域名探索</td><td class="num muted">/tool/subdomain</td>
+                                    <td>CT、字典、爬虫、Wayback、邮件/SRV、平台已采数据多源汇总；DNS 验证、泛解析降权、HTTP/TLS 指纹；支持排列/递归、证书 SAN、IP 属地/归属、接管风险、自定义字典、批量加入监测、历史 diff、忽略名单与 CSV/XLSX 导出</td>
                                 </tr>
                                 <tr>
                                     <td>ICMP 扫描</td><td class="num muted">/tool/icmp</td>
@@ -422,6 +426,7 @@
                             <tr><td>Whois</td><td>域名</td><td>注册信息与 IANA 根服务器响应</td></tr>
                             <tr><td>ICP备案号提取</td><td>域名</td><td>抓取网页公示信息提取 ICP 备案号（非官方核验），并附带公司信息、地址与联系方式；可开深度抓取</td></tr>
                             <tr><td>SSL 证书</td><td>https:// URL</td><td>有效期、颁发者、公钥与签名算法、备用域名</td></tr>
+                            <tr><td>子域名探索</td><td>域名 / URL</td><td>CT 证书、字典枚举、网页爬虫、Wayback、邮件/SRV 多源汇总；DNS 验证、泛解析降权、HTTP/TLS 指纹与 CSV/XLSX 导出</td></tr>
                             <tr><td>端口扫描</td><td>host / IP、端口列表</td><td>TCP/UDP 端口状态（开放/关闭/过滤）、耗时与服务名；可指定在线探针从该节点的网络发起</td></tr>
                             <tr><td>MAC 地址扫描</td><td>CIDR / IPv4</td><td>扫描执行节点所在局域网，返回 IP → MAC 与网卡信息；可指定在线探针从该节点的局域网发起</td></tr>
                             <tr><td>半开扫描（SYN）</td><td>host / IP、端口列表</td><td>TCP SYN 半开扫描（不完成握手），按 SYN-ACK/RST 判断开放/关闭/过滤；需要 Linux 执行节点 + root/CAP_NET_RAW</td></tr>

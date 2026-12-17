@@ -52,6 +52,10 @@ const (
 	StressTestRunTable       = "stress_test_run_table"     // 压力测试报告
 	PenTestRunTable          = "pentest_run_table"         // 渗透测试报告
 	NotifyRecordTable        = "notify_record_table"       // 邮件 / Webhook 投递记录（含重试状态）
+	SubdomainTaskTable       = "subdomain_task_table"      // 子域名探索任务与结果
+	SubdomainHistoryTable    = "subdomain_history_table"   // 子域名探索历史摘要
+	SubdomainDictTable       = "subdomain_dict_table"      // 子域名探索自定义字典
+	SubdomainIgnoreTable     = "subdomain_ignore_table"    // 子域名探索忽略名单
 )
 
 // KeyName
@@ -87,6 +91,7 @@ var (
 		StressTestRunTable,
 		PenTestRunTable,
 		NotifyRecordTable,
+		SubdomainTaskTable, SubdomainHistoryTable, SubdomainDictTable, SubdomainIgnoreTable,
 	}
 	DB           = NewLocalDB(DBPath, Tables)
 	ISNULL       = fmt.Errorf("ISNULL")

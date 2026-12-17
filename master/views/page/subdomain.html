@@ -1,0 +1,504 @@
+{[ template "__start__.html" . ]}
+<body>
+<div id="app">
+    {[ template "__header__.html" . ]}
+
+    <main class="viewport">
+        <div class="page-head">
+            <div>
+                <h1>子域名探索</h1>
+                <p>证书透明度、字典枚举、网页爬虫、历史归档、邮件/SRV 记录多源汇总；DNS 验证 + 泛解析降噪 + HTTP 指纹，结果可导出</p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn icon ghost" @click="loadHistory" title="刷新历史" :disabled="historyLoading">
+                    <svg class="icon" :class="{spin: historyLoading}"><use href="#i-refresh"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">探索配置</div>
+                <span class="hint" style="margin:0">默认免费源，无需 API key；主动枚举/爬虫会访问目标，请确认授权</span>
+            </div>
+            <div class="panel-body">
+                <div class="form-grid">
+                    <div class="field full">
+                        <label>目标域名</label>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap">
+                            <input class="input" style="flex:1;min-width:240px" v-model="form.target"
+                                   placeholder="example.com 或 https://www.example.com"
+                                   @keyup.enter="start" :disabled="running">
+                            <button type="button" class="btn primary" @click="start" :disabled="running || !canStart">
+                                <svg class="icon sm" :class="{spin: running}"><use :href="running ? '#i-refresh' : '#i-search'"/></svg>
+                                {{ running ? '探索中…' : '开始探索' }}
+                            </button>
+                            <button type="button" class="btn secondary" v-if="running" @click="cancel">取消</button>
+                        </div>
+                        <div class="hint" style="margin-top:6px">
+                            支持域名、完整 URL、带 <code>www</code> 的地址；服务端会按公共后缀表取根域。主动模式建议只对自己的资产使用。
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label>模式</label>
+                        <div class="segmented">
+                            <button type="button" :class="{on: form.mode === 'quick'}" @click="applyMode('quick')">快速</button>
+                            <button type="button" :class="{on: form.mode === 'standard'}" @click="applyMode('standard')">标准</button>
+                        </div>
+                        <div class="hint" style="margin-top:6px">{{ modeHint }}</div>
+                    </div>
+
+                    <div class="field">
+                        <label>字典档位</label>
+                        <select class="input" v-model="form.dict">
+                            <option value="small">small · 常用标签</option>
+                            <option value="medium">medium · 常用 + 环境/职责组合</option>
+                        </select>
+                        <div class="hint" style="margin-top:6px">字典只影响“字典枚举”源；候选超过上限会优先保留高置信来源。</div>
+                    </div>
+
+                    <div class="field full">
+                        <label>数据源</label>
+                        <div class="sd-sources" v-if="sources.length">
+                            <label class="sd-source" v-for="s in sources" :key="s.key"
+                                   :class="{on: chosen.indexOf(s.key) >= 0, disabled: running}">
+                                <input class="cb" type="checkbox" :value="s.key" v-model="chosen" :disabled="running">
+                                <div class="sd-source-main">
+                                    <div class="sd-source-title">
+                                        <b>{{ s.label }}</b>
+                                        <span class="tag info" v-if="s.free">免费</span>
+                                        <span class="tag neutral" v-if="s.experimental">实验</span>
+                                        <span class="tag neutral" v-if="s.kind === 'active' || s.kind === 'crawl'">主动</span>
+                                        <span class="tag neutral" v-if="s.kind === 'passive'">被动</span>
+                                        <span class="tag neutral" v-if="s.kind === 'record'">记录</span>
+                                        <span class="tag neutral" v-if="s.kind === 'internal'">内部</span>
+                                    </div>
+                                    <div class="sd-source-note">{{ s.note }}</div>
+                                </div>
+                            </label>
+                        </div>
+                        <div class="hint" v-else>数据源加载中…</div>
+                    </div>
+
+                    <div class="field full">
+                        <label class="stress-check">
+                            <input class="cb" type="checkbox" v-model="form.confirmAuthorized" :disabled="running">
+                            我确认已获得目标授权（字典枚举 / 网页爬虫会主动请求目标）
+                        </label>
+                        <div class="hint" style="margin-top:4px" v-if="authorizeRequired && !form.confirmAuthorized">
+                            当前选中的主动源需要勾选授权后才能开始；只选被动源则不需要。
+                        </div>
+                    </div>
+
+                    <div class="field full">
+                        <button type="button" class="btn xs ghost" @click="advanced = !advanced">
+                            {{ advanced ? '收起高级参数' : '高级参数' }}
+                        </button>
+                    </div>
+
+                    <div class="field full" v-if="advanced">
+                        <div class="form-grid">
+                            <div class="field">
+                                <label>并发</label>
+                                <input class="input" type="number" v-model.number="form.concurrency" min="10" max="200">
+                                <div class="hint">DNS 并发，越大越快也越容易被限速</div>
+                            </div>
+                            <div class="field">
+                                <label>单查询超时（ms）</label>
+                                <input class="input" type="number" v-model.number="form.timeoutMs" min="500" max="5000" step="100">
+                            </div>
+                            <div class="field">
+                                <label>总预算（秒）</label>
+                                <input class="input" type="number" v-model.number="form.budgetSec" min="30" max="600" step="10">
+                                <div class="hint">到时间会停止，返回已完成的部分</div>
+                            </div>
+                            <div class="field">
+                                <label>候选上限</label>
+                                <input class="input" type="number" v-model.number="form.maxCandidates" min="500" max="15000" step="500">
+                            </div>
+                            <div class="field">
+                                <label>HTTP 验证上限</label>
+                                <input class="input" type="number" v-model.number="form.maxHttpHosts" min="20" max="500" step="20">
+                                <div class="hint">超出后只保留 DNS 证据，不再抓页面</div>
+                            </div>
+                            <div class="field full">
+                                <label>额外字典 <span class="muted">逗号/空格/换行分隔，最多 300 个</span></label>
+                                <textarea class="input" rows="2" v-model="form.extraLabels" placeholder="dev-api, api-test, 上线前临时域名…"></textarea>
+                            </div>
+                            <div class="field full">
+                                <label>自定义字典</label>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                                    <select class="input" style="flex:1;min-width:200px" v-model="form.dictId">
+                                        <option value="">不使用已保存字典</option>
+                                        <option v-for="d in dicts" :key="d.id" :value="d.id">{{ d.name }}（{{ d.count }} 条）</option>
+                                    </select>
+                                    <button type="button" class="btn secondary" @click="openDictModal">
+                                        <svg class="icon sm"><use href="#i-settings"/></svg>管理字典
+                                    </button>
+                                </div>
+                                <div class="hint" style="margin-top:4px">与管理弹窗保存的字典一起使用；额外字典始终生效。</div>
+                            </div>
+                            <div class="field full">
+                                <label>增强发现</label>
+                                <div style="display:flex;gap:16px;flex-wrap:wrap">
+                                    <label class="stress-check" title="基于已有标签生成 dev-api / api-dev / api1 等变体">
+                                        <input class="cb" type="checkbox" v-model="form.permute">排列组合
+                                    </label>
+                                    <label class="stress-check" title="对 dev.api.example.com 这类多级子域再挂一层常用标签（限 1 轮）">
+                                        <input class="cb" type="checkbox" v-model="form.recursive">递归多级
+                                    </label>
+                                    <label class="stress-check" title="从已抓到的证书 SAN 里继续发现子域，再做一次 DNS 验证">
+                                        <input class="cb" type="checkbox" v-model="form.certSan">证书 SAN 反馈
+                                    </label>
+                                    <label class="stress-check" title="对 CNAME 指向已知 SaaS 的 host 做有限探测，只标记疑似接管，不利用">
+                                        <input class="cb" type="checkbox" v-model="form.takeover">接管风险检测
+                                    </label>
+                                </div>
+                                <div class="hint" style="margin-top:4px">排列组合/递归会额外发包，需同时勾选授权；证书 SAN 只对已存活 host 的证书做二次发现。</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel" v-if="task">
+            <div class="panel-head">
+                <div class="panel-title">任务进度 <span class="muted" style="font-weight:400">{{ task.root }}</span></div>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <span class="tag" :class="taskStatusClass">{{ taskStatusText }}</span>
+                    <span class="hint" style="margin:0" v-if="task.durationMs">耗时 {{ durationText(task.durationMs) }}</span>
+                    <span class="hint" style="margin:0" v-if="task.createdAt">开始 {{ fmtTime(task.createdAt) }}</span>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="sd-kpis">
+                    <div class="sd-kpi"><span>候选</span><b>{{ task.counts.candidates || 0 }}</b></div>
+                    <div class="sd-kpi"><span>解析</span><b>{{ task.counts.resolved || 0 }}</b></div>
+                    <div class="sd-kpi"><span>存活</span><b class="ok-text">{{ task.counts.alive || 0 }}</b></div>
+                    <div class="sd-kpi"><span>仅 DNS</span><b>{{ dnsOnlyCount }}</b></div>
+                    <div class="sd-kpi"><span>不可解析</span><b class="muted">{{ task.counts.dead || 0 }}</b></div>
+                    <div class="sd-kpi"><span>泛解析</span><b :class="task.counts.wildcard ? 'warn-text' : 'muted'">{{ task.counts.wildcard || 0 }}</b></div>
+                </div>
+
+                <div class="sd-progress" v-if="task.progress && task.progress.length">
+                    <div class="sd-src" v-for="p in task.progress" :key="p.key">
+                        <span class="tag" :class="progressClass(p.status)">{{ progressText(p.status) }}</span>
+                        <b>{{ sourceLabel(p.key) }}</b>
+                        <span class="muted">{{ p.candidates || 0 }} 个候选</span>
+                        <span class="muted" v-if="p.ms">{{ p.ms }}ms</span>
+                        <span class="sd-error" v-if="p.error">{{ p.error }}</span>
+                    </div>
+                </div>
+
+                <div class="note" v-if="task.notes && task.notes.length" style="margin-top:6px">
+                    <svg class="icon sm"><use href="#i-alert"/></svg>
+                    <span>{{ task.notes.join('；') }}</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel" v-if="task && task.hosts && task.hosts.length">
+            <div class="panel-head">
+                <div class="panel-title">结果 <span class="muted" style="font-weight:400">{{ task.hosts.length }} 个</span>
+                    <span class="tag danger" v-if="task.counts.takeover" style="margin-left:6px">接管风险 {{ task.counts.takeover }}</span>
+                    <span class="tag neutral" v-if="task.counts.ignored" style="margin-left:4px">已忽略 {{ task.counts.ignored }}</span>
+                </div>
+                <div class="page-actions">
+                    <button class="btn secondary" type="button" @click="loadDiff" :disabled="diffLoading">
+                        <svg class="icon sm" :class="{spin: diffLoading}"><use href="#i-activity"/></svg>对比上次
+                    </button>
+                    <button class="btn primary" type="button" @click="addMonitor" :disabled="addMonitorLoading || !selectedCount">
+                        <svg class="icon sm" :class="{spin: addMonitorLoading}"><use href="#i-plus"/></svg>
+                        {{ addMonitorLoading ? '加入中…' : '加入监测 ' + selectedCount }}
+                    </button>
+                    <button class="btn secondary" type="button" @click="exportFile('csv')" :disabled="!task.hosts.length">
+                        <svg class="icon sm"><use href="#i-download"/></svg>CSV
+                    </button>
+                    <button class="btn secondary" type="button" @click="exportFile('xlsx')" :disabled="!task.hosts.length">
+                        <svg class="icon sm"><use href="#i-download"/></svg>XLSX
+                    </button>
+                </div>
+            </div>
+            <div class="toolbar">
+                <div class="segmented">
+                    <button type="button" :class="{on: stateFilter === 'all'}" @click="stateFilter = 'all'">全部<span class="count">{{ task.hosts.length }}</span></button>
+                    <button type="button" :class="{on: stateFilter === 'alive'}" @click="stateFilter = 'alive'">存活<span class="count">{{ countOf('alive') }}</span></button>
+                    <button type="button" :class="{on: stateFilter === 'dns-only'}" @click="stateFilter = 'dns-only'">仅 DNS<span class="count">{{ countOf('dns-only') }}</span></button>
+                    <button type="button" :class="{on: stateFilter === 'dead'}" @click="stateFilter = 'dead'">不可解析<span class="count">{{ countOf('dead') }}</span></button>
+                </div>
+                <select class="input" style="width:auto;min-width:150px" v-model="sourceFilter">
+                    <option value="all">全部来源</option>
+                    <option v-for="s in sourceOptions" :key="s.key" :value="s.key">{{ s.label }}</option>
+                </select>
+                <label class="stress-check" style="white-space:nowrap">
+                    <input class="cb" type="checkbox" v-model="hideWildcard">排除泛解析
+                </label>
+                <div class="search-box">
+                    <svg class="icon"><use href="#i-search"/></svg>
+                    <input v-model="kw" placeholder="搜索域名、标题、Server、证书">
+                </div>
+                <div class="spacer"></div>
+                <button type="button" class="btn xs ghost" @click="selectVisible" :disabled="!aliveVisibleCount">全选存活</button>
+                <button type="button" class="btn xs ghost" @click="selectedHosts = []" :disabled="!selectedCount">清空选择</button>
+                <button type="button" class="btn xs ghost" @click="ignoreSelected" :disabled="!selectedCount">忽略选中</button>
+                <button type="button" class="btn xs ghost" @click="openIgnoreModal">忽略名单</button>
+                <span class="hint" style="margin:0" v-if="selectedCount">已选 {{ selectedCount }}</span>
+                <span class="hint" v-if="filteredHosts.length !== task.hosts.length">筛出 {{ filteredHosts.length }} / {{ task.hosts.length }}</span>
+            </div>
+            <div class="table-wrap">
+                <table class="tbl sd-table">
+                    <thead>
+                    <tr>
+                        <th style="width:34px"><input class="cb" type="checkbox" :checked="allVisibleSelected" @change="toggleVisible($event)"></th>
+                        <th style="min-width:220px">子域名</th>
+                        <th style="width:96px">状态</th>
+                        <th style="min-width:130px">来源</th>
+                        <th style="min-width:190px">DNS / IP</th>
+                        <th style="min-width:220px">HTTP / 标题</th>
+                        <th style="min-width:190px">证书</th>
+                        <th style="width:64px">置信度</th>
+                        <th style="width:64px">归属</th>
+                        <th style="width:110px">首次发现</th>
+                        <th style="width:64px">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="h in filteredHosts" :key="h.host">
+                        <td>
+                            <input class="cb" type="checkbox" :value="h.host" v-model="selectedHosts"
+                                   :disabled="h.state !== 'alive'" :title="h.state !== 'alive' ? '仅存活结果可加入监测' : '选择加入监测'">
+                        </td>
+                        <td>
+                            <button type="button" class="sd-host" @click="copyHost(h.host)" :title="'复制 ' + h.host">{{ h.host }}</button>
+                            <span class="tag warn" v-if="h.wildcard" style="margin-left:4px">泛解析</span>
+                            <span class="tag danger" v-if="h.takeover" style="margin-left:4px"
+                                  :title="(h.takeover.provider || '') + '：' + (h.takeover.evidence || '')">接管风险</span>
+                        </td>
+                        <td>
+                            <span class="tag" :class="stateClass(h.state)">{{ stateText(h.state) }}</span>
+                        </td>
+                        <td>
+                            <span class="tag neutral" v-for="s in h.sources" :key="s" style="margin:1px 2px">{{ sourceLabel(s) }}</span>
+                        </td>
+                        <td class="muted sd-mono">
+                            <span v-if="h.ips && h.ips.length">{{ h.ips.slice(0, 3).join(', ') }}<span v-if="h.ips.length > 3"> +{{ h.ips.length - 3 }}</span></span>
+                            <span v-else>—</span>
+                            <span class="sd-ellipsis" v-if="h.geo && h.geo.length" :title="geoText(h)">
+                                {{ h.geo[0].address || h.geo[0].isp }}
+                            </span>
+                            <span class="sd-ellipsis" v-if="h.dns && h.dns.cname && h.dns.cname.length" :title="h.dns.cname.join(',')">CNAME {{ h.dns.cname[0] }}</span>
+                        </td>
+                        <td class="muted">
+                            <span v-if="h.http">
+                                <span class="tag" :class="httpClass(h.http.code)">{{ h.http.code || '—' }}</span>
+                                <span v-if="h.http.cdn" class="tag info" style="margin-left:4px">{{ h.http.cdn }}</span>
+                                <span class="sd-ellipsis" v-if="h.http.title" :title="h.http.title">{{ h.http.title }}</span>
+                                <span class="sd-ellipsis" v-if="h.http.server" :title="h.http.server">{{ h.http.server }}</span>
+                                <span class="sd-error" v-else-if="h.http.error">{{ h.http.error }}</span>
+                            </span>
+                            <span v-else>—</span>
+                        </td>
+                        <td class="muted">
+                            <span v-if="h.cert">
+                                <span class="sd-ellipsis" :title="h.cert.issuer || ''">{{ h.cert.issuer || '—' }}</span>
+                                <span class="sd-ellipsis" v-if="h.cert.days !== undefined" :class="h.cert.days < 30 ? 'warn-text' : ''">{{ h.cert.days }} 天</span>
+                            </span>
+                            <span v-else>—</span>
+                        </td>
+                        <td class="num">
+                            <span :class="confidenceClass(h.confidence)">{{ h.confidence }}</span>
+                        </td>
+                        <td>
+                            <span class="tag" :class="attributionClass(h.attribution)"
+                                  :title="(h.attributionReasons || []).join('；')">{{ attributionText(h.attribution) }}</span>
+                        </td>
+                        <td class="muted">{{ h.firstSeen ? fmtTime(h.firstSeen).slice(5, 16) : '—' }}</td>
+                        <td>
+                            <button type="button" class="btn xs ghost" @click="ignoreOne(h.host)" title="加入忽略名单，后续同根域扫描自动排除">忽略</button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="empty" v-if="!filteredHosts.length">
+                <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>
+                <h4>没有符合条件的结果</h4>
+                <p>试试清空搜索、切换状态或取消“排除泛解析”。</p>
+            </div>
+        </div>
+
+        <div class="panel" v-else-if="task && (task.status === 'done' || task.status === 'error' || task.status === 'canceled')">
+            <div class="panel-body">
+                <div class="empty">
+                    <div class="ico"><svg class="icon"><use href="#i-search"/></svg></div>
+                    <h4>{{ task.status === 'done' ? '没有发现可展示的子域名' : '任务未完成' }}</h4>
+                    <p>{{ task.status === 'done' ? '可以换标准模式、换字典或检查数据源进度里的失败原因。' : (task.error || '任务被取消或超时，可重试。') }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel" v-if="diff">
+            <div class="panel-head">
+                <div class="panel-title">
+                    与上次对比
+                    <span class="muted" style="font-weight:400">
+                        {{ diff.baseTaskId }} · {{ fmtTime(diff.baseCreatedAt) }}
+                    </span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span class="tag ok">新增 {{ diff.counts.added }}</span>
+                    <span class="tag warn">消失 {{ diff.counts.removed }}</span>
+                    <span class="tag info">变化 {{ diff.counts.changed }}</span>
+                    <button type="button" class="btn xs ghost" @click="diff = null">关闭</button>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="sd-diff-grid">
+                    <div class="sd-diff-col">
+                        <div class="sd-diff-title">新增 <span>{{ diff.counts.added }}</span></div>
+                        <div class="sd-diff-item" v-for="h in diff.added" :key="'a-' + h.host">
+                            <b>{{ h.host }}</b>
+                            <span class="tag" :class="stateClass(h.state)">{{ stateText(h.state) }}</span>
+                            <span class="muted">{{ h.confidence }}</span>
+                        </div>
+                        <div class="sd-diff-empty" v-if="!diff.added || !diff.added.length">没有新增</div>
+                    </div>
+                    <div class="sd-diff-col">
+                        <div class="sd-diff-title">消失 <span>{{ diff.counts.removed }}</span></div>
+                        <div class="sd-diff-item" v-for="h in diff.removed" :key="'r-' + h.host">
+                            <b>{{ h.host }}</b>
+                            <span class="tag neutral">{{ stateText(h.state) }}</span>
+                            <span class="muted">{{ h.confidence }}</span>
+                        </div>
+                        <div class="sd-diff-empty" v-if="!diff.removed || !diff.removed.length">没有消失</div>
+                    </div>
+                    <div class="sd-diff-col">
+                        <div class="sd-diff-title">变化 <span>{{ diff.counts.changed }}</span></div>
+                        <div class="sd-diff-item" v-for="c in diff.changed" :key="'c-' + c.host">
+                            <b>{{ c.host }}</b>
+                            <span class="muted">{{ changeText(c) }}</span>
+                        </div>
+                        <div class="sd-diff-empty" v-if="!diff.changed || !diff.changed.length">没有状态变化</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel" v-if="history.length">
+            <div class="panel-head">
+                <div class="panel-title">最近探索</div>
+                <span class="hint" style="margin:0">点击查看历史结果；历史结果已落库</span>
+            </div>
+            <div class="sd-history">
+                <div class="sd-hist" v-for="h in history" :key="h.id" @click="openHistory(h.id)">
+                    <div class="sd-hist-main">
+                        <b>{{ h.root }}</b>
+                        <span class="tag" :class="historyStatusClass(h.status)">{{ historyStatusText(h.status) }}</span>
+                        <span class="tag neutral">{{ h.mode }}</span>
+                    </div>
+                    <div class="sd-hist-sub">
+                        <span>{{ fmtTime(h.createdAt) }}</span>
+                        <span>{{ h.counts.alive || 0 }} 存活</span>
+                        <span>{{ h.counts.unique || 0 }} 总数</span>
+                        <span v-if="h.durationMs">{{ durationText(h.durationMs) }}</span>
+                    </div>
+                    <button type="button" class="btn xs ghost sd-hist-del" @click.stop="deleteHistory(h.id)" title="删除这条历史">删除</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 忽略名单 -->
+        <div class="modal fade" id="subdomainIgnoreModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">忽略名单</h5>
+                        <button type="button" class="btn icon ghost" data-bs-dismiss="modal" title="关闭">
+                            <svg class="icon"><use href="#i-x"/></svg>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="sd-dict-list" v-if="ignores.length">
+                            <div class="sd-dict-row" v-for="it in ignores" :key="it.root + '|' + it.host">
+                                <div>
+                                    <b>{{ it.host }}</b>
+                                    <span class="muted">{{ it.note || '用户忽略' }} · {{ fmtTime(it.createdAt) }}</span>
+                                </div>
+                                <button type="button" class="btn xs ghost" @click="unignore(it.host)">移出</button>
+                            </div>
+                        </div>
+                        <div class="hint" v-else>当前根域没有忽略项。结果行点「忽略」后会出现在这里，并在后续同根域任务中自动排除。</div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn secondary" data-bs-dismiss="modal">关闭</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 自定义字典管理 -->
+        <div class="modal fade" id="subdomainDictModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">自定义字典</h5>
+                        <button type="button" class="btn icon ghost" data-bs-dismiss="modal" title="关闭">
+                            <svg class="icon"><use href="#i-x"/></svg>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="sd-dict-list" v-if="dicts.length">
+                            <div class="sd-dict-row" v-for="d in dicts" :key="d.id">
+                                <div>
+                                    <b>{{ d.name }}</b>
+                                    <span class="muted">{{ d.count }} 条 · {{ fmtTime(d.updatedAt) }}</span>
+                                </div>
+                                <button type="button" class="btn xs ghost" @click="editDict(d.id)">编辑</button>
+                                <button type="button" class="btn xs ghost" @click="deleteDict(d.id)">删除</button>
+                            </div>
+                        </div>
+                        <div class="hint" v-else>还没有保存的字典；在下方填写名称与标签后保存。</div>
+
+                        <div class="form-grid" style="margin-top:10px">
+                            <div class="field">
+                                <label>名称</label>
+                                <input class="input" v-model="dictForm.name" maxlength="64" placeholder="例如：业务常用子域">
+                            </div>
+                            <div class="field">
+                                <label>标签数</label>
+                                <div class="input" style="display:flex;align-items:center">{{ dictLabelCount }} 条（保存后以服务端清洗结果为准）</div>
+                            </div>
+                            <div class="field full">
+                                <label>内容 <span class="muted">逗号/空格/换行分隔，最多 5000 条</span></label>
+                                <textarea class="input" rows="6" v-model="dictForm.content" placeholder="dev-api&#10;api-test&#10;staging-admin"></textarea>
+                            </div>
+                            <div class="field full">
+                                <label>从文件导入 <span class="muted">.txt/.csv，最大 2MB；导入后仍可在上方编辑</span></label>
+                                <input class="input" type="file" accept=".txt,.csv,text/plain,text/csv" @change="onDictFile">
+                            </div>
+                        </div>
+                        <div class="hint">
+                            只接受合法 DNS 标签（大小写不敏感）；保存后可在“自定义字典”下拉里选择，任务会把它并入额外字典。
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn secondary" data-bs-dismiss="modal">关闭</button>
+                        <button type="button" class="btn primary" @click="saveDict" :disabled="dictBusy">
+                            {{ dictBusy ? '保存中…' : '保存字典' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {[ template "toast.html" . ]}
+    </main>
+</div>
+</body>
+{[ template "__js__.html" . ]}
+<script>window.__WM_TOOL__ = "{[ .tool ]}";</script>
+<script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
+<script src="/static/js/subdomain.js?v={[ .TimeStamp ]}"></script>
+{[ template "__end__.html" . ]}
