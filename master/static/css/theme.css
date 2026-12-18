@@ -1507,6 +1507,41 @@ textarea.input.code {
 .cc-verdict.danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 .cc-status-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 12px; }
 
+/* Nmap 深度扫描 */
+.nmap-install { margin-top: 12px; border: 1px solid var(--danger); border-radius: 8px; overflow: hidden; }
+.nmap-install-head {
+  display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px;
+  background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: 1.8;
+}
+.nmap-install-head .icon { flex: 0 0 auto; margin-top: 3px; }
+.nmap-install-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.nmap-install-col { padding: 10px 12px; border-right: 1px solid var(--border); }
+.nmap-install-col:last-child { border-right: 0; }
+.nmap-install-col b { font-size: 12.5px; display: block; margin-bottom: 6px; }
+.nmap-install-col pre {
+  margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 11.5px;
+  line-height: 1.7; color: var(--text-2);
+}
+@media (max-width: 900px) {
+  .nmap-install-grid { grid-template-columns: 1fr; }
+  .nmap-install-col { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+.nmap-host { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
+.nmap-host-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; background: var(--bg-subtle); border-bottom: 1px solid var(--border);
+}
+.nmap-host-head b { font-size: 12.5px; }
+.nmap-scripts { padding: 8px 10px; border-top: 1px solid var(--border); background: var(--bg-subtle); }
+.nmap-script { margin-bottom: 8px; }
+.nmap-script b { font-size: 11.5px; color: var(--text-2); }
+.nmap-script pre {
+  margin: 4px 0 0; padding: 8px; max-height: 240px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.7;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+}
+
 @media (max-width: 900px) {
   .sd-sources { grid-template-columns: 1fr; }
   .sd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }

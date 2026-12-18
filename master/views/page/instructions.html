@@ -170,7 +170,11 @@
                                 </tr>
                                 <tr>
                                     <td>在线工具</td><td class="num muted">/tool/&lt;工具&gt;</td>
-                                    <td>左侧侧栏按「站点分析 / 网络 / 域名与证书」分组列出 14 个工具，每个工具是独立地址（如 <span class="num">/tool/portscan</span>、<span class="num">/tool/icmp</span>、<span class="num">/tool/wwwscan</span>、<span class="num">/tool/subdomain</span>、<span class="num">/tool/ssl</span>）；<code>/tool</code> 会自动跳到默认工具 TDK。</td>
+                                    <td>左侧侧栏按「站点分析 / 网络 / 域名与证书」分组列出 15 个工具，每个工具是独立地址（如 <span class="num">/tool/portscan</span>、<span class="num">/tool/icmp</span>、<span class="num">/tool/wwwscan</span>、<span class="num">/tool/nmap</span>、<span class="num">/tool/subdomain</span>、<span class="num">/tool/ssl</span>）；<code>/tool</code> 会自动跳到默认工具 TDK。</td>
+                                </tr>
+                                <tr>
+                                    <td>Nmap 深度扫描</td><td class="num muted">/tool/nmap</td>
+                                    <td>服务版本识别（-sV）、操作系统指纹（-O）与 NSE 脚本；支持本机/指定探针、多探针分片与结果按节点标注；默认 -sT 免 root，NSE 默认关闭；报告可导出 JSON/Markdown，保留最近 50 份</td>
                                 </tr>
                                 <tr>
                                     <td>子域名探索</td><td class="num muted">/tool/subdomain</td>
@@ -552,6 +556,17 @@
                             并注意 master 本机带宽/CPU 与目标服务的承受能力。<br>
                             压测期间会自动静默监测报警：<b>master 内置探针</b>（与压测共享本机资源）与<b>压测目标站点</b>的报警
                             只写一条标注「压测期间…不参与报警」的日志，不进报警表、不发邮件/Webhook；其他站点与外部探针照常报警。
+                        </div>
+
+                        <div class="section-title">Nmap 深度扫描</div>
+                        <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
+                            用于补齐端口扫描缺少的<b>服务版本、操作系统指纹与 NSE 脚本</b>：<br>
+                            1. 填目标（IP / CIDR / 域名，逗号或换行分隔），选择档位 <code>service</code>（-sV）、<code>os</code>（-O）、<code>script</code>（NSE）、<code>full</code>；<br>
+                            2. 技术默认 <code>connect</code>（-sT，免 root）；<code>syn</code>（-sS）与 <code>-O</code> 需要 root 或 CAP_NET_RAW；<br>
+                            3. 执行节点可选 master 本机或在线探针；多选探针时目标按节点轮转分片，结果合并并标注来源节点；<br>
+                            4. 页面「检测节点」可查看各节点是否安装 nmap；NSE 默认关闭，需在两端 <code>app.yaml</code> 开启 <code>nmap.allowScripts</code>；<br>
+                            5. 报告支持 JSON / Markdown 导出，保留最近 50 份。内网/回环目标默认允许（`nmap.allowPrivateTargets: true`，与端口扫描一致）；设为 `false` 时只允许公网目标，云元数据地址始终拒绝。<br>
+                            6. 需要系统里存在 nmap 可执行文件：master/探针启动会自动查找 PATH 与常见安装路径（Linux `/usr/bin/nmap`、macOS `/opt/homebrew/bin/nmap`、Windows `C:\Program Files (x86)\Nmap\nmap.exe`）。找不到时页面会提示并给出三平台安装命令；装好后点「检测节点」即可重新查找，无需重启。
                         </div>
 
                         <div class="section-title">渗透测试（安全自查）</div>

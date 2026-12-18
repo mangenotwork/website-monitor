@@ -61,8 +61,7 @@ connSecret: "Vq7#rM2!"
 # 外部探针正在上报的站点会交给它；外部探针没拉到配置/长时间不上报时内置探针继续兜底。
 builtinMonitor: true
 
-# 在线工具「DNS 查询」使用的公共 DNS 服务器，每项格式 "ip|名称"。
-# 留空或删除这一段时使用内置默认列表；运营商 DNS 变化快，建议部署时按实际网络维护。
+# 在线工具「DNS 查询」使用的公共 DNS 服务器，每项格式 "ip|名称"。# 留空或删除这一段时使用内置默认列表；运营商 DNS 变化快，建议部署时按实际网络维护。
 # 改完可用工具页的「检测服务器」按钮确认每台是否可用（探测 www.baidu.com）。
 # 查询上限 30 台；单台超时 1.5s，整页预算 8s，失效服务器只会标记超时，不会阻塞页面。
 # dnsServers:
@@ -70,3 +69,19 @@ builtinMonitor: true
 #   - "119.29.29.29|腾讯DNSPod"
 #   - "114.114.114.114|114DNS"
 #   - "8.8.8.8|Google DNS"
+# 探针上报落盘目录：队列满时 Alert/Error/普通上报会先写到这里，
+# 重启或队列压力下降后自动回放；磁盘上限 128MB / 64 个文件，超限删最旧。
+# 默认放在 data 目录下，Docker 的 master-data 卷会覆盖 /app/data，重启容器后积压不丢。
+udpSpoolDir: "./data/spool/udp/"
+
+# Nmap 深度扫描（在线工具 /tool/nmap）
+# binary：nmap 可执行文件路径或命令名；探针侧同名配置在 monitor/conf/app.yaml
+# allowScripts：是否允许 NSE 脚本（默认关闭；开启后仍需在页面勾选授权）
+# allowPrivateTargets：是否允许内网/回环目标，默认 true（与端口扫描/ICMP 一致）；
+#   设为 false 时只允许公网目标，云元数据地址始终拒绝
+# maxConcurrency：单进程并发 nmap 进程上限（多目标分片时生效）
+nmap:
+  binary: nmap
+  allowScripts: false
+  allowPrivateTargets: true
+  maxConcurrency: 2

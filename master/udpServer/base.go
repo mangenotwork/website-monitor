@@ -1,8 +1,9 @@
 package udpServer
 
 import (
+	"context"
 	"encoding/json"
-	"sync/atomic"
+	"time"
 
 	"github.com/mangenotwork/common/conf"
 	"github.com/mangenotwork/common/log"
@@ -13,13 +14,6 @@ import (
 	"website-monitor/master/entity"
 )
 
-const (
-	// monitorWorkers 处理探针上报的并发数；写日志/报警是 IO 操作，不宜过大。
-	monitorWorkers = 4
-	// monitorQueueSize 缓冲队列，瞬时高峰时先积压再处理。
-	monitorQueueSize = 2048
-)
-
 // monitorJob 一条待处理的探针上报。
 // body 必须拷贝：udp_comm 复用接收缓冲区，直接持有会读到下一条数据。
 type monitorJob struct {
@@ -27,7 +21,8 @@ type monitorJob struct {
 	body []byte
 }
 
-var droppedReports uint64
+// monitorQ 全局上报队列：分级内存队列 + 磁盘 spool。
+var monitorQ *reportQueue
 
 // RunUDPServer 启动 UDP 服务并注册上报处理函数。
 func RunUDPServer() {
@@ -54,18 +49,18 @@ func RunUDPServer() {
 		panic(err)
 	}
 
-	// 业务处理放到自有 worker 池：
-	// 1) udp_comm 在收包 goroutine 里直接调 handler，且没有 recover，业务 panic 会带崩进程；
-	// 2) 高频上报会无限起 goroutine。
-	// 这里只做入队，真正的处理由固定数量 worker 完成，并逐个 recover。
-	jobs := make(chan monitorJob, monitorQueueSize)
-	for i := 0; i < monitorWorkers; i++ {
-		go monitorWorker(jobs)
+	// 分级队列 + 磁盘 spool：高优先级（Alert/Error）优先处理，队列满时落盘而不是丢弃；
+	// 普通/低优先级按级别丢弃。spool 目录可用 app.yaml 的 udpSpoolDir 覆盖。
+	spoolDir, err := conf.YamlGetString("udpSpoolDir")
+	if err != nil || spoolDir == "" {
+		spoolDir = "./data/spool/udp/"
 	}
+	monitorQ = newReportQueue(defaultQueueConfig(spoolDir), processMonitorJob)
+	go monitorQ.logStats(time.Minute)
 
 	// 监测结果
 	dao.Servers.PutHandleFunc("monitor", func(_ *udp.Servers, c *udp.ClientInfo, param []byte) {
-		enqueueMonitor(jobs, c, param)
+		monitorQ.enqueue(newMonitorJob(c, param))
 	})
 
 	// TODO... 并发请求结果
@@ -75,22 +70,32 @@ func RunUDPServer() {
 	dao.Servers.Run()
 }
 
-// enqueueMonitor 拷贝上报内容后入队；队列满时丢弃并限频告警。
-func enqueueMonitor(jobs chan<- monitorJob, c *udp.ClientInfo, param []byte) {
-	job := monitorJob{
-		info: cloneClientInfo(c),
-		body: append([]byte(nil), param...),
+// BeginShutdown 停止接收新的内存入队；此后的来报直接落盘，等待重启后恢复。
+func BeginShutdown() {
+	if monitorQ != nil {
+		monitorQ.BeginShutdown()
 	}
+}
 
-	select {
-	case jobs <- job:
-	default:
-		n := atomic.AddUint64(&droppedReports, 1)
-		// 每 200 条提示一次，避免日志被刷爆
-		if n%200 == 1 {
-			log.ErrorF("探针上报队列已满，累计丢弃 %d 条，请检查报警/日志写入是否过慢", n)
-		}
+// DrainReports 优雅关闭时清空内存队列与 spool。
+func DrainReports(ctx context.Context) {
+	if monitorQ != nil {
+		monitorQ.Drain(ctx)
 	}
+}
+
+// UDPQueueStats 返回队列与 spool 统计，供接口/排障使用。
+func UDPQueueStats() ReportStats {
+	if monitorQ == nil {
+		return ReportStats{}
+	}
+	return monitorQ.stats()
+}
+
+// newMonitorJob 复制上报内容：udp_comm 复用接收缓冲区与 ClientInfo，
+// 直接持有会读到下一条数据。
+func newMonitorJob(c *udp.ClientInfo, param []byte) monitorJob {
+	return monitorJob{info: cloneClientInfo(c), body: append([]byte(nil), param...)}
 }
 
 // cloneClientInfo 复制客户端信息，避免持有库内部的指针。
@@ -105,12 +110,6 @@ func cloneClientInfo(c *udp.ClientInfo) *udp.ClientInfo {
 		info.Addr = &addr
 	}
 	return &info
-}
-
-func monitorWorker(jobs <-chan monitorJob) {
-	for job := range jobs {
-		processMonitorJob(job)
-	}
 }
 
 // processMonitorJob 单条上报的处理入口，panic 不会影响其他上报。

@@ -56,6 +56,7 @@ const (
 	NoticeWwwScanLabel             = "wwwscan"    // 通知探针执行 WWW 服务扫描任务
 	NoticeStressLabel              = "stress"     // 通知探针执行压测任务
 	NoticePenTestLabel             = "pentest"    // 通知探针执行渗透测试任务
+	NoticeNmapLabel                = "nmap"       // 通知探针执行 Nmap 深度扫描
 )
 
 // log & alert

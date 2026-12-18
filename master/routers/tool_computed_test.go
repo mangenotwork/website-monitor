@@ -231,6 +231,7 @@ var pageJSMap = map[string]string{
 	"test_cc.html":          "testCC.js",
 	"tool.html":             "tool.js",
 	"subdomain.html":        "subdomain.js",
+	"nmap.html":             "nmap.js",
 	"instructions.html":     "instructions.js",
 	"operation.html":        "operation.js",
 }

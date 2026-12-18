@@ -57,6 +57,7 @@ const (
 	SubdomainDictTable       = "subdomain_dict_table"      // 子域名探索自定义字典
 	SubdomainIgnoreTable     = "subdomain_ignore_table"    // 子域名探索忽略名单
 	CCPreflightRunTable      = "cc_preflight_run_table"    // CC 压测预演报告
+	NmapRunTable             = "nmap_run_table"            // Nmap 深度扫描报告
 )
 
 // KeyName
@@ -94,6 +95,7 @@ var (
 		NotifyRecordTable,
 		SubdomainTaskTable, SubdomainHistoryTable, SubdomainDictTable, SubdomainIgnoreTable,
 		CCPreflightRunTable,
+		NmapRunTable,
 	}
 	DB           = NewLocalDB(DBPath, Tables)
 	ISNULL       = fmt.Errorf("ISNULL")

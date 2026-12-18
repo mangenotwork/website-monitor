@@ -88,6 +88,7 @@ func API() {
 	api := Router.Group("/api").Use(AuthAPI(), OriginGuard())
 	api.POST("/out", handler.Out)
 	api.GET("/nav/counts", ginHelper.Handle(handler.NavCounts)) // 全局导航计数
+	api.GET("/system/udp-queue", ginHelper.Handle(handler.UDPQueueStats)) // UDP 上报队列/spool 统计
 
 	// website
 	api.POST("/website/add", ginHelper.Handle(handler.WebsiteAdd))                         // 创建网站监测
@@ -215,6 +216,16 @@ func API() {
 	api.POST("/ccpreflight/run/del/:runId", ginHelper.Handle(handler.CCPreflightRunDelete))
 	api.POST("/ccpreflight/runs/clear", ginHelper.Handle(handler.CCPreflightRunClear))
 
+	// Nmap 深度扫描（本机/探针）
+	api.POST("/tool/nmap/scan", ginHelper.Handle(handler.NmapStart))            // 启动深度扫描
+	api.GET("/tool/nmap/result", ginHelper.Handle(handler.NmapStatus))          // 状态/结果（?id=）
+	api.GET("/tool/nmap/capability", ginHelper.Handle(handler.NmapCapability))  // 各节点 nmap 可用性
+	api.POST("/tool/nmap/cancel", ginHelper.Handle(handler.NmapCancel))         // 取消任务
+	api.GET("/tool/nmap/report", ginHelper.Handle(handler.NmapReport))          // 导出报告（json/md）
+	api.GET("/tool/nmap/runs", ginHelper.Handle(handler.NmapRunList))           // 历史报告
+	api.POST("/tool/nmap/run/delete/:runId", ginHelper.Handle(handler.NmapRunDelete))
+	api.POST("/tool/nmap/runs/clear", ginHelper.Handle(handler.NmapRunClear))
+
 	// monitor
 	api.GET("/monitor/list", ginHelper.Handle(handler.MonitorList)) // 监测器列表，在线情况
 	api.POST("/monitor/reconcile/:name", ginHelper.Handle(handler.MonitorReconcile))
@@ -299,6 +310,8 @@ func Data() {
 	data.POST("/requester/result", ginHelper.Handle(handler.RequesterTaskResult))    // 探针回传请求器结果
 	data.GET("/portscan/task/:taskId", ginHelper.Handle(handler.PortScanTaskData))   // 探针拉取端口扫描任务
 	data.POST("/portscan/result", ginHelper.Handle(handler.PortScanTaskResult))      // 探针回传端口扫描结果
+	data.GET("/nmap/task/:taskId", ginHelper.Handle(handler.NmapTaskData))           // 探针拉取 Nmap 任务
+	data.POST("/nmap/result", ginHelper.Handle(handler.NmapTaskResult))               // 探针回传 Nmap 结果
 	data.GET("/macscan/task/:taskId", ginHelper.Handle(handler.MacScanTaskData))     // 探针拉取 MAC 扫描任务
 	data.POST("/macscan/result", ginHelper.Handle(handler.MacScanTaskResult))        // 探针回传 MAC 扫描结果
 	data.GET("/icmp/task/:taskId", ginHelper.Handle(handler.IcmpScanTaskData))       // 探针拉取 ICMP 扫描任务

@@ -70,8 +70,7 @@ func TestStartScanAsyncStatus(t *testing.T) {
 	setupURLTestDB(t)
 
 	// 测试用 httptest 回环地址，需要临时放开 SSRF 内网限制
-	SetAllowPrivateTargets(true)
-	t.Cleanup(func() { SetAllowPrivateTargets(false) })
+	enablePrivateForTest(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(150 * time.Millisecond)

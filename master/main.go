@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"website-monitor/master/auth"
@@ -16,6 +20,7 @@ import (
 	"website-monitor/master/dao"
 	"website-monitor/master/routers"
 	"website-monitor/master/udpServer"
+	"website-monitor/monitor/nmapscan"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mangenotwork/common/conf"
@@ -57,6 +62,8 @@ func main() {
 
 	// 默认禁止 master 主动访问内网地址（SSRF）；内网监测场景可在 app.yaml 打开
 	dao.SetAllowPrivateTargets(yamlBool("allowPrivateTargets"))
+	// Nmap 深度扫描：二进制路径 / NSE 开关 / 单进程并发上限
+	initNmapScan()
 
 	initSecurity()
 	// 敏感配置（SMTP 授权码）落库加密，密钥与会话密钥一致
@@ -95,9 +102,92 @@ func main() {
 		WriteTimeout:   30 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
-	err := server.ListenAndServe()
-	if err != nil {
-		log.Panic(err)
+
+	// 监听退出信号，做优雅关闭：先停 HTTP，再停 UDP 入队并清空内存队列/spool，最后关数据库。
+	srvErr := make(chan error, 1)
+	go func() {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			srvErr <- err
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	select {
+	case sig := <-sigCh:
+		log.InfoF("收到退出信号 %v，开始优雅关闭", sig)
+	case err := <-srvErr:
+		log.Error("HTTP 服务异常退出: ", err)
+	}
+
+	// 1) 停止接收新的 UDP 内存入队（此后的来报直接落盘，重启后恢复）。
+	// 2) 停止 HTTP 接受新请求，等待在途请求完成。
+	// 3) 清空内存队列 + 回放 spool；超时则把剩余项同步落盘。
+	stopServers(server)
+
+	// 4) defer 中的 dao.DB.Close() 会在返回后执行。
+	log.Info("已优雅退出")
+}
+
+// 优雅关闭的超时预算：HTTP 在途请求与队列 drain 分开计时。
+const (
+	httpShutdownTimeout = 15 * time.Second
+	reportDrainTimeout  = 10 * time.Second
+)
+
+// stopServers 按「停 UDP 入队 → 停 HTTP → drain 上报队列/spool」的顺序优雅关闭。
+// 抽成函数便于单测（不依赖信号）。
+func stopServers(server *http.Server) {
+	udpServer.BeginShutdown()
+
+	httpCtx, httpCancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
+	if server != nil {
+		if err := server.Shutdown(httpCtx); err != nil {
+			log.Warn("HTTP 优雅关闭超时，已强制结束: ", err)
+		}
+	}
+	httpCancel()
+
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), reportDrainTimeout)
+	udpServer.DrainReports(drainCtx)
+	drainCancel()
+	log.InfoF("UDP 上报队列关闭状态: %+v", udpServer.UDPQueueStats())
+}
+
+// initNmapScan 读取 app.yaml 的 nmap 配置并注入扫描引擎。
+func initNmapScan() {
+	if v, err := conf.YamlGetString("nmap::binary"); err == nil && strings.TrimSpace(v) != "" {
+		nmapscan.Binary = strings.TrimSpace(v)
+	}
+	if v, err := conf.YamlGetString("nmap::allowScripts"); err == nil {
+		v = strings.ToLower(strings.TrimSpace(v))
+		nmapscan.AllowScripts = v == "true" || v == "1" || v == "yes"
+	}
+	if n, err := conf.YamlGetInt64("nmap::maxConcurrency"); err == nil && n > 0 {
+		nmapscan.MaxConcurrency = int(n)
+	}
+	// 默认允许内网目标（与端口扫描/ICMP 扫描一致）；可用 nmap.allowPrivateTargets: false 收紧。
+	allowPrivate := true
+	if v, err := conf.YamlGetString("nmap::allowPrivateTargets"); err == nil {
+		s := strings.ToLower(strings.TrimSpace(v))
+		if s != "" {
+			allowPrivate = s == "true" || s == "1" || s == "yes"
+		}
+	}
+	nmapscan.AllowPrivateTargets = allowPrivate
+
+	// 启动时就定位一次 nmap（PATH + 各平台常见安装路径），把实际二进制与状态打进日志，
+	// 避免用户在页面上先踩到「找不到 nmap」。
+	d := nmapscan.Discover()
+	if d.Found {
+		log.InfoF("Nmap 深度扫描: 已找到 binary=%s（配置 %s）allowScripts=%v allowPrivateTargets=%v maxConcurrency=%d",
+			d.Binary, d.Configured, nmapscan.AllowScripts, nmapscan.AllowPrivateTargets, nmapscan.MaxConcurrency)
+		if version, err := nmapscan.Available(context.Background()); err == nil {
+			log.Info("Nmap 版本: ", version)
+		}
+	} else {
+		log.WarnF("Nmap 深度扫描: 未找到可用的 nmap（配置 %s，已尝试 %s）。安装后可在页面点「检测节点」或重启 master。\n%s",
+			d.Configured, strings.Join(d.Tried, ", "), nmapscan.InstallHint())
 	}
 }
 

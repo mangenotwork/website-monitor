@@ -8,3 +8,11 @@ connCode: "wm-8f3c2a"
 connSecret: "Vq7#rM2!"
 # 拉取 master /data 的口令，留空则复用 connSecret
 # dataToken: ""
+# Nmap 深度扫描（master 下发任务后由探针执行）
+# binary：nmap 可执行文件路径或命令名
+# allowScripts：是否允许 NSE 脚本（必须与 master 侧一致，默认关闭）
+# maxConcurrency：本机并发 nmap 进程上限
+nmap:
+  binary: nmap
+  allowScripts: false
+  maxConcurrency: 2

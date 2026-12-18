@@ -57,7 +57,8 @@ FROM alpine:${ALPINE_VERSION} AS monitor
 
 # ca-certificates：探针要访问 https 站点、master 的接口；
 # tzdata：保证日志时间与 TZ 一致
-RUN apk add --no-cache ca-certificates tzdata
+# nmap / nmap-scripts：深度扫描依赖本机 nmap 二进制（NSE 脚本随包安装，不内嵌指纹库）
+RUN apk add --no-cache ca-certificates tzdata nmap nmap-scripts
 
 ENV TZ=Asia/Shanghai
 
@@ -77,7 +78,7 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 # 注意：master 是最后一个阶段，不带 --target 的 `docker build .` 构建的就是 master。
 FROM alpine:${ALPINE_VERSION} AS master
 
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata nmap nmap-scripts
 
 ENV TZ=Asia/Shanghai
 

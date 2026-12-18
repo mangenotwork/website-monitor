@@ -148,6 +148,7 @@ var toolSlugs = map[string]int{
 	"icp":       5,  // ICP 备案号提取
 	"ssl":       7,  // SSL 证书
 	"subdomain": 14, // 子域名探索（独立页面 subdomain.html）
+	"nmap":      15, // Nmap 深度扫描（独立页面 nmap.html）
 }
 
 // defaultToolSlug 找不到或没指定工具时落到 TDK。
@@ -166,6 +167,18 @@ func ToolPageBySlug(c *gin.Context) {
 		c.HTML(
 			http.StatusOK,
 			"subdomain.html",
+			ginH(gin.H{
+				"nav":  "tool",
+				"tool": slug,
+			}),
+		)
+		return
+	}
+	// Nmap 深度扫描同样是独立页面（参数多、结果表结构不同）。
+	if slug == "nmap" {
+		c.HTML(
+			http.StatusOK,
+			"nmap.html",
 			ginH(gin.H{
 				"nav":  "tool",
 				"tool": slug,

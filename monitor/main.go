@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/mangenotwork/common/conf"
 	"github.com/mangenotwork/common/log"
@@ -54,6 +55,13 @@ func main() {
 	}
 	business.DataToken = dataToken
 
+	// Nmap 深度扫描：二进制路径 / NSE 开关 / 单进程并发。
+	nmapBinary, _ := conf.YamlGetString("nmap::binary")
+	nmapScriptsStr, _ := conf.YamlGetString("nmap::allowScripts")
+	nmapMaxConc, _ := conf.YamlGetInt64("nmap::maxConcurrency")
+	business.InitNmapScan(nmapBinary, strings.EqualFold(strings.TrimSpace(nmapScriptsStr), "true") ||
+		strings.TrimSpace(nmapScriptsStr) == "1", int(nmapMaxConc))
+
 	if err := checkUDPConf(connectCode, secretKey); err != nil {
 		panic("探针通道配置不安全: " + err.Error())
 	}
@@ -87,6 +95,7 @@ func main() {
 	client.NoticeHandleFunc("wwwscan", handler.NoticeWwwScan)             // 通知在探针执行 WWW 服务扫描
 	client.NoticeHandleFunc("stress", handler.NoticeStress)               // 通知在探针执行压测
 	client.NoticeHandleFunc("pentest", handler.NoticePenTest)             // 通知在探针执行渗透测试
+	client.NoticeHandleFunc("nmap", handler.NoticeNmap)                   // 通知在探针执行 Nmap 深度扫描
 
 	// 运行客户端
 	client.Run()

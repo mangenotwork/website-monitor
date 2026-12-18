@@ -83,6 +83,16 @@ func NoticePenTest(c *udp.Client, data []byte) {
 	go business.RunPenTestTask(taskID)
 }
 
+// NoticeNmap 处理 master 下发的「Nmap 深度扫描在探针执行」任务。
+func NoticeNmap(c *udp.Client, data []byte) {
+	taskID := strings.TrimSpace(string(data))
+	if taskID == "" {
+		log.Error("Nmap 任务 id 为空")
+		return
+	}
+	go business.RunNmapTask(taskID)
+}
+
 // NoticeUpdateWebsiteAll 处理全量站点更新通知。
 func NoticeUpdateWebsiteAll(c *udp.Client, data []byte) {
 	log.Info("更新监测网站")

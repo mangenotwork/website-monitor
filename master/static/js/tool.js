@@ -57,6 +57,7 @@ const TOOLS = [
     { id: 11, group: "网络", name: "半开扫描（SYN）", slug: "syn", icon: "shield", key: "host", placeholder: "example.com、10.0.0.8 或完整 URL", desc: "TCP SYN 半开扫描：不完成握手，按 SYN-ACK/RST 判断端口状态；需要 Linux 执行节点与 root/CAP_NET_RAW" },
     { id: 12, group: "网络", name: "ICMP 扫描", slug: "icmp", icon: "activity", key: "target", placeholder: "192.168.1.0/24、10.0.0.1-10.0.0.20 或域名", desc: "ICMP Echo 批量探测：对 CIDR/区间/域名列表逐个 Ping，给出存活、丢包与 RTT；需要原始套接字权限" },
     { id: 13, group: "网络", name: "WWW 服务扫描", slug: "wwwscan", icon: "globe", key: "host", placeholder: "example.com 或 10.0.0.8", desc: "在常见 Web 端口上识别 HTTP/HTTPS 服务指纹：状态码、Server、框架、标题、TLS 与证书；支持指定在线探针" },
+    { id: 15, group: "网络", name: "Nmap 深度扫描", slug: "nmap", icon: "shield", key: "target", placeholder: "example.com、10.0.0.8 或 CIDR", desc: "服务版本识别、操作系统指纹与 NSE 脚本；本机或指定探针执行，独立页面" },
     { id: 4, group: "域名与证书", name: "Whois", slug: "whois", icon: "search", key: "host", placeholder: "example.com", desc: "查询域名注册信息与 IANA 根服务器响应" },
     { id: 5, group: "域名与证书", name: "ICP备案号提取", slug: "icp", icon: "book", key: "host", placeholder: "example.com", desc: "抓取网站页面并从页脚提取 ICP 备案号，同时提取公司信息与联系方式" },
     { id: 7, group: "域名与证书", name: "SSL 证书", slug: "ssl", icon: "shield", key: "url", placeholder: "https://www.example.com", desc: "获取证书有效期、颁发者、算法与备用域名" },

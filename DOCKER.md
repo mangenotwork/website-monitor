@@ -185,6 +185,11 @@ docker run -d --name wm-monitor --restart unless-stopped \
 在线 `ping`、ICMP 探测依赖原始套接字（`NET_RAW`），而非 root 进程在容器里拿不到该能力，
 所以镜像默认以 root 启动，并在 compose 里显式声明 `cap_add: [NET_RAW]`。
 
+**Nmap 深度扫描**同样依赖这些能力：默认使用 `-sT`（connect，无需特权）；`-sS`（SYN）与
+`-O`（系统指纹）需要 `NET_RAW`。镜像已安装 `nmap` 与 `nmap-scripts`（体积增加约数十 MB）；
+NSE 脚本默认关闭，需要在 `conf/app.yaml` 打开 `nmap.allowScripts: true`。宿主机直接运行
+二进制时需要自行安装 nmap，否则工具页会提示「节点未安装 nmap」。
+
 如果更看重隔离，可以改成非 root 运行 —— 代价是 ping 相关数据会报错，HTTP 监测、报警、
 页面等功能不受影响：
 
@@ -203,6 +208,17 @@ git pull
 docker compose build           # 重新编译
 docker compose up -d           # 用新镜像重建容器，数据在数据卷里不受影响
 ```
+
+`docker stop` 会向 master 发送 `SIGTERM`：v0.0.8 起 master 会先停止 UDP 入队、关闭 HTTP、清空上报队列并回放 spool，再关闭 BoltDB。Docker 默认 10 秒后强杀，master 的最坏关闭预算约 25 秒，需要更稳的关闭请把
+`stop_grace_period` 调大（例如 40s）：
+
+```yaml
+services:
+  master:
+    stop_grace_period: 40s
+```
+
+未处理完的上报会留在数据卷内的 `data/spool/udp/`，下次启动自动回放；如果把 `udpSpoolDir` 改到卷外目录，重启后会丢这份积压。
 
 镜像里只打包二进制、`views/`、`static/` 和入口脚本，配置与数据都在卷上，所以重建容器是安全的。
 

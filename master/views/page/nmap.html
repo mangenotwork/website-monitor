@@ -1,0 +1,307 @@
+{[ template "__start__.html" . ]}
+<body>
+<div id="app">
+    {[ template "__header__.html" .]}
+
+    <main class="viewport">
+        <div class="page-head">
+            <div>
+                <h1>Nmap 深度扫描</h1>
+                <p>服务版本识别（-sV）、操作系统指纹（-O）与 NSE 脚本；可在 master 本机或指定探针执行<span v-if="scriptAllowed === false"> · NSE 默认关闭</span></p>
+            </div>
+            <div class="page-actions">
+                <button type="button" class="btn secondary" @click="loadCapability(true)" :disabled="capLoading">
+                    <svg class="icon sm" :class="{spin: capLoading}"><use href="#i-refresh"/></svg>检测节点
+                </button>
+                <button type="button" class="btn danger" v-if="running" @click="cancelScan">
+                    <svg class="icon sm"><use href="#i-pause"/></svg>取消扫描
+                </button>
+                <button type="button" class="btn primary" :disabled="starting || running || !form.confirmAuthorized" @click="startScan">
+                    <svg class="icon sm"><use href="#i-shield"/></svg>{{ starting ? '启动中…' : '开始深度扫描' }}
+                </button>
+            </div>
+        </div>
+
+        <div class="danger-note" style="margin-bottom:12px">
+            <svg class="icon sm"><use href="#i-alert"/></svg>
+            <span>仅用于<b>已获授权</b>的目标。默认 -sT 免 root；<b>-sS / -O</b> 需要 root 或 CAP_NET_RAW。NSE 脚本默认关闭，需在 app.yaml 开启 <code>nmap.allowScripts</code>。</span>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">扫描参数</div>
+                <span class="hint" style="margin:0">目标支持 IP / CIDR / 域名，逗号或换行分隔；单次最多 64 个</span>
+            </div>
+            <div class="panel-body">
+                <div class="form-grid">
+                    <div class="field full">
+                        <label>目标</label>
+                        <textarea class="input" rows="3" v-model="form.targets" placeholder="example.com&#10;10.0.0.8&#10;192.168.1.0/24"></textarea>
+                    </div>
+                    <div class="field">
+                        <label>端口 <span class="muted">nmap 语法，留空=默认 top 1000</span></label>
+                        <input class="input" v-model="form.ports" placeholder="80,443,8000-8100">
+                    </div>
+                    <div class="field">
+                        <label>扫描档位</label>
+                        <select class="input" v-model="form.profile">
+                            <option value="service">service · 服务版本（-sV）</option>
+                            <option value="os">os · 操作系统指纹（-O）</option>
+                            <option value="script">script · NSE 脚本</option>
+                            <option value="full">full · 服务 + OS + 脚本</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>扫描技术</label>
+                        <select class="input" v-model="form.technique">
+                            <option value="connect">connect（-sT，免 root）</option>
+                            <option value="syn">syn（-sS，需 CAP_NET_RAW）</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>超时（ms）</label>
+                        <input class="input" type="number" min="10000" max="1800000" step="1000" v-model.number="form.timeoutMs">
+                        <div class="hint">整体扫描超时，超时会终止 nmap 进程</div>
+                    </div>
+                    <div class="field full" v-if="needScripts">
+                        <label>NSE 脚本 <span class="muted">白名单，逗号分隔；留空使用默认脚本集</span></label>
+                        <input class="input" v-model="form.scripts" placeholder="http-title,http-headers" :disabled="scriptAllowed === false">
+                        <div class="hint" v-if="scriptAllowed === false">当前节点未开启 nmap.allowScripts，script/full 档位会被拒绝。</div>
+                    </div>
+                    <div class="field">
+                        <label>执行节点</label>
+                        <select class="input" v-model="execMode">
+                            <option value="local">master 本机</option>
+                            <option value="probes">指定探针（可多选）</option>
+                        </select>
+                    </div>
+                    <div class="field full" v-if="execMode === 'probes'">
+                        <label>探针 <span class="muted">多选时目标按节点轮转分片，结果按节点标注</span></label>
+                        <div style="display:flex;flex-wrap:wrap;gap:10px">
+                            <label class="stress-check" v-for="m in monitors" :key="m.name">
+                                <input class="cb" type="checkbox" :value="m.name" v-model="selectedMonitors">{{ m.name }}
+                            </label>
+                            <span v-if="!monitors.length" class="hint" style="margin:0">当前没有在线探针；可改用 master 本机。</span>
+                        </div>
+                    </div>
+                    <div class="field full">
+                        <label class="stress-check" style="font-weight:500">
+                            <input class="cb" type="checkbox" v-model="form.confirmAuthorized">
+                            我确认已获得目标授权，并理解深度扫描会主动探测目标端口与服务
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">节点可用性</div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span class="hint" style="margin:0" v-if="capability.binary">nmap：{{ capability.binary }}</span>
+                    <span class="tag danger" v-if="capability.items && !localAvailable">未找到可用的 nmap</span>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="table-wrap" v-if="capability.items && capability.items.length">
+                    <table class="tbl">
+                        <thead><tr><th>节点</th><th>类型</th><th>在线</th><th>nmap</th><th>路径 / 版本 / 错误</th></tr></thead>
+                        <tbody>
+                        <tr v-for="c in capability.items" :key="c.node">
+                            <td><b>{{ c.node }}</b></td>
+                            <td><span class="tag neutral">{{ c.local ? 'master 本机' : '探针' }}</span></td>
+                            <td><span class="tag" :class="c.online ? 'ok' : 'neutral'">{{ c.online ? '在线' : '离线' }}</span></td>
+                            <td><span class="tag" :class="c.available ? 'ok' : 'danger'">{{ c.available ? '可用' : '不可用' }}</span></td>
+                            <td class="muted">
+                                <span class="sd-ellipsis" v-if="c.binary" :title="c.binary">{{ c.binary }}</span>
+                                <span class="sd-ellipsis" v-if="c.version" style="color:var(--ok)">{{ c.version }}</span>
+                                <span class="sd-error" v-if="!c.available && c.error">{{ c.error }}</span>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="hint" v-else>点击右上角「检测节点」查询 master 与在线探针的 nmap 安装情况。</div>
+
+                <!-- 未找到 nmap 时给出三平台安装说明，避免只有一句「不可用」 -->
+                <div class="nmap-install" v-if="capability.items && !localAvailable">
+                    <div class="nmap-install-head">
+                        <svg class="icon sm"><use href="#i-alert"/></svg>
+                        <span>
+                            本机未找到可用的 nmap，深度扫描无法执行。
+                            已尝试：<span class="sd-mono">{{ (capability.tried || []).join('、') || '—' }}</span>。
+                            安装后点右上角「检测节点」（会清空缓存重新查找），无需重启。
+                        </span>
+                    </div>
+                    <div class="nmap-install-grid">
+                        <div class="nmap-install-col">
+                            <b>Linux</b>
+                            <pre>Debian/Ubuntu
+sudo apt update && sudo apt install -y nmap
+
+CentOS/RHEL
+sudo yum install -y nmap
+或 sudo dnf install -y nmap
+
+Alpine
+apk add nmap nmap-scripts
+
+Arch
+sudo pacman -S nmap</pre>
+                        </div>
+                        <div class="nmap-install-col">
+                            <b>Windows</b>
+                            <pre>1. 下载安装包
+   https://nmap.org/download.html
+   （Windows self-installer）
+
+2. 安装时勾选 Npcap（-O/-sS 需要）
+
+3. 默认路径
+   C:\Program Files (x86)\Nmap\nmap.exe
+   本系统会自动在该路径查找
+
+4. 或用包管理器
+   winget install Insecure.Nmap
+   choco install nmap</pre>
+                        </div>
+                        <div class="nmap-install-col">
+                            <b>macOS</b>
+                            <pre>Homebrew
+brew install nmap
+
+路径（会自动查找）
+Apple Silicon: /opt/homebrew/bin
+Intel:         /usr/local/bin
+
+或下载 .dmg
+https://nmap.org/download.html
+
+验证：nmap --version</pre>
+                        </div>
+                    </div>
+                    <div class="hint" style="margin:8px 0 0">
+                        装在非默认路径时，在 <code>master/conf/app.yaml</code>（探针则在 <code>monitor/conf/app.yaml</code>）设置
+                        <code>nmap.binary</code> 为绝对路径，例如 <code>binary: "D:/tools/nmap/nmap.exe"</code>，再点「检测节点」。
+                        当前配置值：<span class="sd-mono">{{ capability.configured || 'nmap' }}</span>。
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel" v-if="report">
+            <div class="panel-head">
+                <div class="panel-title">
+                    扫描结果
+                    <span class="tag" :class="statusClass">{{ statusText }}</span>
+                    <span class="tag info" v-if="viewingHistory">历史报告</span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span class="hint" style="margin:0" v-if="report.durationMs">耗时 {{ (report.durationMs / 1000).toFixed(1) }}s</span>
+                    <button type="button" class="btn xs ghost" @click="exportReport('md')">Markdown</button>
+                    <button type="button" class="btn xs ghost" @click="exportReport('json')">JSON</button>
+                    <button type="button" class="btn xs ghost" v-if="viewingHistory" @click="backToLive">返回实时</button>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+                    <div class="stat"><div class="stat-label">主机</div><div class="stat-value">{{ hosts.length }}</div><div class="stat-sub">目标 {{ (report.config && report.config.targets || []).length }} 个</div></div>
+                    <div class="stat"><div class="stat-label">端口记录</div><div class="stat-value">{{ totals.ports }}</div><div class="stat-sub">open {{ totals.open }}</div></div>
+                    <div class="stat"><div class="stat-label">识别服务</div><div class="stat-value">{{ totals.services }}</div><div class="stat-sub">带产品/版本 {{ totals.versions }}</div></div>
+                    <div class="stat"><div class="stat-label">节点</div><div class="stat-value">{{ (report.nodes || []).length }}</div><div class="stat-sub">{{ (report.nodes || []).join(', ') || '—' }}</div></div>
+                </div>
+
+                <div class="sd-error" v-if="report.error" style="margin-top:8px">{{ report.error }}</div>
+                <div class="note" v-if="report.result && report.result.warnings && report.result.warnings.length" style="margin-top:8px">
+                    <svg class="icon sm"><use href="#i-alert"/></svg>
+                    <span>{{ report.result.warnings.join('；') }}</span>
+                </div>
+
+                <div v-if="hosts.length" style="margin-top:12px">
+                    <div class="nmap-host" v-for="h in hosts" :key="h.address + '-' + (h.node || '')">
+                        <div class="nmap-host-head">
+                            <b class="sd-mono">{{ h.address }}</b>
+                            <span class="tag neutral" v-if="h.node">{{ h.node }}</span>
+                            <span class="tag info" v-if="h.os" :title="'准确度 ' + (h.accuracy || 0) + '%'">{{ h.os }} · {{ h.accuracy }}%</span>
+                            <span class="muted" v-if="h.hostnames && h.hostnames.length">{{ h.hostnames.join(', ') }}</span>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="tbl">
+                                <thead><tr><th style="width:70px">端口</th><th style="width:70px">协议</th><th style="width:80px">状态</th><th>服务</th><th>产品 / 版本</th><th>CPE</th><th>脚本</th></tr></thead>
+                                <tbody>
+                                <tr v-for="p in h.ports" :key="p.proto + '-' + p.port">
+                                    <td class="num">{{ p.port }}</td>
+                                    <td class="muted">{{ p.proto }}</td>
+                                    <td><span class="tag" :class="portStateClass(p.state)">{{ p.state }}</span></td>
+                                    <td>{{ p.service || '—' }}</td>
+                                    <td class="muted">{{ [p.product, p.version].filter(Boolean).join(' ') || '—' }}<span v-if="p.extraInfo" class="sd-ellipsis">{{ p.extraInfo }}</span></td>
+                                    <td class="muted sd-mono">{{ (p.cpes || []).join('; ') || '—' }}</td>
+                                    <td>
+                                        <button type="button" class="btn xs ghost" v-if="p.scripts && p.scripts.length" @click="toggleScript(h.address + '-' + p.port)">{{ p.scripts.length }} 项</button>
+                                        <span v-else class="muted">—</span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="nmap-scripts" v-if="hasScriptOpen(h.address)">
+                            <div v-for="p in h.ports" :key="'s-' + p.port" v-show="scriptOpen[h.address + '-' + p.port]">
+                                <div v-for="sc in p.scripts" :key="p.port + '-' + sc.id" class="nmap-script">
+                                    <b>{{ sc.id }}（端口 {{ p.port }}）</b>
+                                    <pre>{{ sc.output }}</pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="empty" v-else-if="!running">
+                    <div class="ico"><svg class="icon"><use href="#i-shield"/></svg></div>
+                    <h4>{{ report.status === 'pending' ? '扫描进行中…' : '没有返回主机结果' }}</h4>
+                    <p v-if="report.status !== 'pending'">确认目标可达、端口范围正确，且执行节点已安装 nmap。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">历史报告 <span class="muted" style="font-weight:400">{{ history.length }} 份</span></div>
+                <div style="display:flex;gap:8px">
+                    <button type="button" class="btn xs ghost" @click="loadHistory"><svg class="icon sm"><use href="#i-refresh"/></svg>刷新</button>
+                    <button type="button" class="btn xs ghost" @click="clearRuns" :disabled="!history.length">清空</button>
+                </div>
+            </div>
+            <div class="table-wrap" v-if="history.length">
+                <table class="tbl">
+                    <thead><tr><th>时间</th><th>目标</th><th>档位</th><th>节点</th><th>主机/端口</th><th>状态</th><th>操作</th></tr></thead>
+                    <tbody>
+                    <tr v-for="h in history" :key="h.id">
+                        <td class="muted">{{ fmtTime(h.created) }}</td>
+                        <td class="muted sd-mono">{{ (h.targets || []).join(', ') }}</td>
+                        <td><span class="tag neutral">{{ h.profile }}</span></td>
+                        <td class="muted">{{ h.monitor || 'master' }}</td>
+                        <td class="num">{{ h.hosts }} / {{ h.ports }}（open {{ h.open }}）</td>
+                        <td><span class="tag" :class="historyStatusClass(h.status)">{{ historyStatusText(h.status) }}</span></td>
+                        <td>
+                            <button type="button" class="btn xs ghost" @click="openRun(h.id)">查看</button>
+                            <button type="button" class="btn xs ghost" @click="deleteRun(h.id)">删除</button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="empty" v-else>
+                <div class="ico"><svg class="icon"><use href="#i-shield"/></svg></div>
+                <h4>还没有扫描报告</h4>
+                <p>完成一次深度扫描后，报告会保存最近 50 份。</p>
+            </div>
+        </div>
+
+        {[ template "toast.html" . ]}
+    </main>
+</div>
+</body>
+{[ template "__js__.html" . ]}
+<script>window.__WM_TOOL__ = "{[ .tool ]}";</script>
+<script src="/static/js/public.js?v={[ .TimeStamp ]}"></script>
+<script src="/static/js/nmap.js?v={[ .TimeStamp ]}"></script>
+{[ template "__end__.html" . ]}
