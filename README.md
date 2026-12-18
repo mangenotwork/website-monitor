@@ -1,5 +1,7 @@
 # website-monitor
 
+**简体中文** | [English](./README.en.md)
+
 自托管的网站监测平台：**一个 master 管理端 + 多个 monitor 探针**，从不同机器/地域对站点做黑盒拨测，
 把响应时间、状态码、证书、DNS 等结果按天留存并可视化，异常时通过邮件或 Webhook 报警；同时内置一整套常用的网站诊断工具。
 
@@ -578,6 +580,9 @@ docker/          # 容器入口脚本
 Dockerfile       # 多阶段构建，master / monitor 两个 target
 docker-compose.yml
 DOCKER.md        # Docker 部署说明
+DOCKER.en.md     # Docker 部署说明（英文）
+README.en.md     # README 英文版
+TODOLIST.en.md   # 开发计划英文版
 design/          # UI 设计稿
 _doc/            # 截图
 ```

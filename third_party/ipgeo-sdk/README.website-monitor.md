@@ -1,5 +1,7 @@
 # 内置 IP 属地离线库（ipgeo-sdk）
 
+**简体中文** | [English](./README.website-monitor.en.md)
+
 本目录是 [IPlocation](https://github.com/mangenotwork/IPlocation) 项目中 `sdk/` 的**内置副本**，
 供 website-monitor 的 `master/iploc` 包使用：默认用它解析 IP 属地，不联网、无配额。
 

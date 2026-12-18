@@ -1,5 +1,7 @@
 # Website Monitor UI 改版设计说明（v1 待定版）
 
+**简体中文** | [English](./ui-redesign-spec.en.md)
+
 > 配套原型：`design/ui-prototype.html`（单文件、离线可开、可切换强调色与密度）
 > 范围：master 管理端全部页面；不含 monitor 客户端（无界面）。
 
