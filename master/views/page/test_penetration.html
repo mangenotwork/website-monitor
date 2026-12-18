@@ -42,8 +42,11 @@
             </div>
             <div class="panel-body">
                 <div class="pen-target">
-                    <span class="input method" style="display:flex;align-items:center;justify-content:center;font-family:var(--mono)">GET</span>
-                    <input class="input url" v-model="config.url" placeholder="https://example.com/search?q=1">
+                    <select class="input method" v-model="config.method">
+                        <option value="GET">GET</option>
+                        <option value="POST">POST</option>
+                    </select>
+                    <input class="input url" v-model="config.url" placeholder="https://example.com/search?q=1 或 https://example.com/login">
                 </div>
 
                 <div class="pen-grid">
@@ -97,6 +100,18 @@
                     </button>
                 </div>
 
+                <div class="field" style="margin-top:14px" v-if="config.method === 'POST'">
+                    <label>POST 请求体 <span class="muted">form 用 a=1&b=2；json 用 {"q":"1"}；SQLi/XSS 会注入其中字段</span></label>
+                    <select class="input" v-model="config.bodyType" style="margin-bottom:6px">
+                        <option value="none">无请求体</option>
+                        <option value="x-www-form-urlencoded">x-www-form-urlencoded</option>
+                        <option value="json">JSON</option>
+                    </select>
+                    <textarea class="input" rows="4" v-model="config.body"
+                              v-if="config.bodyType !== 'none'"
+                              :placeholder="config.bodyType === 'json' ? '{&quot;q&quot;:&quot;test&quot;,&quot;page&quot;:1}' : 'q=test&page=1'"></textarea>
+                </div>
+
                 <div class="api-section">
                     <span class="title">检查项</span>
                 </div>
@@ -116,7 +131,7 @@
                         <input class="cb" type="checkbox" v-model="config.insecureTLS">
                         跳过 TLS 证书校验（自签测试环境）
                     </label>
-                    <span class="hint" style="margin:0">目标只支持 GET；SQLi/XSS 仅测试 URL 查询参数的前 12 个。</span>
+                    <span class="hint" style="margin:0">支持 GET/POST；SQLi/XSS 覆盖 URL 查询参数，以及 POST 表单/JSON 中前 12 个可注入字段。</span>
                 </div>
             </div>
         </div>

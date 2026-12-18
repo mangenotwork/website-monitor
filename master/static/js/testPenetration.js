@@ -64,6 +64,9 @@ function penDefaultChecks() {
 function penDefaultConfig() {
     return {
         url: "",
+        method: "GET",
+        bodyType: "none",
+        body: "",
         header: [{ k: "", v: "" }],
         timeoutMs: 10000,
         rate: 5,
@@ -194,7 +197,9 @@ const app = createApp({
             const c = this.config;
             return {
                 url: (c.url || "").trim(),
-                method: "GET",
+                method: c.method === "POST" ? "POST" : "GET",
+                bodyType: c.method === "POST" ? (c.bodyType || "none") : "none",
+                body: c.method === "POST" ? (c.body || "") : "",
                 header: penMap(c.header),
                 timeoutMs: Number(c.timeoutMs) || 0,
                 rate: Number(c.rate) || 0,

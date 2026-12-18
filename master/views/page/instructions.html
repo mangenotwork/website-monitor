@@ -198,7 +198,7 @@
                                 </tr>
                                 <tr>
                                     <td>渗透测试</td><td class="num muted">/test/penetration</td>
-                                    <td>授权目标的安全自查：SQLi/XSS/敏感路径/响应头/CORS/HTTP 方法，发现含证据与修复建议</td>
+                                    <td>授权目标的安全自查：支持 GET 与 POST（表单/JSON），SQLi 报错回显/布尔差异、反射型 XSS、敏感路径/响应头/CORS/HTTP 方法，发现含证据与修复建议</td>
                                 </tr>
                                 </tbody>
                             </table>
@@ -557,10 +557,11 @@
                         <div class="section-title">渗透测试（安全自查）</div>
                         <div style="font-size:12.5px;color:var(--text-2);line-height:1.9">
                             仅用于<b>已获授权</b>目标，且只做非破坏性检测：<br>
-                            1. 勾选“已获得目标授权”，填带查询参数的 URL（可配 Cookie/Authorization）；<br>
+                            1. 勾选“已获得目标授权”，选择 GET 或 POST，填目标地址与参数（GET 用查询串；POST 支持 x-www-form-urlencoded / JSON 请求体，可配 Cookie/Authorization）；<br>
                             2. 选择检查项：SQL 注入（引号报错回显 + 布尔差异）、反射型 XSS（标记是否被原样反射）、
                             有限敏感路径（.env/.git/备份/调试端点等）、安全响应头/Cookie、CORS、HTTP 方法；<br>
-                            3. 「开始扫描」后实时展示发现，报告含证据片段、CWE、置信度与修复建议；扫描结束后可导出 Markdown（便于阅读归档）或 JSON（便于程序处理），历史列表也可单条导出；<br>
+                            3. SQLi/XSS 会覆盖 URL 查询参数与 POST 表单/JSON 顶层字段（合计前 12 个），POST 注入会重建请求体并保留其它字段；<br>
+                            4. 「开始扫描」后实时展示发现，报告含证据片段、CWE、置信度与修复建议；扫描结束后可导出 Markdown（便于阅读归档）或 JSON（便于程序处理），历史列表也可单条导出；<br>
                             工具不提供数据提取、提权、暴力破解或 DoS 能力；默认 5 请求/秒、最多 300 个请求，单次扫描最长 5 分钟。
                             结果需要人工复核，扫描可能被 WAF/IDS 记录。
                         </div>

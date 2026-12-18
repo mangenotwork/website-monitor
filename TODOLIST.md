@@ -158,7 +158,7 @@
 * \[ok] 增加 CC 压测预演功能 （低强度、浏览器化请求、触发拦截自动停止，入口在渗透测试下方）
 * \[] 嵌入nmap 工具 （https://www.workbuddy.cn/space/d/v6MRCJEKgxpulZGrawWFf2?source=3）
 * \[] 增加 cc攻击压测预演功能 （此功能目的是预演，并非攻击手段）
-* \[] 渗透测试要加入 SQL 注入 (SQLi)   跨站点脚本 (XSS)
+* \[ok] 渗透测试要加入 SQL 注入 (SQLi)   跨站点脚本 (XSS)
 * \[] 手动测试与AI测试
 * \[] 修改bug
 
